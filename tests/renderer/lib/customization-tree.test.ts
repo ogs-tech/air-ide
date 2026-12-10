@@ -634,6 +634,91 @@ describe('buildCustomizationTree', () => {
     expect(instr[1]?.folderAlias).toBe('api');
   });
 
+  describe('instruction row labels', () => {
+    const multi: TreeOptions = {
+      ...WS,
+      multi: true,
+      folders: ['/r/ui', '/r/core-services-folder'],
+      aliases: { '/r/ui': 'ui-marketplace', '/r/core-services-folder': 'core-services-folder' },
+    };
+
+    it('labels the personal row "Instruções globais" at Início and inside a workspace', () => {
+      expect(names(buildCustomizationTree(input(), HOME), 'instruction')).toEqual([
+        'Instruções globais',
+      ]);
+      const inWs = buildCustomizationTree(input({ personalInstruction: instruction('default') }), WS);
+      expect(names(inWs, 'instruction', 'global')).toEqual(['Instruções globais']);
+    });
+
+    it('labels the workspace row "Instruções" with one folder', () => {
+      const tree = buildCustomizationTree(input({ personalInstruction: instruction('default') }), WS);
+      expect(names(tree, 'instruction')).toEqual(['Instruções']);
+    });
+
+    it('keeps "Instruções" with one folder when a folder-scoped legacy instruction exists', () => {
+      const tree = buildCustomizationTree(
+        input({ instructions: [instruction('legacy', { ws: 'ws1', folder: '/r/app' })] }),
+        WS,
+      );
+      expect(names(tree, 'instruction')).toEqual(['Instruções']);
+    });
+
+    it('labels the workspace row "Instruções do workspace" and each folder row with its alias when multi', () => {
+      const tree = buildCustomizationTree(
+        input({
+          instructions: [
+            instruction('main', { ws: 'ws1' }),
+            instruction('extra', { ws: 'ws1' }),
+            instruction('ui-own', { ws: 'ws1', folder: '/r/ui' }),
+          ],
+        }),
+        multi,
+      );
+      expect(names(tree, 'instruction')).toEqual([
+        'Instruções do workspace',
+        'main',
+        'ui-marketplace',
+        'core-services-folder',
+      ]);
+    });
+
+    it('labels the placeholder workspace row "Instruções do workspace" when multi', () => {
+      const tree = buildCustomizationTree(input(), multi);
+      expect(names(tree, 'instruction')).toEqual([
+        'Instruções do workspace',
+        'ui-marketplace',
+        'core-services-folder',
+      ]);
+    });
+
+    it('falls back to the folder path when a folder has no alias', () => {
+      const tree = buildCustomizationTree(input(), { ...multi, aliases: {} });
+      expect(names(tree, 'instruction')).toEqual([
+        'Instruções do workspace',
+        '/r/ui',
+        '/r/core-services-folder',
+      ]);
+    });
+
+    it('finds the folder row by alias and the global row by "globais"', () => {
+      const withSaved = input({
+        instructions: [instruction('ui-own', { ws: 'ws1', folder: '/r/ui' })],
+      });
+      const byAlias = buildCustomizationTree(withSaved, { ...multi, query: 'ui-market' });
+      expect(names(byAlias, 'instruction')).toEqual(['ui-marketplace']);
+      const global = buildCustomizationTree(input({ personalInstruction: instruction('default') }), {
+        ...WS,
+        query: 'globais',
+      });
+      expect(names(global, 'instruction', 'global')).toEqual(['Instruções globais']);
+      const wide = buildCustomizationTree(
+        input({ instructions: [instruction('main', { ws: 'ws1' })] }),
+        { ...multi, query: 'workspace' },
+      );
+      expect(names(wide, 'instruction')).toEqual(['Instruções do workspace']);
+    });
+  });
+
   it('grandTotal ignores query and filter', () => {
     const tree = buildCustomizationTree(
       input({ skills: [skill('a', { ws: 'ws1' }), skill('b', { ws: 'ws1' })], hooks: [hook('h')] }),

@@ -17,7 +17,7 @@ const WORKSPACE = '/workspace';
 
 const baseSettings: Settings = {
   adapters: { claude: { enabled: true }, cursor: { enabled: false }, lmstudio: { enabled: false } },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 
 const meta = { version: '1.0.0', createdAt: '', updatedAt: '' };

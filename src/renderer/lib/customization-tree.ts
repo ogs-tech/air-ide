@@ -150,8 +150,10 @@ const GROUP_ORDER = Object.fromEntries(GROUPS.map((g, i) => [g.id, i])) as Recor
 
 const ORIGIN_ORDER: Record<TreeOrigin, number> = { local: 0, global: 1, detected: 2 };
 
-/** What a level's instruction row is called; a folder's adds its folder tag, an extra workspace one shows its own name. */
+/** Instruction row labels: the workspace's own row, Global's singleton, and the workspace-wide row once folders get rows of their own. A folder row shows its alias, an extra workspace one its own name. */
 const INSTRUCTION_LABEL = 'Instruções';
+const GLOBAL_INSTRUCTION_LABEL = 'Instruções globais';
+const WORKSPACE_INSTRUCTION_LABEL = 'Instruções do workspace';
 
 /** A candidate row before search and chip filtering. */
 interface Candidate {
@@ -259,8 +261,8 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
       group: 'instruction',
       haystack:
         placement === 'personal'
-          ? ['instructions', value?.name, value?.description]
-          : [value?.name, value?.description],
+          ? ['instructions', name, value?.name, value?.description]
+          : [name, value?.name, value?.description],
       ...(value === undefined ? { placeholder: { alwaysMatch: placement === 'personal' } } : {}),
       order,
     };
@@ -272,7 +274,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
         input.personalInstruction ?? undefined,
         'personal',
         'local',
-        INSTRUCTION_LABEL,
+        GLOBAL_INSTRUCTION_LABEL,
         undefined,
         0,
       ),
@@ -287,13 +289,15 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     const wide = own.filter((i) => i.folder === undefined || !options.multi);
     const [primary, ...extras] = [...wide].sort((a, b) => a.name.localeCompare(b.name));
     let order = 0;
-    out.push(row(primary, 'workspace', 'local', INSTRUCTION_LABEL, undefined, order++));
+    const primaryLabel = options.multi ? WORKSPACE_INSTRUCTION_LABEL : INSTRUCTION_LABEL;
+    out.push(row(primary, 'workspace', 'local', primaryLabel, undefined, order++));
     for (const extra of extras)
       out.push(row(extra, 'workspace', 'local', extra.name, undefined, order++));
     if (options.multi) {
       for (const folder of options.folders) {
         const saved = own.find((i) => i.folder === folder);
-        out.push(row(saved, 'folder', 'local', INSTRUCTION_LABEL, folder, order++));
+        const label = aliasOf(folder, options) ?? folder;
+        out.push(row(saved, 'folder', 'local', label, folder, order++));
       }
     }
   }
@@ -301,7 +305,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
   if (input.personalInstruction != null) {
     const origin: TreeOrigin = local === undefined ? 'local' : 'global';
     out.push(
-      row(input.personalInstruction, 'personal', origin, INSTRUCTION_LABEL, undefined, 1000),
+      row(input.personalInstruction, 'personal', origin, GLOBAL_INSTRUCTION_LABEL, undefined, 1000),
     );
   }
   return out;

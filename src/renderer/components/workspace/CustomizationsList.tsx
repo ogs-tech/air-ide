@@ -12,7 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Plus, Search, X } from 'lucide-react';
+import { Folder, Plus, Search, X } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 import { ContainerHeader, FooterLink } from '../ds/ContainerChrome.js';
 import { EntityTreeRow, seedNewEntity, type EntityRowHandlers } from './EntityTreeRow.js';
@@ -196,9 +196,11 @@ export function CustomizationsList({
           : undefined
         : seedWorkspaceInstruction;
     if (value === undefined && seed === undefined) return null;
-    return (
+    const folderAlias = item.folderAlias ?? folder ?? '';
+    const row = (
       <InstructionTreeRow
         {...shared}
+        {...(placement === 'folder' ? { depth: depth + 1, label: 'Instruções' } : {})}
         kind={placement}
         testId={
           placement === 'folder'
@@ -212,6 +214,24 @@ export function CustomizationsList({
         onProperties={onInstructionProperties}
         onNewAction={onNewActionForInstruction}
       />
+    );
+    // A folder of a multi-folder workspace is a dropdown; its Instruções row is inside.
+    if (placement !== 'folder') return row;
+    return (
+      <PersistedGroup
+        key={item.key}
+        id={`folder-instruction-${folderAlias}`}
+        testId={`folder-instruction-group-${folderAlias}`}
+        label={item.name}
+        glyph={Folder}
+        count={value ? 1 : 0}
+        storageKey={`tree-group:${localScope?.scopeId ?? 'home'}:folder-instruction:${folder ?? ''}`}
+        forceOpen={filtered}
+        depth={depth}
+        defaultOpen
+      >
+        {row}
+      </PersistedGroup>
     );
   };
 

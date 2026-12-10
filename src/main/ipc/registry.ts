@@ -13,6 +13,8 @@ import { buildChannelSetupHandlers } from './channel-setup-handlers.js';
 import type { ChannelSetupService } from '../application/services/channel-setup-service.js';
 import { buildExternalSessionHandlers, type ExternalSessionHandlerDeps } from './external-session-handlers.js';
 import { buildBrowserHandlers } from './browser-handlers.js';
+import { buildAccountHandlers } from './account-handlers.js';
+import type { AccountService } from '../application/services/account-service.js';
 import type { EmbeddedBrowserPort } from '../application/ports/embedded-browser-port.js';
 import { buildSessionHistoryHandlers } from './session-history-handlers.js';
 import type { SessionHistoryService } from '../application/services/session-history-service.js';
@@ -80,6 +82,7 @@ export interface IpcDeps {
   /** Install / sign-in for each channel; omitted where the feature is not wired (tests). */
   channelSetup?: ChannelSetupService;
   embeddedBrowserPort: EmbeddedBrowserPort;
+  accountService: AccountService;
   sessionHistoryService: SessionHistoryService;
   workspaceService: WorkspaceService;
   workspaceActivation: WorkspaceActivation;
@@ -133,6 +136,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     externalSessions,
     channelSetup,
     embeddedBrowserPort,
+    accountService,
     sessionHistoryService,
     workspaceService,
     workspaceActivation,
@@ -275,6 +279,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     ...(externalSessions ? buildExternalSessionHandlers(externalSessions) : {}),
     ...(channelSetup ? buildChannelSetupHandlers(channelSetup) : {}),
     ...buildBrowserHandlers(sessionService, embeddedBrowserPort),
+    ...buildAccountHandlers(accountService, embeddedBrowserPort),
     ...buildSessionHistoryHandlers(sessionHistoryService, sessionService),
     ...buildWorkspaceHandlers(workspaceService, workspaceActivation, fileBrowserService, {
       operations: fileOperationsService,

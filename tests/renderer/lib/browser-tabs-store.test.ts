@@ -10,8 +10,10 @@ import {
   registerBrowserWorkbenchOpener,
   registerSessionTab,
   resetBrowserTabsForTests,
+  setTabProfileId,
   setTabUrl,
   subscribeBrowserTabs,
+  syncBrowserTabProfiles,
 } from '../../../src/renderer/lib/browser-tabs-store.js';
 import { mockApi, ok, type CallSpy } from '../test-utils.js';
 
@@ -38,7 +40,7 @@ describe('browser-tabs-store', () => {
 
       openSessionTab('sess-1');
 
-      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '' }]);
+      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '', profileId: 'default' }]);
       expect(opener).toHaveBeenCalledWith('sess-1');
       expect(call).not.toHaveBeenCalled();
     });
@@ -67,7 +69,7 @@ describe('browser-tabs-store', () => {
 
       registerSessionTab('sess-1');
 
-      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '' }]);
+      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '', profileId: 'default' }]);
       expect(opener).not.toHaveBeenCalled();
     });
 
@@ -106,7 +108,7 @@ describe('browser-tabs-store', () => {
       await openManualTab('https://example.com');
 
       expect(call).toHaveBeenCalledWith('browser.openTab', { url: 'https://example.com' });
-      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: 'https://example.com' }]);
+      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: 'https://example.com', profileId: 'default' }]);
       expect(opener).toHaveBeenCalledWith('tab-1');
     });
 
@@ -119,7 +121,7 @@ describe('browser-tabs-store', () => {
       await openManualTab();
 
       expect(call).toHaveBeenCalledWith('browser.openTab', {});
-      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '' }]);
+      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '', profileId: 'default' }]);
     });
   });
 
@@ -130,7 +132,7 @@ describe('browser-tabs-store', () => {
 
       focusManualTab('tab-1');
 
-      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '' }]);
+      expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '', profileId: 'default' }]);
       expect(opener).toHaveBeenCalledWith('tab-1');
       expect(call).not.toHaveBeenCalled();
     });
@@ -174,7 +176,7 @@ describe('browser-tabs-store', () => {
       setTabUrl('sess-1', 'https://example.com/docs');
 
       expect(getBrowserTabsSnapshot().tabs).toEqual([
-        { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/docs' },
+        { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/docs', profileId: 'default' },
       ]);
     });
 
@@ -191,7 +193,7 @@ describe('browser-tabs-store', () => {
       call.mockImplementation(async (method: string) => {
         if (method === 'browser.list') {
           return ok([
-            { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/agent' },
+            { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/agent', profileId: 'default' },
             { tabId: 'tab-1', url: 'https://example.com/manual' },
           ]);
         }
@@ -201,8 +203,8 @@ describe('browser-tabs-store', () => {
       await reconcileBrowserTabs();
 
       expect(getBrowserTabsSnapshot().tabs).toEqual([
-        { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/agent' },
-        { tabId: 'tab-1', url: 'https://example.com/manual' },
+        { tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com/agent', profileId: 'default' },
+        { tabId: 'tab-1', url: 'https://example.com/manual', profileId: 'default' },
       ]);
       expect(opener).toHaveBeenCalledWith('sess-1', false);
       expect(opener).toHaveBeenCalledWith('tab-1', false);
@@ -213,7 +215,7 @@ describe('browser-tabs-store', () => {
       registerSessionTab('sess-1');
       registerBrowserWorkbenchOpener(opener);
       call.mockImplementation(async (method: string) => {
-        if (method === 'browser.list') return ok([{ tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com' }]);
+        if (method === 'browser.list') return ok([{ tabId: 'sess-1', sessionId: 'sess-1', url: 'https://example.com', profileId: 'default' }]);
         return ok(null);
       });
 
@@ -242,5 +244,49 @@ describe('browser-tabs-store', () => {
     registerSessionTab('sess-1');
 
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  describe('profiles', () => {
+    it('openManualTab forwards the profile and stores the one main resolved', async () => {
+      call.mockImplementation(async (method: string) =>
+        method === 'browser.openTab' ? ok({ tabId: 'tab-1', profileId: 'work' }) : ok(null),
+      );
+
+      await openManualTab('https://a.test', 'work');
+
+      expect(call).toHaveBeenCalledWith('browser.openTab', { url: 'https://a.test', profileId: 'work' });
+      expect(getBrowserTabsSnapshot().tabs[0]?.profileId).toBe('work');
+    });
+
+    it('reconcileBrowserTabs carries the profileId of each tab', async () => {
+      call.mockImplementation(async (method: string) =>
+        method === 'browser.list' ? ok([{ tabId: 'tab-1', url: 'https://a.test', profileId: 'home' }]) : ok(null),
+      );
+      await reconcileBrowserTabs();
+      expect(getBrowserTabsSnapshot().tabs[0]?.profileId).toBe('home');
+    });
+
+    it('setTabProfileId calls browser.setTabProfile and updates the tab', async () => {
+      focusManualTab('tab-1');
+      await setTabProfileId('tab-1', 'work');
+      expect(call).toHaveBeenCalledWith('browser.setTabProfile', { tabId: 'tab-1', profileId: 'work' });
+      expect(getBrowserTabsSnapshot().tabs[0]?.profileId).toBe('work');
+    });
+
+    it('setTabProfileId leaves the tab untouched when main rejects', async () => {
+      focusManualTab('tab-1');
+      call.mockImplementation(async () => ({ ok: false, error: { kind: 'validation', message: 'unknown profile' } }));
+      await expect(setTabProfileId('tab-1', 'ghost')).rejects.toThrow('unknown profile');
+      expect(getBrowserTabsSnapshot().tabs[0]?.profileId).toBe('default');
+    });
+
+    it('syncBrowserTabProfiles corrects profileIds of tabs the store already knows', async () => {
+      focusManualTab('tab-1');
+      call.mockImplementation(async (method: string) =>
+        method === 'browser.list' ? ok([{ tabId: 'tab-1', url: '', profileId: 'work' }]) : ok(null),
+      );
+      await syncBrowserTabProfiles();
+      expect(getBrowserTabsSnapshot().tabs[0]?.profileId).toBe('work');
+    });
   });
 });

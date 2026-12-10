@@ -30,7 +30,7 @@ const scopeDeps = {
   workspaceService: { get: async () => { throw new Error('not stubbed'); } },
 };
 const settings: Settings = {
-  adapters: { claude: { enabled: false }, cursor: { enabled: true }, lmstudio: { enabled: false } },  ui: { theme: 'system' }, language: 'off',
+  adapters: { claude: { enabled: false }, cursor: { enabled: true }, lmstudio: { enabled: false } },  ui: { theme: 'system' }, language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 
 const pluginRoot = join('/home/u', '.cursor', 'plugins', CURSOR_PLUGIN_ID);

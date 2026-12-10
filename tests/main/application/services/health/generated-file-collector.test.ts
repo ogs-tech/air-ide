@@ -7,7 +7,7 @@ import type { Settings } from '../../../../../src/shared/settings.js';
 
 const clock = new FixedClock(new Date('2026-07-02T10:00:00.000Z'));
 const settings = (over: Partial<Settings>): Settings => ({
-  adapters: { claude: { enabled: true }, cursor: { enabled: false }, lmstudio: { enabled: false } },  ui: { theme: 'system' }, language: 'off', ...over,
+  adapters: { claude: { enabled: true }, cursor: { enabled: false }, lmstudio: { enabled: false } },  ui: { theme: 'system' }, language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default', ...over,
 });
 
 const make = (opts: {

@@ -1,8 +1,18 @@
 import type { IpcHandlers } from './dispatcher.js';
 import type { SessionService } from '../application/services/session-service.js';
 import type { EmbeddedBrowserPort } from '../application/ports/embedded-browser-port.js';
-import { asObject, asString } from './_validators.js';
+import { asBoolean, asObject, asOptString, asString } from './_validators.js';
 import { DomainError } from '../domain/errors.js';
+
+function asBounds(value: unknown): { x: number; y: number; width: number; height: number } {
+  const bounds = asObject(value, 'bounds');
+  return {
+    x: asNumber(bounds['x'], 'bounds.x'),
+    y: asNumber(bounds['y'], 'bounds.y'),
+    width: asNumber(bounds['width'], 'bounds.width'),
+    height: asNumber(bounds['height'], 'bounds.height'),
+  };
+}
 
 function asNumber(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -34,7 +44,7 @@ export function buildBrowserHandlers(service: SessionService, embeddedBrowser: E
     'browser.openTab': async (params) => {
       const raw = asObject(params, 'browser.openTab');
       const url = raw['url'];
-      return embeddedBrowser.openTab(typeof url === 'string' ? url : undefined);
+      return embeddedBrowser.openTab(typeof url === 'string' ? url : undefined, asOptString(raw['profileId'], 'profileId'));
     },
     'browser.closeTab': async (params) => {
       const raw = asObject(params, 'browser.closeTab');
@@ -46,18 +56,24 @@ export function buildBrowserHandlers(service: SessionService, embeddedBrowser: E
     },
     'browser.setBounds': async (params) => {
       const raw = asObject(params, 'browser.setBounds');
-      const bounds = asObject(raw['bounds'], 'bounds');
-      embeddedBrowser.setBounds(asString(raw['tabId'], 'tabId'), {
-        x: asNumber(bounds['x'], 'bounds.x'),
-        y: asNumber(bounds['y'], 'bounds.y'),
-        width: asNumber(bounds['width'], 'bounds.width'),
-        height: asNumber(bounds['height'], 'bounds.height'),
-      });
+      embeddedBrowser.setBounds(asString(raw['tabId'], 'tabId'), asBounds(raw['bounds']));
     },
     'browser.status': async (params) => {
       const raw = asObject(params, 'browser.status');
       return embeddedBrowser.status(asString(raw['tabId'], 'tabId'));
     },
     'browser.list': async () => embeddedBrowser.list(),
+    'browser.setTabProfile': async (params) => {
+      const raw = asObject(params, 'browser.setTabProfile');
+      await embeddedBrowser.setTabProfile(asString(raw['tabId'], 'tabId'), asString(raw['profileId'], 'profileId'));
+    },
+    'browser.toggleDevTools': async (params) => {
+      const raw = asObject(params, 'browser.toggleDevTools');
+      return embeddedBrowser.toggleDevTools(asString(raw['tabId'], 'tabId'), asBoolean(raw['open'], 'open'));
+    },
+    'browser.setDevToolsBounds': async (params) => {
+      const raw = asObject(params, 'browser.setDevToolsBounds');
+      embeddedBrowser.setDevToolsBounds(asString(raw['tabId'], 'tabId'), asBounds(raw['bounds']));
+    },
   };
 }

@@ -74,6 +74,8 @@ import {
 import { seedFolderInstruction, seedWorkspaceInstruction } from '../../lib/instruction-seed.js';
 import { entityBody } from '../../lib/entity-body.js';
 import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace, useWorkspaces } from '../../hooks/use-workspaces.js';
+import { useProfiles } from '../../hooks/use-profiles.js';
+import { DEFAULT_PROFILE_ID, profileColor } from '../../../shared/account.js';
 import { useInvalidateCustomization } from '../../hooks/use-customization-list.js';
 import { registerOpenExternal, requestOpenExternal } from '../../lib/external-open-store.js';
 import { useExternalSessions } from '../../hooks/use-external-sessions.js';
@@ -477,6 +479,7 @@ export function WorkspaceScreen(): React.ReactElement {
   }, []);
 
   const { tabs: browserTabs } = useSyncExternalStore(subscribeBrowserTabs, getBrowserTabsSnapshot);
+  const { profiles: browserProfiles } = useProfiles();
 
   // The only thing an EditorPanel reports upward about its own edits — never
   // its draft content, never CodeMirror/Entity internals — so a tab's dirty
@@ -1249,6 +1252,8 @@ export function WorkspaceScreen(): React.ReactElement {
         kind: 'browser',
         glyph: Globe,
         label: liveTab?.url || 'Nova aba',
+        // The dot says which profile (cookie jar) the page runs in.
+        accentColor: profileColor(browserProfiles, liveTab?.profileId ?? DEFAULT_PROFILE_ID),
         dense: true,
         onClose: () => {
           void closeBrowserTab(tab.tabId);
@@ -1397,7 +1402,7 @@ export function WorkspaceScreen(): React.ReactElement {
     glyph: a.glyph,
     active: activeTabId === a.area,
     onClick: () => {
-      if (explorerView === 'config') setExplorerView('files');
+      if (explorerView === 'config' || explorerView === 'browser') setExplorerView('files');
       openAreaTab(a.area);
     },
     ...(a.area === 'diagnostico' && healthReport && healthReport.worst !== 'ok'
@@ -1532,6 +1537,7 @@ export function WorkspaceScreen(): React.ReactElement {
     }
     publishShellStatus({
       workspaceName: activeWorkspace?.name ?? null,
+      activePath: activeTab?.kind === 'file' ? activeTab.relPath : activeTab?.kind === 'git-diff' ? activeTab.path : null,
       tab:
         activeTab === undefined || activeLabel === undefined
           ? null
@@ -1547,7 +1553,7 @@ export function WorkspaceScreen(): React.ReactElement {
     publishShellStatus({ cursor: null });
   }, [activeTabId]);
   useEffect(
-    () => () => publishShellStatus({ workspaceName: null, tab: null, cursor: null }),
+    () => () => publishShellStatus({ workspaceName: null, tab: null, cursor: null, activePath: null }),
     [],
   );
 

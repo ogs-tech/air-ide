@@ -26,6 +26,7 @@ const baseDeps = (): IpcDeps => {
       merge: vi.fn().mockImplementation(async (partial) => ({ ...settings, ...partial })),
       getDefaults: vi.fn().mockReturnValue(getDefaults()),
     } as unknown as IpcDeps['settingsService'],
+    accountService: {} as IpcDeps['accountService'],
     entityService: {} as IpcDeps['entityService'],
     instructionService: {
       get: vi.fn().mockResolvedValue(instruction),

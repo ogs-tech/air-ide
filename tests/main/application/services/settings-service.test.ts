@@ -9,7 +9,7 @@ const baseSettings = (): Settings => ({
     claude: { enabled: true },
     cursor: { enabled: false }, lmstudio: { enabled: false },
   },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 });
 
 const stubRepo = (overrides: Partial<SettingsRepository> = {}): SettingsRepository => ({
@@ -201,7 +201,7 @@ describe('SettingsService — cursor adapter', () => {
     const service = new SettingsService(stubRepo({ save }));
     const withCursor: Settings = {
       adapters: { claude: { enabled: true }, cursor: { enabled: true }, lmstudio: { enabled: false } },      ui: { theme: 'system' },
-      language: 'off',
+      language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
     };
 
     await service.save(withCursor);
@@ -321,5 +321,67 @@ describe('SettingsService — adapters.cursor.readsClaudeConfig', () => {
     const service = new SettingsService(stubRepo({ save }));
     const bad = { ...baseSettings(), adapters: { ...baseSettings().adapters, cursor: { enabled: true, readsClaudeConfig: 'yes' } } } as unknown as Settings;
     await expect(service.save(bad)).rejects.toMatchObject({ kind: 'validation' });
+  });
+});
+
+describe('SettingsService — account and profiles', () => {
+  const withProfiles = (patch: Record<string, unknown>): Settings =>
+    ({ ...baseSettings(), account: { name: 'Eu', color: '#111111' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default', ...patch }) as Settings;
+
+  it('backfills account, profiles and newTabProfileId for a pre-accounts file', async () => {
+    const service = new SettingsService(stubRepo({ load: () => Promise.resolve(baseSettings()) }), { defaultAccountName: 'odenir' });
+
+    const result = await service.load();
+
+    expect(result?.profiles[0]?.id).toBe('default');
+    expect(result?.newTabProfileId).toBe('default');
+    expect(result?.account.name).toBe('odenir');
+  });
+
+  it('keeps a stored account name over the injected default', async () => {
+    const service = new SettingsService(stubRepo({ load: () => Promise.resolve(withProfiles({})) }), { defaultAccountName: 'odenir' });
+
+    expect((await service.load())?.account.name).toBe('Eu');
+  });
+
+  it('seeds the account on first run (no file) through merge', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const service = new SettingsService(stubRepo({ save }), { defaultAccountName: 'odenir' });
+
+    const result = await service.merge({ language: 'en' });
+
+    expect(result.account.name).toBe('odenir');
+    expect(result.profiles).toEqual([{ id: 'default', name: 'Padrão' }]);
+  });
+
+  it('rejects profiles without the default one', async () => {
+    const service = new SettingsService(stubRepo());
+    await expect(service.save(withProfiles({ profiles: [{ id: 'x', name: 'X' }] }))).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('rejects duplicate profile ids', async () => {
+    const service = new SettingsService(stubRepo());
+    await expect(
+      service.save(withProfiles({ profiles: [{ id: 'default', name: 'Padrão' }, { id: 'default', name: 'Outro' }] })),
+    ).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('rejects a newTabProfileId that is not a profile', async () => {
+    const service = new SettingsService(stubRepo());
+    await expect(service.save(withProfiles({ newTabProfileId: 'ghost' }))).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('rejects a malformed account', async () => {
+    const service = new SettingsService(stubRepo());
+    await expect(service.save(withProfiles({ account: { name: 3, color: '#111' } }))).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('replaces the whole profiles array on merge', async () => {
+    const persisted = withProfiles({ profiles: [{ id: 'default', name: 'Padrão' }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
+    const service = new SettingsService(stubRepo({ load: () => Promise.resolve(persisted) }));
+
+    const result = await service.merge({ profiles: [{ id: 'default', name: 'Padrão' }, { id: 'b', name: 'B' }] });
+
+    expect(result.profiles.map((p) => p.id)).toEqual(['default', 'b']);
   });
 });

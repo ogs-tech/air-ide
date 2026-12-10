@@ -78,12 +78,12 @@ describe('CustomizationsList', () => {
     const user = userEvent.setup();
     renderWithShell(<CustomizationsList {...workspaceProps()} seedWorkspaceInstruction={() => ({ ...personalInstruction, name: 'acme', scopes: ['workspace'], scopeId: 'w1' }) as never} />);
     const own = await screen.findByTestId('workspace-instruction-row');
-    expect(own).toHaveTextContent('Instruções');
+    expect(own).toHaveTextContent(/^Instruções$/);
     expect(screen.queryByTestId('tree-group-instruction')).not.toBeInTheDocument();
     expect(follows(own, await screen.findByTestId('tree-group-skill'))).toBe(true);
     await user.click(await screen.findByTestId('control-panel-section-global'));
     const inherited = screen.getByTestId('personal-instruction-row');
-    expect(inherited).toHaveTextContent('Instruções');
+    expect(inherited).toHaveTextContent('Instruções globais');
     expect(follows(screen.getByTestId('control-panel-section-global'), inherited) && follows(inherited, screen.getByTestId('tree-group-global-skill'))).toBe(true);
   });
 
@@ -104,6 +104,7 @@ describe('CustomizationsList', () => {
     expect(screen.queryByTestId('control-panel-section-local')).not.toBeInTheDocument();
     const ids = screen.getAllByTestId(/^tree-group-(instruction|skill|agent|mcp|hook|plugin)$/).map((el) => el.dataset['testid']);
     expect(ids).toEqual(['tree-group-skill', 'tree-group-agent', 'tree-group-mcp', 'tree-group-hook', 'tree-group-plugin']);
+    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('Instruções globais');
     expect(follows(screen.getByTestId('personal-instruction-row'), screen.getByTestId('tree-group-skill'))).toBe(true);
   });
 

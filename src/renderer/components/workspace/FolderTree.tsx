@@ -62,7 +62,7 @@ interface FolderTreeProps {
   onOpenTerminalHere?: (relDir: string) => void;
   /** Whether a folder (by its root-relative path) is itself a registered workspace's root — gets a small badge. */
   isWorkspaceRoot?: (relPath: string) => boolean;
-  /** Multi-folder workspaces: what a top-level folder row shows after its name (branch, changes pill), keyed by the row's alias; `muted` dims a clean one. */
+  /** Multi-folder workspaces: what a top-level folder row shows after its name (divergent branch, changes pill) and its tooltip, keyed by the row's alias. */
   rootInfo?: Record<string, RootInfo>;
   git?: FolderTreeGit;
   /** Root-relative paths of open file tabs with unsaved changes. */
@@ -81,7 +81,8 @@ interface FolderTreeProps {
 
 export interface RootInfo {
   meta: React.ReactNode;
-  muted: boolean;
+  /** Full branch (and `↑a ↓b` when diverged), shown on hover of the folder name. */
+  tooltip?: string;
 }
 
 interface DragApi {
@@ -336,13 +337,16 @@ function TreeNode({
             <InlineNameField initial={entry.name} selectBase={!isDir} error={actions.editError} onCommit={actions.commitEdit} onCancel={actions.cancelEdit} />
           ) : change ? (
             <Box component="span" sx={{ color: change.color }}>{entry.name}</Box>
+          ) : rootInfo?.tooltip !== undefined ? (
+            <Tooltip title={rootInfo.tooltip}>
+              <span>{entry.name}</span>
+            </Tooltip>
           ) : (
             entry.name
           )
         }
         onClick={rowClick}
         onContextMenu={(e) => onOpenRowMenu(e, { relPath, kind: entry.kind })}
-        {...(rootInfo?.muted ? { muted: true } : {})}
         {...(isDir && (isWorkspaceRoot(relPath) || dirty || rootInfo)
           ? {
               badge: (

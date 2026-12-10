@@ -8,6 +8,7 @@ import * as ipc from '../../../../src/renderer/lib/ipc.js';
 import { createAppTheme } from '../../../../src/renderer/theme.js';
 import { WorkspaceScreen } from '../../../../src/renderer/screens/workspace/WorkspaceScreen.js';
 import { navigateWorkspaceHistory, resetWorkspaceHistoryForTests } from '../../../../src/renderer/lib/workspace-history-store.js';
+import { PROFILE_COLORS } from '../../../../src/shared/account.js';
 import { openManualTab, openSessionTab, resetBrowserTabsForTests } from '../../../../src/renderer/lib/browser-tabs-store.js';
 import { toggleWorkspacePanel, type WorkspacePanelSide } from '../../../../src/renderer/lib/workspace-shell-store.js';
 import { setShowHiddenFiles } from '../../../../src/renderer/lib/show-hidden-files-store.js';
@@ -399,6 +400,46 @@ describe('WorkspaceScreen', () => {
 
       await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('browser.closeTab', { tabId: 'tab-1' }));
       expect(screen.queryByTestId('workbench-tab-browser:tab-1')).toBeNull();
+    });
+  });
+
+  describe('browser tab profile dot', () => {
+    it('colours the Workbench tab dot by the tab profile', async () => {
+      renderScreen();
+      await screen.findByTestId('workspace-screen');
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+        if (method === 'browser.openTab') return { tabId: 'tab-1', profileId: 'work' };
+        if (method === 'profile.list') return { profiles: [{ id: 'default', name: 'Padrão' }, { id: 'work', name: 'Trabalho' }], newTabProfileId: 'default' };
+        return undefined;
+      });
+
+      await act(async () => {
+        await openManualTab('https://example.com', 'work');
+      });
+
+      const tab = await screen.findByTestId('workbench-tab-browser:tab-1');
+      await waitFor(() => {
+        const dot = Array.from(tab.querySelectorAll<HTMLElement>('[aria-hidden="true"]')).find((el) => el.tagName === 'DIV' || el.tagName === 'SPAN');
+        expect(dot).toHaveStyle({ backgroundColor: PROFILE_COLORS[1] as string });
+      });
+    });
+
+    it('a tab on Padrão gets the first palette colour', async () => {
+      renderScreen();
+      await screen.findByTestId('workspace-screen');
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+        if (method === 'browser.openTab') return { tabId: 'tab-2', profileId: 'default' };
+        if (method === 'profile.list') return { profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default' };
+        return undefined;
+      });
+      await act(async () => {
+        await openManualTab('https://example.com');
+      });
+      const tab = await screen.findByTestId('workbench-tab-browser:tab-2');
+      await waitFor(() => {
+        const dot = Array.from(tab.querySelectorAll<HTMLElement>('[aria-hidden="true"]')).find((el) => el.tagName === 'DIV' || el.tagName === 'SPAN');
+        expect(dot).toHaveStyle({ backgroundColor: PROFILE_COLORS[0] as string });
+      });
     });
   });
 

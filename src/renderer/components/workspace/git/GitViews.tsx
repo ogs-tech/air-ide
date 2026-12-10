@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Box, Skeleton, Tooltip, Typography } from '@mui/material';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, CircleAlert, Folder, RefreshCw } from 'lucide-react';
 import { Icon } from '../../ds/Icon.js';
 import { SectionAction, SectionHeader } from '../../ds/ContainerChrome.js';
@@ -11,9 +11,12 @@ import { GitChangesList } from './GitChangesList.js';
 import { GitErrorAlert } from './GitErrorAlert.js';
 import { GitInitCard } from './GitInit.js';
 import { RepoMeta } from './RepoMeta.js';
+import { RepoSyncControl, revealOnHover } from './RepoSyncControl.js';
 import { groupChanges } from './git-decorations.js';
 import { useGitActions } from './use-git-actions.js';
-import { useGitStatus } from '../../../hooks/use-git.js';
+import { gitStatusOptions, useGitStatus } from '../../../hooks/use-git.js';
+import { getGitFocusRequest, subscribeGitFocusRequest } from '../../../lib/git-focus-store.js';
+import { sortDirtyFirst } from '../../../lib/repo-focus.js';
 import type { FolderRouting } from '../../../hooks/use-folder-routing.js';
 import type { GitDiffSource } from '../../../../shared/git.js';
 
@@ -89,6 +92,19 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
   const dirty = repo !== null && repo.files.length > 0;
   const expanded = override ?? dirty;
   const testId = `folder-git-${alias}`;
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // The footer popover asks for one repo to be opened (and brought into view).
+  const focusRequest = useSyncExternalStore(subscribeGitFocusRequest, getGitFocusRequest);
+  const requestedNonce = focusRequest?.folder === folder ? focusRequest.nonce : null;
+  const [handledNonce, setHandledNonce] = useState<number | null>(null);
+  if (requestedNonce !== null && requestedNonce !== handledNonce) {
+    setHandledNonce(requestedNonce);
+    setOverride(true);
+  }
+  useEffect(() => {
+    if (requestedNonce !== null) rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [requestedNonce]);
 
   if (status.error) {
     const message = status.error.message === 'GitNotFound' ? GIT_NOT_FOUND_MESSAGE : `Não foi possível ler o status: ${status.error.message}`;
@@ -136,7 +152,7 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
 
   const staged = groupChanges(repo?.files ?? []).staged;
   return (
-    <Box data-testid={testId}>
+    <Box data-testid={testId} ref={rowRef}>
       <Box
         data-testid={`${testId}-header`}
         role="button"
@@ -149,13 +165,14 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
             setOverride(!expanded);
           }
         }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', opacity: dirty ? 1 : 0.6, '&:hover': { bgcolor: 'action.hover' } }}
+        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', opacity: dirty ? 1 : 0.6, '&:hover': { bgcolor: 'action.hover' }, ...revealOnHover }}
       >
         <Icon glyph={expanded ? ChevronDown : ChevronRight} size={14} />
         <Icon glyph={Folder} size={14} />
         <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }} title={folder}>{alias}</Typography>
         <RepoMeta status={data} testId={`${testId}-meta`} />
         {!dirty && <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary', flexShrink: 0 }}>· limpo</Typography>}
+        <RepoSyncControl folder={folder} status={data} />
       </Box>
       {expanded && repo && (
         <Box>
@@ -189,6 +206,9 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
 /** The Git view of a multi-folder workspace: one list of repositories. Each folder is its own repository, so commit stays per folder. */
 export function RepositoriesView({ routing, gitPolling, onOpenGitDiff }: GitViewProps & { routing: FolderRouting }): React.ReactElement {
   const queryClient = useQueryClient();
+  // Same query keys as each RepoRow's `useGitStatus`, so this adds no requests.
+  const statuses = useQueries({ queries: routing.folders.map((f) => gitStatusOptions(f, gitPolling)) });
+  const ordered = sortDirtyFirst(routing.folders, statuses.map((q) => q.data));
   return (
     <>
       <SectionHeader
@@ -205,7 +225,7 @@ export function RepositoriesView({ routing, gitPolling, onOpenGitDiff }: GitView
         }
       />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {routing.folders.map((folder) => (
+        {ordered.map((folder) => (
           <RepoRow
             key={folder}
             folder={folder}

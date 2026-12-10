@@ -35,7 +35,7 @@ const baseSettings = (
     cursor: { enabled: false }, lmstudio: { enabled: false },
     ...overrides,
   },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 });
 
 const scopeDeps = {

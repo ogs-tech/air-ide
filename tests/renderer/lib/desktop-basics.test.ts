@@ -5,7 +5,7 @@ import { formatAccelerator } from '../../../src/renderer/lib/shortcut-labels.js'
 import { publishShellStatus, getShellStatus, resetShellStatus } from '../../../src/renderer/lib/shell-status-store.js';
 import type { ShellStatus } from '../../../src/renderer/lib/shell-status-store.js';
 
-const base: ShellStatus = { workspaceName: null, tab: null, cursor: null };
+const base: ShellStatus = { workspaceName: null, tab: null, cursor: null, activePath: null };
 const tab = (over: Partial<NonNullable<ShellStatus['tab']>> = {}): NonNullable<ShellStatus['tab']> => ({
   title: 'a.md',
   dirty: false,

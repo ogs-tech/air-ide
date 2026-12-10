@@ -1,4 +1,5 @@
 import { callIpc } from './ipc.js';
+import { DEFAULT_PROFILE_ID } from '../../shared/account.js';
 
 // Module-scoped, not a React Context — same reasoning as
 // `workspace-area-store.ts`: `WorkspaceScreen` owns the Workbench tab strip
@@ -15,6 +16,8 @@ export interface BrowserTab {
   readonly tabId: string;
   readonly sessionId?: string;
   readonly url: string;
+  /** Browser profile (cookie jar) the tab runs in. */
+  readonly profileId: string;
 }
 
 export interface BrowserTabsSnapshot {
@@ -75,7 +78,51 @@ function upsertTab(tab: BrowserTab): boolean {
  * happens to run first.
  */
 export function registerSessionTab(sessionId: string): void {
-  if (upsertTab({ tabId: sessionId, sessionId, url: '' })) notify();
+  if (upsertTab({ tabId: sessionId, sessionId, url: '', profileId: DEFAULT_PROFILE_ID })) notify();
+}
+
+interface MainTab {
+  tabId: string;
+  sessionId?: string;
+  url: string;
+  profileId?: string;
+}
+
+async function listMainTabs(): Promise<MainTab[]> {
+  const result = await callIpc<MainTab[]>('browser.list');
+  return Array.isArray(result) ? result : [];
+}
+
+/**
+ * Corrects the `profileId` of tabs this store already knows (a tab opened through `focusManualTab` or
+ * `registerSessionTab` starts with the default one, because only main knows the new-tab default).
+ */
+export async function syncBrowserTabProfiles(): Promise<void> {
+  const list = await listMainTabs();
+  let changed = false;
+  tabs = tabs.map((tab) => {
+    const profileId = list.find((t) => t.tabId === tab.tabId)?.profileId;
+    if (profileId === undefined || profileId === tab.profileId) return tab;
+    changed = true;
+    return { ...tab, profileId };
+  });
+  if (changed) notify();
+}
+
+/** Forgets tabs main no longer has (e.g. closed with a deleted profile) and corrects the profile of tabs it moved. */
+export async function pruneBrowserTabs(): Promise<void> {
+  const list = await listMainTabs();
+  const alive = new Map(list.map((t) => [t.tabId, t.profileId]));
+  const next = tabs
+    .filter((tab) => alive.has(tab.tabId))
+    .map((tab) => {
+      const profileId = alive.get(tab.tabId);
+      return profileId === undefined || profileId === tab.profileId ? tab : { ...tab, profileId };
+    });
+  const changed = next.length !== tabs.length || next.some((tab, i) => tab !== tabs[i]);
+  if (!changed) return;
+  tabs = next;
+  notify();
 }
 
 /**
@@ -93,14 +140,14 @@ export function registerSessionTab(sessionId: string): void {
  * fresh `openSessionTab`/`openManualTab` call.
  */
 export async function reconcileBrowserTabs(): Promise<void> {
-  const result = await callIpc<Array<{ tabId: string; sessionId?: string; url: string }>>('browser.list');
-  const list = Array.isArray(result) ? result : [];
+  const list = await listMainTabs();
   let added = false;
   for (const tab of list) {
+    const profileId = tab.profileId ?? DEFAULT_PROFILE_ID;
     const wasAdded = upsertTab(
       tab.sessionId !== undefined
-        ? { tabId: tab.tabId, sessionId: tab.sessionId, url: tab.url }
-        : { tabId: tab.tabId, url: tab.url },
+        ? { tabId: tab.tabId, sessionId: tab.sessionId, url: tab.url, profileId }
+        : { tabId: tab.tabId, url: tab.url, profileId },
     );
     added = added || wasAdded;
   }
@@ -123,8 +170,8 @@ export function closeSessionTab(sessionId: string): void {
   removeTab(sessionId);
 }
 
-function commitTab(tabId: string, url: string): void {
-  if (upsertTab({ tabId, url })) notify();
+function commitTab(tabId: string, url: string, profileId: string = DEFAULT_PROFILE_ID): void {
+  if (upsertTab({ tabId, url, profileId })) notify();
   workbenchOpener?.(tabId);
 }
 
@@ -134,9 +181,19 @@ export function focusBrowserTab(tabId: string): void {
 }
 
 /** Opens a manual tab (the "+" affordance, or a redirected external link), and opens/focuses its Workbench tab. */
-export async function openManualTab(url?: string): Promise<void> {
-  const { tabId } = await callIpc<{ tabId: string }>('browser.openTab', url ? { url } : {});
-  commitTab(tabId, url ?? '');
+export async function openManualTab(url?: string, profileId?: string): Promise<void> {
+  const params = { ...(url ? { url } : {}), ...(profileId ? { profileId } : {}) };
+  const opened = await callIpc<{ tabId: string; profileId?: string }>('browser.openTab', params);
+  commitTab(opened.tabId, url ?? '', opened.profileId ?? profileId);
+}
+
+/** Reopens one tab in another profile (main recreates only that tab's view, same URL and `tabId`). */
+export async function setTabProfileId(tabId: string, profileId: string): Promise<void> {
+  await callIpc('browser.setTabProfile', { tabId, profileId });
+  const idx = tabs.findIndex((tab) => tab.tabId === tabId);
+  if (idx === -1) return;
+  tabs = [...tabs.slice(0, idx), { ...tabs[idx]!, profileId }, ...tabs.slice(idx + 1)];
+  notify();
 }
 
 /**

@@ -2,6 +2,7 @@ import { Box, CircularProgress, Typography } from '@mui/material';
 import { useSettingsState } from '../../hooks/use-settings-state.js';
 import { SessionsSettingsSection } from '../settings/SessionsSettingsSection.js';
 import { isChannelId } from '../../../shared/channel.js';
+import { AccountPage } from './AccountPage.js';
 import { EditorPage } from './EditorPage.js';
 import { GitHubPage } from './GitHubPage.js';
 import { ChannelPage } from './ChannelPage.js';
@@ -20,7 +21,7 @@ function SessionsPage(): React.ReactElement {
 }
 
 /** Pages that need no settings snapshot render straight away; the rest wait for it (no flash of defaults). */
-const SETTINGS_FREE_PAGES: ReadonlySet<string> = new Set(['github']);
+const SETTINGS_FREE_PAGES: ReadonlySet<string> = new Set(['github', 'account']);
 
 /** The Workbench body of one Config tab. Every page edits the same global settings. */
 export function ConfigPage({ page }: { page: ConfigPageId }): React.ReactElement {
@@ -38,6 +39,8 @@ export function ConfigPage({ page }: { page: ConfigPageId }): React.ReactElement
     if (isChannelId(id)) return <ChannelPage harnessId={id} />;
   }
   switch (page) {
+    case 'account':
+      return <AccountPage />;
     case 'sessions':
       return <SessionsPage />;
     case 'editor':

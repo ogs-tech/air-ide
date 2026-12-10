@@ -1,6 +1,6 @@
 import { Box } from '@mui/material';
 import { useState } from 'react';
-import { Download, ScrollText } from 'lucide-react';
+import { Download, Folder, ScrollText } from 'lucide-react';
 import { TreeRow } from '../ds/TreeRow.js';
 import { RowMenuButton } from './RowMenuButton.js';
 import { treeIndent } from './TreeGroup.js';
@@ -21,7 +21,7 @@ import type { Instruction } from '../../../shared/entity.js';
 type InstructionRowKind = 'personal' | 'workspace' | 'folder';
 
 const ROW_COPY: Record<InstructionRowKind, { label: string; removeLabel?: (name: string) => string }> = {
-  personal: { label: 'Instruções' },
+  personal: { label: 'Instruções globais' },
   workspace: {
     label: 'Instruções',
     removeLabel: (name) => `Remover as instruções deste workspace (${name})?`,
@@ -32,15 +32,16 @@ const ROW_COPY: Record<InstructionRowKind, { label: string; removeLabel?: (name:
   },
 };
 
-/** The detected file's name at the end of the row; importing it is the row menu's first item. */
+/** An "Importar" chip at the end of the row; the detected file's name is its tooltip, and importing it is also the row menu's first item. */
 function DetectedFile({ detected }: { detected: DetectedEntity }): React.ReactElement {
   return (
     <Box
       component="span"
       data-testid="detected-file"
-      sx={(theme) => ({ fontFamily: theme.ogs.fonts.mono, fontSize: '0.6875rem', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 })}
+      title={String(detected.preview['file'] ?? detected.description)}
+      sx={(theme) => ({ flexShrink: 0, px: 0.75, borderRadius: 0.5, border: 1, borderColor: 'divider', fontSize: '0.6875rem', lineHeight: 1.6, color: 'text.secondary', whiteSpace: 'nowrap', fontFamily: theme.typography.fontFamily })}
     >
-      {String(detected.preview['file'] ?? detected.description)}
+      Importar
     </Box>
   );
 }
@@ -152,8 +153,16 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
       <TreeRow
         testId={rowTestId}
         pl={treeIndent(depth)}
-        glyph={ScrollText}
-        primary={item ? <RowLabel item={item} {...(label !== undefined ? { label } : {})} /> : (label ?? copy.label)}
+        glyph={kind === 'folder' && label === undefined ? Folder : ScrollText}
+        primary={
+          item === undefined ? (
+            (label ?? copy.label)
+          ) : kind === 'folder' ? (
+            (label ?? item.name)
+          ) : (
+            <RowLabel item={item} {...(label !== undefined ? { label } : {})} />
+          )
+        }
         labelVariant="item"
         density="comfortable"
         mutedStyle={offered ? 'recede' : 'quiet'}

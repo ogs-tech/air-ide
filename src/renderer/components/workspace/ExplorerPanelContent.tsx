@@ -4,6 +4,8 @@ import { useQueries } from '@tanstack/react-query';
 import { FolderTree as FilesGlyph, Globe, GitBranch, Search, Settings as SettingsGlyph, SquareTerminal } from 'lucide-react';
 import { SectionHeader } from '../ds/ContainerChrome.js';
 import { FolderTree, type RootInfo } from './FolderTree.js';
+import { FolderGroupHeader } from './FolderGroupHeader.js';
+import { sharedBranch } from './git/shared-branch.js';
 import type { ExplorerActions, PathChange } from './use-explorer-actions.js';
 import { WorkspacesList } from './WorkspacesList.js';
 import { ConfigTree } from './ConfigTree.js';
@@ -94,6 +96,13 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
     const homeItems: RailItem[] = [
       ...props.homeRailItems,
       {
+        testId: 'explorer-view-browser',
+        label: 'Navegador',
+        glyph: Globe,
+        active: view === 'browser',
+        onClick: () => setView(view === 'browser' ? 'files' : 'browser'),
+      },
+      {
         testId: 'explorer-view-config',
         label: 'Configurações',
         glyph: SettingsGlyph,
@@ -105,6 +114,8 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
       <ExplorerFrame rail={<ExplorerRail items={homeItems} />}>
         {view === 'config' ? (
           <ConfigTree activePage={props.activeConfigPage} onOpenPage={props.onOpenConfigPage} />
+        ) : view === 'browser' ? (
+          props.browserSection
         ) : (
           <WorkspacesList onOpenWorkspaces={props.onOpenWorkspaces} />
         )}
@@ -182,19 +193,31 @@ function WorkspaceExplorer({
     return groups;
   };
 
+  // Until every status has arrived rows show no branch, so none flashes in and then disappears once the shared one is known.
+  const loaded = statuses.every((q) => !q.isPending);
+  const shared = loaded
+    ? sharedBranch(statuses.flatMap((q) => (q.data?.isRepo ? [q.data.head.name ?? 'HEAD'] : [])))
+    : undefined;
+
   const rootInfo = useMemo<Record<string, RootInfo> | undefined>(() => {
     if (!multi) return undefined;
     return Object.fromEntries(
       routing.folders.map((folder, i) => {
         const alias = aliases[folder] as string;
         const data = statuses[i]?.data;
-        const clean = data !== undefined && !(data.isRepo && data.files.length > 0);
-        return [alias, { meta: <RepoMeta status={data} testId={`folder-meta-${alias}`} />, muted: clean }];
+        const branch = data?.isRepo ? (data.head.name ?? 'HEAD') : undefined;
+        const showBranch = loaded && branch !== undefined && branch !== shared;
+        const divergence = data?.isRepo && (data.head.ahead !== 0 || data.head.behind !== 0) ? ` · ↑${data.head.ahead} ↓${data.head.behind}` : '';
+        const info: RootInfo = {
+          meta: <RepoMeta status={data} showBranch={showBranch} testId={`folder-meta-${alias}`} />,
+          ...(branch !== undefined ? { tooltip: `${branch}${divergence}` } : {}),
+        };
+        return [alias, info];
       }),
     );
     // `statusSignature` stands for the query results, which change identity on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [multi, routing, aliases, statusSignature]);
+  }, [multi, routing, aliases, statusSignature, loaded, shared]);
 
   const items: RailItem[] = [
     { testId: 'explorer-view-files', label: 'Arquivos', glyph: FilesGlyph, active: view === 'files', onClick: () => onSelectView('files') },
@@ -229,6 +252,7 @@ function WorkspaceExplorer({
           {openEditorsSection}
           <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
             {/* Waits for the workspace so the root node is there from the first render — adding it later would remount every row. */}
+            {multi && workspace !== undefined && <FolderGroupHeader branch={shared} />}
             {workspace !== undefined && <FolderTree
               onSelectFile={onSelectFile}
               onOpenAsWorkspace={onOpenAsWorkspace}

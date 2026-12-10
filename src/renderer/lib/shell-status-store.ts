@@ -20,9 +20,11 @@ export interface ShellStatus {
   /** null when the "Visão geral" tab (or nothing) is in front. */
   tab: ActiveTabStatus | null;
   cursor: { line: number; column: number } | null;
+  /** Workspace-relative path of the active `file` / `git-diff` tab; null for every other tab kind. */
+  activePath: string | null;
 }
 
-const EMPTY: ShellStatus = { workspaceName: null, tab: null, cursor: null };
+const EMPTY: ShellStatus = { workspaceName: null, tab: null, cursor: null, activePath: null };
 
 let snapshot: ShellStatus = EMPTY;
 const listeners = new Set<() => void>();

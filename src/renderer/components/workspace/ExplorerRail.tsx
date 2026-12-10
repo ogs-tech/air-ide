@@ -1,6 +1,7 @@
 import { Badge, Box, Tooltip } from '@mui/material';
 import type { LucideIcon } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
+import { AccountAvatar } from '../shell/AccountAvatar.js';
 
 export type ExplorerView = 'files' | 'search' | 'git' | 'terminals' | 'browser' | 'config';
 
@@ -103,6 +104,9 @@ export function ExplorerRail({ items }: { items: readonly RailItem[] }): React.R
       {items.map((item) => (
         <RailButton key={item.testId} {...item} />
       ))}
+      <Box sx={{ mt: 'auto' }}>
+        <AccountAvatar />
+      </Box>
     </Box>
   );
 }

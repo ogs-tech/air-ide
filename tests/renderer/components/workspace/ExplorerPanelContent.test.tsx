@@ -70,6 +70,7 @@ function renderPanel(isHome = false, view: 'files' | 'git' | 'terminals' = 'file
       onOpenGitDiff={onOpenGitDiff}
       onCollapse={onCollapse}
       terminalsSection={<div data-testid="terminals-body" />}
+      browserSection={<div data-testid="browser-body-stub" />}
     />,
   );
   if (view !== 'files') fireEvent.click(screen.getByTestId(`explorer-view-${view}`));
@@ -83,6 +84,24 @@ beforeEach(() => {
 });
 
 describe('ExplorerPanelContent', () => {
+  it('a single-folder workspace keeps branch and pill on the root row and has no folder group header', async () => {
+    route({ 'git.status': ok(repo([file('a.ts', 'unmodified', 'modified')])) });
+    renderPanel(false, 'files');
+    await waitFor(() => expect(screen.getByTestId('folder-meta-root')).toHaveTextContent('main'));
+    expect(screen.getByTestId('folder-meta-root')).toHaveTextContent('M 1');
+    expect(screen.queryByTestId('folder-group-header')).not.toBeInTheDocument();
+  });
+
+  it('at Início the rail has a Navegador item that swaps the body for the browser section, and back', async () => {
+    renderPanel(true);
+    expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('explorer-view-browser'));
+    expect(await screen.findByTestId('browser-body-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('workspaces-list')).toBeNull();
+    fireEvent.click(screen.getByTestId('explorer-view-browser'));
+    expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+  });
+
   it('at Início the rail holds the app destinations over the workspaces list, and never queries git', async () => {
     renderPanel(true);
     expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
@@ -574,10 +593,10 @@ describe('Multi-folder workspace', () => {
     '/r/notes': { isRepo: false },
   };
 
-  function renderMulti(view: 'files' | 'git' = 'files') {
+  function renderMulti(view: 'files' | 'git' = 'files', workspace: Workspace = multiWorkspace) {
     renderWithQuery(
       <ExplorerPanelContent
-        activeWorkspace={multiWorkspace}
+        activeWorkspace={workspace}
         isHome={false}
         gitPolling
         homeRailItems={homeRailItems}
@@ -595,16 +614,73 @@ describe('Multi-folder workspace', () => {
     if (view !== 'files') fireEvent.click(screen.getByTestId(`explorer-view-${view}`));
   }
 
-  it('tree folder rows carry branch and changes pill — no colour dot — and dim the clean ones', async () => {
+  it('tree folder rows show the shared branch once in the header and only divergent branches on rows', async () => {
     routeMulti(statuses);
     renderMulti();
-    await waitFor(() => expect(screen.getByTestId('folder-meta-web')).toHaveTextContent('main'));
+    await waitFor(() => expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('feat/x'));
+    const header = screen.getByTestId('folder-group-header');
+    expect(header).toHaveTextContent('Pastas do workspace');
+    expect(header).toHaveTextContent('main');
     expect(screen.getByTestId('folder-meta-web')).toHaveTextContent('M 2');
-    expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('feat/x');
+    expect(screen.getByTestId('folder-meta-web')).not.toHaveTextContent('main');
     expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('M 1');
-    expect(screen.getByTestId('folder-meta-infra')).not.toHaveTextContent('M ');
+    expect(screen.queryByTestId('folder-meta-infra')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-meta-notes')).not.toBeInTheDocument();
     expect(screen.queryByTestId('folder-dot-web')).not.toBeInTheDocument();
     expect(screen.getByTestId('explorer-view-git-count')).toHaveTextContent('3');
+  });
+
+  it('folder row tooltip carries the full branch and ahead/behind', async () => {
+    routeMulti({ ...statuses, '/r/api': repo([file('x.ts', 'added', 'unmodified')], { head: { name: 'feat/x', oid: 'abc', ahead: 2, behind: 0 } }) });
+    renderMulti();
+    expect(await screen.findByLabelText('feat/x · ↑2 ↓0')).toHaveTextContent('api');
+    expect(screen.getAllByLabelText('main').map((el) => el.textContent)).toContain('infra');
+  });
+
+  it('a clean folder row is not dimmed', async () => {
+    routeMulti(statuses);
+    renderMulti();
+    await waitFor(() => expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('feat/x'));
+    const row = document.querySelector<HTMLElement>('[data-relpath="infra"]');
+    expect(row).not.toBeNull();
+    expect(row).not.toHaveStyle({ opacity: '0.45' });
+  });
+
+  it('with no majority branch the header has no branch and every row shows its own', async () => {
+    routeMulti(statuses);
+    renderMulti('files', { ...multiWorkspace, extraFolders: ['/r/api'] } as Workspace);
+    await waitFor(() => expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('feat/x'));
+    const header = screen.getByTestId('folder-group-header');
+    expect(header).toHaveTextContent('Pastas do workspace');
+    expect(header).not.toHaveTextContent('main');
+    expect(header).not.toHaveTextContent('feat/x');
+    expect(screen.getByTestId('folder-meta-web')).toHaveTextContent('main');
+  });
+
+  it('rows show no branch until every status has loaded', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    call.mockImplementation(async (method: string, params: unknown) => {
+      if (method === 'git.status') {
+        const folder = (params as { folder?: string }).folder ?? '';
+        if (folder === '/r/api') await gate;
+        return ok((statuses as Record<string, unknown>)[folder] ?? { isRepo: false });
+      }
+      if (method === 'workspace.listDir') {
+        return ok((params as { path: string }).path === '' ? ['web', 'api', 'infra', 'notes'].map((name) => ({ name, kind: 'dir' })) : []);
+      }
+      if (method === 'workspace.list') return ok([]);
+      return ok(undefined);
+    });
+    renderMulti();
+    await waitFor(() => expect(screen.getByTestId('folder-meta-web')).toBeInTheDocument());
+    expect(screen.getByTestId('folder-meta-web')).not.toHaveTextContent('main');
+    expect(screen.getByTestId('folder-group-header')).not.toHaveTextContent('main');
+    release();
+    await waitFor(() => expect(screen.getByTestId('folder-meta-api')).toHaveTextContent('feat/x'));
+    expect(screen.getByTestId('folder-group-header')).toHaveTextContent('main');
   });
 
   it('lists repositories: dirty folders open, clean ones collapsed, no-git as one muted line', async () => {

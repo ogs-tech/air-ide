@@ -19,7 +19,7 @@ const skill = {
   source: WORKSPACE_SOURCE, content: 'body',
 } as unknown as Skill;
 const settings: Settings = {
-  adapters: { claude: { enabled: false }, cursor: { enabled: true }, lmstudio: { enabled: false } }, ui: { theme: 'system' }, language: 'off',
+  adapters: { claude: { enabled: false }, cursor: { enabled: true }, lmstudio: { enabled: false } }, ui: { theme: 'system' }, language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 const source = '/data/skills/backlog';
 const destination = '/home/u/.cursor/skills/backlog';

@@ -12,6 +12,9 @@ describe('getDefaults', () => {
       },
       ui: { theme: 'system' },
       language: 'off',
+      account: { name: '', color: '#142036' },
+      profiles: [{ id: 'default', name: 'Padrão' }],
+      newTabProfileId: 'default',
     });
   });
 

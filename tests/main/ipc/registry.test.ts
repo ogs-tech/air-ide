@@ -27,6 +27,7 @@ import type { OpenWithService } from '../../../src/main/application/services/ope
 import type { FileBrowserService } from '../../../src/main/application/services/file-browser-service.js';
 import type { Settings } from '../../../src/shared/settings.js';
 import type { LaunchConfigService } from '../../../src/main/application/services/launch-config-service.js';
+import type { AccountService } from '../../../src/main/application/services/account-service.js';
 import type { TerminalService } from '../../../src/main/application/services/terminal-service.js';
 import type { OpenEditorsService } from '../../../src/main/application/services/open-editors-service.js';
 
@@ -35,7 +36,7 @@ const baseSettings = (overrides: Partial<Settings> = {}): Settings => ({
     claude: { enabled: true },
     cursor: { enabled: false }, lmstudio: { enabled: false },
   },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
   ...overrides,
 });
 
@@ -53,6 +54,7 @@ interface Deps {
   instructionService: InstructionService;
   sessionService: SessionService;
   embeddedBrowserPort: EmbeddedBrowserPort;
+  accountService: AccountService;
   sessionHistoryService: SessionHistoryService;
   workspaceService: WorkspaceService;
   workspaceActivation: WorkspaceActivation;
@@ -116,6 +118,7 @@ const buildDeps = (initial: Settings | null = baseSettings()): Deps => {
   const instructionService = null as unknown as InstructionService;
   const sessionService = null as unknown as SessionService;
   const embeddedBrowserPort = null as unknown as EmbeddedBrowserPort;
+  const accountService = null as unknown as AccountService;
   const sessionHistoryService = null as unknown as SessionHistoryService;
   const workspaceService = null as unknown as WorkspaceService;
   const workspaceActivation = {
@@ -155,6 +158,7 @@ const buildDeps = (initial: Settings | null = baseSettings()): Deps => {
     instructionService,
     sessionService,
     embeddedBrowserPort,
+    accountService,
     sessionHistoryService,
     workspaceService,
     workspaceActivation,

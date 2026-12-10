@@ -43,6 +43,6 @@ describe('BrowserSection', () => {
     await userEvent.click(screen.getByTestId('browser-new'));
 
     await waitFor(() => expect(call).toHaveBeenCalledWith('browser.openTab', {}));
-    expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '' }]);
+    expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'tab-1', url: '', profileId: 'default' }]);
   });
 });

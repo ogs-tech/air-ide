@@ -1,0 +1,86 @@
+<style>
+  .app{background:#131a2e;border:1px solid #2a3350;border-radius:8px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#c7cde0;position:relative;overflow:visible}
+  .foot{height:24px;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:11px;color:#9aa3bd;border-top:1px solid #1f2742;background:#0f1526;border-radius:0 0 8px 8px}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:4px;cursor:pointer}
+  .chip:hover,.chip.open{background:#1d2745;color:#fff}
+  .dot{width:6px;height:6px;border-radius:50%;background:#e0a93b;display:inline-block}
+  .arrow{color:#7fb0ff}
+  .pop{position:absolute;left:150px;bottom:30px;width:330px;background:#182040;border:1px solid #33406a;border-radius:8px;box-shadow:0 8px 24px #0008;padding:6px 0}
+  .pop h4{margin:4px 12px 6px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7c86a8;font-weight:600}
+  .row{display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer}
+  .row:hover{background:#222c52}
+  .row.focus{box-shadow:inset 2px 0 0 #6c8cff}
+  .row .name{font-weight:600;color:#e6e9f5}
+  .row .meta{margin-left:auto;display:flex;align-items:center;gap:8px;color:#9aa3bd}
+  .pill{padding:0 6px;border-radius:4px;background:#222c52;color:#e0a93b;font-weight:600;font-size:10.5px;line-height:16px}
+  .sync{width:22px;height:22px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #33406a;color:#c7cde0}
+  .sync:hover{background:#2c3866}
+  .clean{opacity:.55}
+  .sep{border-top:1px solid #2a3350;margin:4px 0}
+  .small{font-size:11px;color:#8b95b5;padding:2px 12px 4px}
+  .stage{padding:40px 16px 60px;min-height:120px;color:#6f7aa0}
+  .states{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+  .states .foot{border-radius:6px;border:1px solid #1f2742}
+  .tag{font-size:11px;color:#8b95b5;margin:10px 0 2px;font-family:system-ui}
+  .rr{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#131a2e;border:1px solid #2a3350;border-radius:6px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#c7cde0;margin-top:6px}
+  .rr .meta{margin-left:auto;display:flex;align-items:center;gap:8px;color:#9aa3bd}
+</style>
+
+<h2>Footer do git no multi-repo (opção B)</h2>
+<p class="subtitle">Footer mostra o repo em foco; clicar abre o popover com todos os repos. Mock sobre o workspace da sua captura.</p>
+
+<div class="section">
+  <div class="label">1 · Footer fechado, com um popover aberto (clique no chip)</div>
+  <div class="app">
+    <div class="stage">(área de trabalho — editor ativo: <b style="color:#c7cde0">core-services/src/api.ts</b>)</div>
+    <div class="pop">
+      <h4>Repositórios · 2</h4>
+      <div class="row focus">
+        <span>⎇</span><span class="name">core-services</span>
+        <span class="meta"><span>develop</span><span class="arrow">↑2 ↓0</span><span class="pill">M 10</span><span class="sync" title="Push">⟳</span></span>
+      </div>
+      <div class="row clean">
+        <span>⎇</span><span class="name">ui-marketplace</span>
+        <span class="meta"><span>develop</span><span class="arrow">—</span><span>limpo</span><span class="sync">⟳</span></span>
+      </div>
+      <div class="sep"></div>
+      <div class="small">Clique numa linha para abrir na aba Git · ⟳ faz push/pull/publicar</div>
+    </div>
+    <div class="foot">
+      <span>▾ ALP-marketplace</span>
+      <span class="chip open">⎇ develop <span class="arrow">↑2</span> <span class="dot"></span></span>
+      <span style="margin-left:auto">Ln 42, Col 7</span>
+      <span>● Diagnóstico</span>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="label">2 · Estados do chip do footer</div>
+  <div class="states">
+    <div><div class="tag">Repo em foco sujo, à frente do remoto</div><div class="foot"><span class="chip">⎇ develop <span class="arrow">↑2</span> <span class="dot"></span></span></div></div>
+    <div><div class="tag">Repo em foco limpo e sincronizado (sem ponto, sem setas)</div><div class="foot"><span class="chip">⎇ develop</span></div></div>
+    <div><div class="tag">Arquivo ativo fora de repo / nada aberto: o primeiro repo sujo; se todos limpos, o primeiro. Com mais de um repo sujo, um "+1"</div><div class="foot"><span class="chip">⎇ develop <span class="dot"></span> <span style="color:#7c86a8">+1 repo</span></span></div></div>
+    <div><div class="tag">Pasta sem git</div><div class="foot"><span class="chip" style="opacity:.6">Sem repositório git</span></div></div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="label">3 · Aba Git: header de cada repo ganha ↑↓ e sync (mesmo componente do popover)</div>
+  <div class="rr"><span>▾ 📁</span><b style="color:#e6e9f5">core-services</b><span class="meta"><span>⎇ develop</span><span class="arrow">↑2 ↓0</span><span class="pill">M 10</span><span class="sync">⟳</span></span></div>
+  <div class="rr clean"><span>▸ 📁</span><b style="color:#e6e9f5">ui-marketplace</b><span class="meta"><span>⎇ develop</span><span>· limpo</span><span class="sync">⟳</span></span></div>
+</div>
+
+<div class="section">
+  <div class="label">Decisão a validar</div>
+  <div class="options">
+    <div class="option" data-choice="sync-always" onclick="toggleSelect(this)">
+      <div class="letter">1</div>
+      <div class="content"><h3>⟳ sempre visível em cada linha</h3><p>Como no mock acima. Uma ação a menos para descobrir; linhas um pouco mais cheias.</p></div>
+    </div>
+    <div class="option" data-choice="sync-hover" onclick="toggleSelect(this)">
+      <div class="letter">2</div>
+      <div class="content"><h3>⟳ só no hover (e foco de teclado)</h3><p>Linhas mais limpas; o botão só aparece quando você aponta para o repo.</p></div>
+    </div>
+  </div>
+</div>

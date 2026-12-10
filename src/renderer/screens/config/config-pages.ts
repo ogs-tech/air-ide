@@ -1,4 +1,4 @@
-import { Bell, Bot, EyeOff, KeyRound, Languages, PencilLine, type LucideIcon } from 'lucide-react';
+import { Bell, Bot, EyeOff, KeyRound, Languages, PencilLine, UserRound, type LucideIcon } from 'lucide-react';
 import { CHANNELS, CHANNEL_IDS, isChannelId } from '../../../shared/channel.js';
 
 /** Fixed per page — `channel:<id>`, `sessions`, `editor`, `language`, `github`. */
@@ -26,6 +26,7 @@ export const configPageOfTabId = (id: string): ConfigPageId => id.slice('config:
 /** The Config view's tree. Harness leaves come from the registry, so a new harness gets a page for free. */
 export function configGroups(): ConfigGroupDef[] {
   const groups: ConfigGroupDef[] = [
+    { id: 'account', label: 'Conta', pages: [{ id: 'account', label: 'Contas', glyph: UserRound }] },
     {
       id: 'channels',
       label: 'Canais',

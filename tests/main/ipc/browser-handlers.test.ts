@@ -115,7 +115,7 @@ describe('browser-handlers', () => {
     const result = await h['browser.openTab']!({ url: 'https://example.com' });
 
     expect(embeddedBrowser.openTabCalls).toEqual(['https://example.com']);
-    expect(result).toEqual({ tabId: 'tab-1' });
+    expect(result).toEqual({ tabId: 'tab-1', profileId: 'default' });
   });
 
   it('browser.openTab tolerates no url at all', async () => {
@@ -145,9 +145,38 @@ describe('browser-handlers', () => {
     const result = await h['browser.list']!({});
 
     expect(result).toEqual([
-      { tabId: spawned.sessionId, sessionId: spawned.sessionId, url: 'about:blank' },
-      { tabId: 'tab-1', url: 'https://example.com' },
+      { tabId: spawned.sessionId, sessionId: spawned.sessionId, url: 'about:blank', profileId: 'default' },
+      { tabId: 'tab-1', url: 'https://example.com', profileId: 'default' },
     ]);
   });
 
+  it('browser.openTab forwards url and profileId', async () => {
+    const { embeddedBrowser, h } = setup();
+    await h['browser.openTab']!({ url: 'https://a.test', profileId: 'work' });
+    await h['browser.openTab']!({});
+    expect(embeddedBrowser.openTabCalls).toEqual(['https://a.test', undefined]);
+    expect(embeddedBrowser.openTabProfileCalls).toEqual(['work', undefined]);
+  });
+
+  it('browser.setTabProfile validates tabId and profileId and forwards', async () => {
+    const { embeddedBrowser, h } = setup();
+    await h['browser.setTabProfile']!({ tabId: 't1', profileId: 'work' });
+    expect(embeddedBrowser.setTabProfileCalls).toEqual([['t1', 'work']]);
+    await expect(h['browser.setTabProfile']!({ tabId: 't1' })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(h['browser.setTabProfile']!({ profileId: 'work' })).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('browser.toggleDevTools validates and returns the resulting state', async () => {
+    const { embeddedBrowser, h } = setup();
+    expect(await h['browser.toggleDevTools']!({ tabId: 't1', open: true })).toEqual({ open: true });
+    expect(embeddedBrowser.toggleDevToolsCalls).toEqual([['t1', true]]);
+    await expect(h['browser.toggleDevTools']!({ tabId: 't1', open: 'yes' })).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('browser.setDevToolsBounds validates bounds and forwards', async () => {
+    const { embeddedBrowser, h } = setup();
+    await h['browser.setDevToolsBounds']!({ tabId: 't1', bounds: { x: 1, y: 2, width: 3, height: 4 } });
+    expect(embeddedBrowser.setDevToolsBoundsCalls).toEqual([['t1', { x: 1, y: 2, width: 3, height: 4 }]]);
+    await expect(h['browser.setDevToolsBounds']!({ tabId: 't1', bounds: { x: 1 } })).rejects.toMatchObject({ kind: 'validation' });
+  });
 });

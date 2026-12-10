@@ -720,7 +720,7 @@ describe('<SessionPanel>', () => {
       renderWithQuery(<SessionPanel anchor={{ kind: 'workspace', workspaceId: 'w1' }} sessionId="sess-1" />);
 
       await waitFor(() =>
-        expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '' }]),
+        expect(getBrowserTabsSnapshot().tabs).toEqual([{ tabId: 'sess-1', sessionId: 'sess-1', url: '', profileId: 'default' }]),
       );
     });
 

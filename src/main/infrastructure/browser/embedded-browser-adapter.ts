@@ -1,17 +1,24 @@
 import type { BrowserWindow } from 'electron';
-import { WebContentsView } from 'electron';
+import { WebContentsView, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { DEFAULT_PROFILE_ID } from '../../../shared/account.js';
 import type { WritableFileSystemPort } from '../../application/ports/writable-filesystem-port.js';
 import type {
   EmbeddedBrowserBounds,
   EmbeddedBrowserPort,
   EmbeddedBrowserStatus,
   EmbeddedBrowserTabInfo,
+  SavedSite,
 } from '../../application/ports/embedded-browser-port.js';
 
 interface Tab {
   view: WebContentsView;
+  profileId: string;
+  /** The URL the view was last asked to load — `getURL()` is empty until the navigation commits. */
+  requestedUrl: string;
+  /** Second, untouched view the page's DevTools are rendered into while open. */
+  devtools?: { view: WebContentsView };
   /** Set only for a session tab — `undefined` for a manual one. */
   tempDir?: string;
   mcpConfigPath?: string;
@@ -25,7 +32,20 @@ export interface EmbeddedBrowserAdapterOptions {
   playwrightMcpBin: string;
   /** The app-wide `--remote-debugging-port` value, set once at Electron startup before `app.whenReady()`. */
   cdpPort: number;
+  /** Electron partition for a profile (`undefined` = the default session). Throws for an unknown profile. Default: every profile is the default session. */
+  profilePartition?: (profileId: string) => string | undefined;
+  /** Profile a tab starts with when none is given. Default `default`. */
+  getNewTabProfileId?: () => string;
+  /** True for hosts that belong to the app itself, hidden from the default profile's saved sites. */
+  isAppHost?: (host: string) => boolean;
 }
+
+/** `.GitHub.com:443` → `github.com`; leading dot, `www.` and port are not part of a site's identity. */
+const normalizeHost = (raw: string): string => {
+  let host = raw.trim().toLowerCase().replace(/^\./, '');
+  if (!host.startsWith('[')) host = host.replace(/:\d+$/, '');
+  return host.replace(/^www\./, '');
+};
 
 const DEFAULT_URL = 'about:blank';
 const ZERO_BOUNDS: EmbeddedBrowserBounds = { x: 0, y: 0, width: 0, height: 0 };
@@ -57,7 +77,7 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
 
   constructor(private readonly opts: EmbeddedBrowserAdapterOptions) {}
 
-  async create(sessionId: string): Promise<{ mcpConfigPath: string }> {
+  async create(sessionId: string, profileId?: string): Promise<{ mcpConfigPath: string }> {
     const existing = this.tabs.get(sessionId);
     if (existing?.mcpConfigPath) return { mcpConfigPath: existing.mcpConfigPath };
 
@@ -76,7 +96,9 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     };
     await this.opts.fs.writeFile(mcpConfigPath, JSON.stringify(config, null, 2));
 
-    this.tabs.set(sessionId, { view: this.createView(DEFAULT_URL), tempDir, mcpConfigPath });
+    const profile = profileId ?? this.newTabProfileId();
+    const view = this.createView(DEFAULT_URL, profile);
+    this.tabs.set(sessionId, { view, profileId: profile, requestedUrl: DEFAULT_URL, tempDir, mcpConfigPath });
     return { mcpConfigPath };
   }
 
@@ -84,14 +106,15 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     const tab = this.tabs.get(sessionId);
     if (!tab) return;
     this.tabs.delete(sessionId);
-    this.teardownView(tab.view);
+    this.teardownTab(tab);
     if (tab.tempDir) await this.opts.fs.remove(tab.tempDir).catch(() => {});
   }
 
-  async openTab(url?: string): Promise<{ tabId: string }> {
+  async openTab(url?: string, profileId?: string): Promise<{ tabId: string; profileId: string }> {
     const tabId = randomUUID();
-    this.tabs.set(tabId, { view: this.createView(url ?? DEFAULT_URL) });
-    return { tabId };
+    const profile = profileId ?? this.newTabProfileId();
+    this.tabs.set(tabId, { view: this.createView(url ?? DEFAULT_URL, profile), profileId: profile, requestedUrl: url ?? DEFAULT_URL });
+    return { tabId, profileId: profile };
   }
 
   async closeTab(tabId: string): Promise<void> {
@@ -101,7 +124,7 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     // `SessionService` side, leaving that session pointed at a dead config.
     if (!tab || tab.mcpConfigPath) return;
     this.tabs.delete(tabId);
-    this.teardownView(tab.view);
+    this.teardownTab(tab);
   }
 
   async destroyAll(): Promise<void> {
@@ -112,13 +135,10 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     );
   }
 
-  async closeManualTabs(): Promise<void> {
-    await Promise.all(Array.from(this.tabs.keys(), (id) => this.closeTab(id)));
-  }
-
   async navigate(tabId: string, url: string): Promise<void> {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
+    tab.requestedUrl = url;
     await tab.view.webContents.loadURL(url);
   }
 
@@ -127,7 +147,100 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
   }
 
   hideAll(): void {
-    for (const tab of this.tabs.values()) tab.view.setBounds(ZERO_BOUNDS);
+    for (const tab of this.tabs.values()) {
+      tab.view.setBounds(ZERO_BOUNDS);
+      tab.devtools?.view.setBounds(ZERO_BOUNDS);
+    }
+  }
+
+  async setTabProfile(tabId: string, profileId: string): Promise<void> {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.profileId === profileId) return;
+    // Resolve first: an unknown profile throws here, before the old view is touched.
+    this.partitionFor(profileId);
+    const url = tab.view.webContents.getURL() || tab.requestedUrl;
+    this.teardownTab(tab);
+    tab.view = this.createView(url, profileId);
+    tab.requestedUrl = url;
+    tab.profileId = profileId;
+    delete tab.devtools;
+  }
+
+  async closeTabsOfProfile(profileId: string): Promise<{ closed: number; moved: number }> {
+    let closed = 0;
+    let moved = 0;
+    for (const [tabId, tab] of Array.from(this.tabs.entries())) {
+      if (tab.profileId !== profileId) continue;
+      if (tab.mcpConfigPath) {
+        await this.setTabProfile(tabId, DEFAULT_PROFILE_ID);
+        moved += 1;
+      } else {
+        await this.closeTab(tabId);
+        closed += 1;
+      }
+    }
+    return { closed, moved };
+  }
+
+  countTabsOfProfile(profileId: string): number {
+    return Array.from(this.tabs.values()).filter((t) => t.profileId === profileId).length;
+  }
+
+  async listSites(profileId: string): Promise<SavedSite[]> {
+    const cookies = await this.sessionFor(profileId).cookies.get({});
+    const counts = new Map<string, number>();
+    for (const c of cookies) {
+      const site = normalizeHost(c.domain ?? '');
+      if (site === '') continue;
+      if (profileId === DEFAULT_PROFILE_ID && this.opts.isAppHost?.(site)) continue;
+      counts.set(site, (counts.get(site) ?? 0) + 1);
+    }
+    return Array.from(counts, ([site, cookieCount]) => ({ site, cookieCount })).sort((a, b) => a.site.localeCompare(b.site));
+  }
+
+  async removeSite(profileId: string, site: string): Promise<void> {
+    const target = normalizeHost(site);
+    const ses = this.sessionFor(profileId);
+    const cookies = await ses.cookies.get({});
+    for (const c of cookies) {
+      if (normalizeHost(c.domain ?? '') !== target) continue;
+      const host = (c.domain ?? '').replace(/^\./, '');
+      await ses.cookies.remove(`${c.secure ? 'https' : 'http'}://${host}${c.path ?? '/'}`, c.name);
+    }
+    await ses.clearStorageData({ origin: `https://${target}` });
+    await ses.clearStorageData({ origin: `http://${target}` });
+  }
+
+  async clearSites(profileId: string): Promise<void> {
+    await this.sessionFor(profileId).clearStorageData();
+  }
+
+  async clearProfileData(profileId: string): Promise<void> {
+    await this.clearSites(profileId);
+  }
+
+  async toggleDevTools(tabId: string, open: boolean): Promise<{ open: boolean }> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return { open: false };
+    if (open) {
+      if (tab.devtools) return { open: true };
+      const mainWindow = this.opts.getMainWindow();
+      if (!mainWindow) return { open: false };
+      const view = new WebContentsView({ webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+      mainWindow.contentView.addChildView(view);
+      view.setBounds(ZERO_BOUNDS);
+      // Electron needs the target un-navigated, handed over before DevTools open.
+      tab.view.webContents.setDevToolsWebContents(view.webContents);
+      tab.view.webContents.openDevTools({ mode: 'detach' });
+      tab.devtools = { view };
+      return { open: true };
+    }
+    this.closeDevTools(tab);
+    return { open: false };
+  }
+
+  setDevToolsBounds(tabId: string, bounds: EmbeddedBrowserBounds): void {
+    this.tabs.get(tabId)?.devtools?.view.setBounds(bounds);
   }
 
   list(): EmbeddedBrowserTabInfo[] {
@@ -135,6 +248,7 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
       tabId,
       ...(tab.mcpConfigPath ? { sessionId: tabId } : {}),
       url: tab.view.webContents.getURL(),
+      profileId: tab.profileId,
     }));
   }
 
@@ -144,13 +258,32 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     return { url: tab.view.webContents.getURL() };
   }
 
-  private createView(url: string): WebContentsView {
+  private newTabProfileId(): string {
+    return this.opts.getNewTabProfileId?.() ?? DEFAULT_PROFILE_ID;
+  }
+
+  private partitionFor(profileId: string): string | undefined {
+    return this.opts.profilePartition ? this.opts.profilePartition(profileId) : undefined;
+  }
+
+  private sessionFor(profileId: string): Electron.Session {
+    const partition = this.partitionFor(profileId);
+    return partition === undefined ? session.defaultSession : session.fromPartition(partition);
+  }
+
+  private createView(url: string, profileId: string): WebContentsView {
+    const partition = this.partitionFor(profileId);
     const mainWindow = this.opts.getMainWindow();
     if (!mainWindow) {
       throw new Error('Cannot create an embedded browser before the app window exists');
     }
     const view = new WebContentsView({
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        ...(partition === undefined ? {} : { partition }),
+      },
     });
     mainWindow.contentView.addChildView(view);
     // Hidden until the renderer's BrowserPane reports its real position via
@@ -158,6 +291,20 @@ export class EmbeddedBrowserAdapter implements EmbeddedBrowserPort {
     view.setBounds(ZERO_BOUNDS);
     void view.webContents.loadURL(url);
     return view;
+  }
+
+  /** DevTools view first (it renders into the page's webContents), then the page. */
+  private teardownTab(tab: Tab): void {
+    this.closeDevTools(tab);
+    this.teardownView(tab.view);
+  }
+
+  private closeDevTools(tab: Tab): void {
+    if (!tab.devtools) return;
+    const { view } = tab.devtools;
+    delete tab.devtools;
+    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.closeDevTools();
+    this.teardownView(view);
   }
 
   private teardownView(view: WebContentsView): void {

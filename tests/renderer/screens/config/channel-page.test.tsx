@@ -13,7 +13,7 @@ import type { SyncResult } from '../../../../src/shared/sync-result.js';
 
 const baseSettings: Settings = {
   adapters: { claude: { enabled: true }, cursor: { enabled: false }, lmstudio: { enabled: false } },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 
 const stubSyncResult: SyncResult = { adapter: 'claude', destination: '/dest', status: 'ok' };

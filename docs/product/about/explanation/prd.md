@@ -126,6 +126,11 @@ not symmetric, and which harnesses have which today.
   Global context for personal customizations, which is not a workspace.
 - A file browser over the workspace's real files, with preview for text and
   spreadsheets.
+- An embedded browser (also at Início) with **profiles** chosen per tab, so site
+  logins persist across restarts and two identities can be open side by side, and
+  docked **DevTools**. One general account (Config › Contas) owns the profiles;
+  there is no backend, sign-in or sync
+  ([spec](../../../superpowers/specs/2026-12-09-browser-accounts-devtools-design.md)).
 - **Git** — a git client per workspace: working tree, branches, sync, history,
   conflicts — over the user's own git install and credentials. Delivered in
   phases ([spec](../../../superpowers/specs/2026-10-06-git-management-design.md));

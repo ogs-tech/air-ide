@@ -7,7 +7,7 @@ import type { GitActions } from './use-git-actions.js';
 
 type RepoStatus = Extract<GitStatus, { isRepo: true }>;
 
-const GLYPHS: Record<Exclude<GitSyncAction, 'none'>, LucideIcon> = {
+export const SYNC_GLYPHS: Record<Exclude<GitSyncAction, 'none'>, LucideIcon> = {
   publish: CloudUpload,
   push: ArrowUp,
   pull: ArrowDown,
@@ -23,7 +23,7 @@ const RUNNING_LABEL: Record<Exclude<GitSyncAction, 'none'>, string> = {
   fetch: 'Baixando…',
 };
 
-function labelFor(action: Exclude<GitSyncAction, 'none'>, head: GitBranchHead): string {
+export function syncLabelFor(action: Exclude<GitSyncAction, 'none'>, head: GitBranchHead): string {
   switch (action) {
     case 'publish':
       return 'Publicar branch';
@@ -68,11 +68,11 @@ export function GitSyncButton({ status, actions }: GitSyncButtonProps): React.Re
               size="small"
               disabled={disabled}
               data-testid="git-sync-button"
-              startIcon={<Icon glyph={GLYPHS[running ?? action]} size={13} />}
+              startIcon={<Icon glyph={SYNC_GLYPHS[running ?? action]} size={13} />}
               onClick={actions.sync}
               sx={{ textTransform: 'none', minWidth: 0, fontSize: '0.75rem' }}
             >
-              {running ? RUNNING_LABEL[running] : labelFor(action, head)}
+              {running ? RUNNING_LABEL[running] : syncLabelFor(action, head)}
             </Button>
           )}
         </span>

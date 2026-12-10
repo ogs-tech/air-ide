@@ -13,10 +13,11 @@ import {
   isChannelId,
   type ChannelId,
 } from '../../../shared/channel.js';
+import { DEFAULT_PROFILE, DEFAULT_PROFILE_ID } from '../../../shared/account.js';
 import type { SettingsRepository } from '../ports/settings-repository.js';
 import { DomainError } from '../../domain/errors.js';
 
-const stripLegacyFields = (settings: Settings): Settings => {
+const stripLegacyFields = (settings: Settings, defaultAccountName = ''): Settings => {
   // Drops fields from older on-disk shapes (adapter keys for harnesses no longer in
   // the registry — e.g. the removed `copilot` one — legacy per-adapter `defaultScope`,
   // the retired global `linkedRepos` array) by rebuilding the `adapters` block from
@@ -27,8 +28,15 @@ const stripLegacyFields = (settings: Settings): Settings => {
   >;
   const { linkedRepos: _unused, ...rest } = settings as Settings & { linkedRepos?: unknown };
   void _unused;
+  const defaults = getDefaults();
+  const storedProfiles = Array.isArray(rest.profiles) ? rest.profiles : defaults.profiles;
+  const profiles = storedProfiles.some((p) => p?.id === DEFAULT_PROFILE_ID) ? storedProfiles : [{ ...DEFAULT_PROFILE }, ...storedProfiles];
+  const account = rest.account ?? defaults.account;
   return {
     ...rest,
+    account: account.name === '' && defaultAccountName !== '' ? { ...account, name: defaultAccountName } : account,
+    profiles,
+    newTabProfileId: rest.newTabProfileId ?? DEFAULT_PROFILE_ID,
     adapters: Object.fromEntries(
       CHANNEL_IDS.map((id) => {
         const entry = adapters[id];
@@ -82,7 +90,7 @@ const LANGUAGE_PREFERENCES: readonly LanguagePreference[] = [
   'en',
   'es',
 ];
-const SETTINGS_FIELDS: readonly string[] = ['adapters', 'ui', 'language', 'pricing', 'openWith', 'sessions', 'git'];
+const SETTINGS_FIELDS: readonly string[] = ['adapters', 'ui', 'language', 'pricing', 'openWith', 'sessions', 'git', 'account', 'profiles', 'newTabProfileId'];
 
 const invalid = (message: string): never => {
   throw new DomainError('validation', message);
@@ -165,6 +173,32 @@ function assertValidSettings(value: unknown): asserts value is Settings {
     if (!(GIT_IGNORE_MODES as readonly unknown[]).includes(value)) invalid(`'git.ignoreManagedFiles' must be one of ${GIT_IGNORE_MODES.join(', ')}`);
   }
 
+  // Backfilled on load, so a file that predates accounts never reaches here without them.
+  if (s['account'] !== undefined) {
+    const account = asRecord(s['account'], "Invalid 'account'");
+    if (typeof account['name'] !== 'string') invalid("'account.name' must be a string");
+    if (typeof account['color'] !== 'string') invalid("'account.color' must be a string");
+    if (account['email'] !== undefined && typeof account['email'] !== 'string') invalid("'account.email' must be a string");
+    if (Object.keys(account).some((k) => k !== 'name' && k !== 'email' && k !== 'color')) invalid("'account' has unexpected fields");
+  }
+  if (s['profiles'] !== undefined) {
+    if (!Array.isArray(s['profiles'])) invalid("'profiles' must be an array");
+    const profiles = s['profiles'] as unknown[];
+    const ids = new Set<string>();
+    for (const raw of profiles) {
+      const profile = asRecord(raw, "'profiles' entries must be objects");
+      if (typeof profile['id'] !== 'string' || profile['id'] === '') invalid("'profiles[].id' must be a non-empty string");
+      if (typeof profile['name'] !== 'string') invalid("'profiles[].name' must be a string");
+      if (ids.has(profile['id'] as string)) invalid(`Duplicate profile id '${profile['id'] as string}'`);
+      ids.add(profile['id'] as string);
+    }
+    if (!ids.has(DEFAULT_PROFILE_ID)) invalid("'profiles' must contain the 'default' profile");
+    const newTab = s['newTabProfileId'];
+    if (typeof newTab !== 'string' || !ids.has(newTab)) invalid("'newTabProfileId' must be one of the profile ids");
+  } else if (s['newTabProfileId'] !== undefined) {
+    invalid("'newTabProfileId' requires 'profiles'");
+  }
+
   const openWith = s['openWith'] === undefined ? {} : asRecord(s['openWith'], "Invalid 'openWith'");
   for (const [key, appId] of Object.entries(openWith)) {
     if (typeof appId !== 'string' || appId.length === 0) {
@@ -176,7 +210,14 @@ function assertValidSettings(value: unknown): asserts value is Settings {
 export class SettingsService {
   private readonly savedListeners: Array<(settings: Settings) => void> = [];
 
-  constructor(private readonly repository: SettingsRepository) {}
+  private readonly defaultAccountName: string;
+
+  constructor(
+    private readonly repository: SettingsRepository,
+    options: { defaultAccountName?: string } = {},
+  ) {
+    this.defaultAccountName = options.defaultAccountName ?? '';
+  }
 
   /** Runs after every successful `save`/`merge` — for side effects that mirror a setting outside settings.json (e.g. a marker file a hook checks). */
   onSaved(listener: (settings: Settings) => void): void {
@@ -185,7 +226,7 @@ export class SettingsService {
 
   async load(): Promise<Settings | null> {
     const loaded = await this.repository.load();
-    return loaded === null ? null : stripLegacyFields(loaded);
+    return loaded === null ? null : stripLegacyFields(loaded, this.defaultAccountName);
   }
 
   async save(settings: Settings): Promise<void> {
@@ -199,7 +240,7 @@ export class SettingsService {
       throw new DomainError('validation', 'Settings patch must be an object');
     }
     const loaded = await this.repository.load();
-    const current = loaded === null ? getDefaults() : stripLegacyFields(loaded);
+    const current = stripLegacyFields(loaded ?? getDefaults(), this.defaultAccountName);
     const next = deepMerge(current as unknown as Record<string, unknown>, partial as DeepPartial<Record<string, unknown>>) as unknown as Settings;
     assertValidSettings(next);
     await this.repository.save(next);

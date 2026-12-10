@@ -21,7 +21,7 @@ const hookOk: HookEntity = { ...base, urn: 'urn:hook:a', kind: 'hook', name: 'a'
 const hookSkipped: HookEntity = { ...base, urn: 'urn:hook:n', kind: 'hook', name: 'n', event: 'Notification', handler: { type: 'command', command: './n.sh' }, enabled: true };
 
 // Cursor keeps its own copies here (no coverage), so its hook translation is what gets written.
-const settings: Settings = { adapters: { claude: { enabled: true }, cursor: { enabled: true, readsClaudeConfig: false }, lmstudio: { enabled: false } }, ui: { theme: 'system' }, language: 'off' };
+const settings: Settings = { adapters: { claude: { enabled: true }, cursor: { enabled: true, readsClaudeConfig: false }, lmstudio: { enabled: false } }, ui: { theme: 'system' }, language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default' };
 const deps = { workspaceService: { get: async () => { throw new Error('unused'); } } };
 
 async function setup(entities: Array<McpEntity | HookEntity>) {

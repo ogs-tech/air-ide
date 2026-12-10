@@ -5,7 +5,8 @@ import { FsWindowStateStore } from './infrastructure/window/fs-window-state-stor
 import { createServer, type Server } from 'node:http';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { delimiter, dirname, join } from 'node:path';
 import { IPC_CHANNEL } from '../shared/ipc-contract.js';
 import { brand, brandEnv } from '../shared/brand.js';
@@ -75,6 +76,8 @@ import { CURSOR_PROFILE, LMSTUDIO_PROFILE } from './infrastructure/session-runti
 import { CompositeTranscriptAdapter } from './infrastructure/session-runtime/composite-transcript-adapter.js';
 import { NodeSqliteCursorChatStore } from './infrastructure/session-runtime/node-sqlite-cursor-chat-store.js';
 import { FsCursorTranscriptAdapter } from './infrastructure/session-runtime/fs-cursor-transcript-adapter.js';
+import { AccountService } from './application/services/account-service.js';
+import { DEFAULT_PROFILE_ID } from '../shared/account.js';
 import { EmbeddedBrowserAdapter } from './infrastructure/browser/embedded-browser-adapter.js';
 import type { EmbeddedBrowserPort } from './application/ports/embedded-browser-port.js';
 import { FsClaudeTranscriptAdapter } from './infrastructure/claude-cli/fs-claude-transcript-adapter.js';
@@ -291,6 +294,7 @@ async function wireIpc(): Promise<void> {
 
   const settingsService = new SettingsService(
     new FsSettingsRepository(join(workspacePath, 'settings.json')),
+    { defaultAccountName: userInfo().username },
   );
   const dialogPort = new ElectronDialogAdapter();
 
@@ -438,15 +442,27 @@ async function wireIpc(): Promise<void> {
     clock,
   });
 
-  const embeddedBrowserAdapter = new EmbeddedBrowserAdapter({
+  const embeddedBrowserAdapter: EmbeddedBrowserAdapter = new EmbeddedBrowserAdapter({
     getMainWindow: () => mainWindow,
     fs: nodeFsAdapter,
     // Never `npx` (see spec §2.5) — the pinned dependency's own binary, in
     // this app's own installation, resolved the packaging-aware way.
     playwrightMcpBin: join(app.getAppPath(), 'node_modules', '.bin', 'playwright-mcp'),
     cdpPort: EMBEDDED_BROWSER_CDP_PORT,
+    // The adapter never reads settings: `AccountService` (built right after) answers which profiles exist.
+    profilePartition: (id) => {
+      if (!accountService.hasProfile(id)) throw new Error(`Unknown browser profile '${id}'`);
+      return id === DEFAULT_PROFILE_ID ? undefined : `persist:profile-${id}`;
+    },
+    getNewTabProfileId: () => accountService.newTabProfileId(),
+    isAppHost: (host) => {
+      const dev = process.env['ELECTRON_RENDERER_URL'];
+      return dev !== undefined && host === new URL(dev).hostname;
+    },
   });
   embeddedBrowserPortForReload = embeddedBrowserAdapter;
+  const accountService: AccountService = new AccountService(settingsService, embeddedBrowserAdapter, () => randomUUID());
+  void accountService.init().catch(() => {});
 
   // Always on, unlike the external-session watcher (consent-gated): an app session's tab is named from its own transcript.
   const sessionTitles = new FsClaudeTranscriptWatch(join(home, '.claude', 'projects'));
@@ -756,6 +772,7 @@ async function wireIpc(): Promise<void> {
     externalSessions: externalSessionHandlers,
     channelSetup,
     embeddedBrowserPort: embeddedBrowserAdapter,
+    accountService,
     sessionHistoryService: workspaceScoped.sessionHistoryService,
     workspaceService,
     workspaceActivation,
@@ -806,7 +823,6 @@ async function wireIpc(): Promise<void> {
       // sessions belong to the editor that opened them, so they end with it.
       sessionService.killEntitySessions();
       workspaceScoped.terminalService.killAll();
-      await embeddedBrowserAdapter.closeManualTabs();
       await workspaceScoped.entityWatchService.stop();
       activeWorkspace = target;
       const scope = await scopeFor(target);

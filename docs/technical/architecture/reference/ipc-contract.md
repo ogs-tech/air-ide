@@ -441,12 +441,27 @@ Notifications (`SessionNotifier`) fire on the transition Trabalhando → Pergunt
 |---|---|---|
 | `browser.enable` | `{ sessionId: string }` | `void` |
 | `browser.disable` | `{ sessionId: string }` | `void` |
-| `browser.openTab` | `{ url?: string }` | `{ tabId: string }` |
+| `browser.openTab` | `{ url?: string; profileId?: string }` | `{ tabId: string; profileId: string }` |
 | `browser.closeTab` | `{ tabId: string }` | `void` |
 | `browser.navigate` | `{ tabId: string; url: string }` | `void` |
 | `browser.setBounds` | `{ tabId: string; bounds: { x: number; y: number; width: number; height: number } }` | `void` |
 | `browser.status` | `{ tabId: string }` | `{ url: string } \| null` |
-| `browser.list` | — | `{ tabId: string; sessionId?: string; url: string }[]` |
+| `browser.list` | — | `{ tabId: string; sessionId?: string; url: string; profileId: string }[]` |
+| `browser.setTabProfile` | `{ tabId: string; profileId: string }` | `void` |
+| `browser.toggleDevTools` | `{ tabId: string; open: boolean }` | `{ open: boolean }` |
+| `browser.setDevToolsBounds` | `{ tabId: string; bounds: { x; y; width; height } }` | `void` |
+
+**Profiles per tab.** Every tab runs in one browser profile (`profileId`; `browser.openTab` and the tab a session
+enables start on `Settings.newTabProfileId` when none is given). The Electron partition is fixed when a
+`WebContentsView` is created, so `browser.setTabProfile` recreates **only that tab's view** in the new profile's
+session, at its last URL, with the same `tabId` (a session tab keeps its `sessionId` and MCP config, so the agent keeps
+working); page state — scroll, form input — is lost. Same profile is a no-op; an unknown profile rejects. Padrão
+(`default`) is Electron's default session; the others are `persist:profile-<uuid>`.
+
+**DevTools.** `browser.toggleDevTools` opens DevTools into a second, untouched `WebContentsView` handed to
+`setDevToolsWebContents` before `openDevTools({ mode: 'detach' })`; the renderer reports where to put it with
+`browser.setDevToolsBounds` (a no-op while closed). Closing the tab or changing its profile tears the DevTools view down
+first. Verified against a CDP client on a session tab: `e2e/technical/browser/devtools-playwright.spec.ts`.
 
 A browser embedded as **ordinary Workbench tabs**, not a separate area of the app — opening one adds an
 `OpenTab` of `kind: 'browser'` to `WorkspaceScreen`'s own tab strip, the same one that already holds
@@ -510,6 +525,28 @@ moment such a reload starts, so an orphaned one doesn't render on top of the rel
 alike — as a Workbench tab, which is what actually restores each one's bounds (`BrowserPane`'s own mount
 effect reports its real container rect the moment it remounts). `sessionId` in a `browser.list` entry is
 present, and equal to `tabId`, only for a session tab; a manual tab's entry omits it.
+
+### `account` and `profile`
+
+| Method | Params | Result |
+|---|---|---|
+| `account.get` | — | `Account` (`{ name, email?, color }`) |
+| `account.update` | `{ name?: string; email?: string \| null; color?: string }` | `Account` — `email: null` removes it; name trimmed, ≤ 60 chars |
+| `profile.list` | — | `{ profiles: Profile[]; newTabProfileId: string }` |
+| `profile.create` | `{ name: string }` | `Profile` |
+| `profile.rename` | `{ id: string; name: string }` | `Profile` — Padrão cannot be renamed (`validation`) |
+| `profile.delete` | `{ id: string }` | `{ closedTabs: number }` — closes the profile's manual tabs, recreates its session tabs on Padrão, clears its data, then removes it |
+| `profile.setNewTabDefault` | `{ id: string }` | `void` |
+| `profile.countTabs` | `{ id: string }` | `number` — open tabs on that profile (for the delete warning) |
+| `profile.listSites` | `{ profileId: string }` | `{ site: string; cookieCount: number }[]` |
+| `profile.removeSite` | `{ profileId: string; site: string }` | `void` |
+| `profile.clearSites` | `{ profileId: string }` | `void` |
+
+One general account (`Settings.account`) owns the browser profiles (`Settings.profiles`, always containing `default`).
+Names: trimmed, 1–40 chars, unique case-insensitively (`validation`); unknown ids are `not_found`. `listSites` groups the
+profile's cookies by host (leading dot and `www.` normalised) and returns **hosts and counts only — never cookie names or
+values**; the default profile hides the app's own dev-server host. Electron cookies carry no last-used date, so none is
+returned. `removeSite` deletes that host's cookies and clears its http/https storage; open tabs are not reloaded.
 
 ### `sessionHistory`
 

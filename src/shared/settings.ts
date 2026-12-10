@@ -1,3 +1,4 @@
+import { ACCOUNT_COLORS, DEFAULT_PROFILE, DEFAULT_PROFILE_ID, type Account, type Profile } from './account.js';
 import { CHANNELS, CHANNEL_IDS, type ChannelId } from './channel.js';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -111,6 +112,12 @@ export interface Settings {
   sessions?: SessionSettings;
   /** Git preferences; absent = defaults. */
   git?: GitSettings;
+  /** The one general account. */
+  account: Account;
+  /** Browser profiles; always contains `default` (Padrão). Patches replace the whole array. */
+  profiles: Profile[];
+  /** Profile a new browser tab starts with. */
+  newTabProfileId: string;
 }
 
 export const WorkspacePaths = [
@@ -136,5 +143,8 @@ export function getDefaults(): Settings {
     adapters: defaultAdapterSettings(),
     ui: { theme: 'system' },
     language: 'off',
+    account: { name: '', color: ACCOUNT_COLORS[0] as string },
+    profiles: [{ ...DEFAULT_PROFILE }],
+    newTabProfileId: DEFAULT_PROFILE_ID,
   };
 }

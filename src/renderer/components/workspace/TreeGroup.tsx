@@ -1,4 +1,5 @@
 import { Collapse, List, Stack, Typography } from '@mui/material';
+import type { LucideIcon } from 'lucide-react';
 import { TreeRow } from '../ds/TreeRow.js';
 import { ProblemCount } from '../ds/ChannelWarning.js';
 import { RowMenuButton } from './RowMenuButton.js';
@@ -89,24 +90,29 @@ interface PersistedGroupProps {
   depth: number;
   /** Whether the group starts open when the user has not toggled it yet. */
   defaultOpen: boolean;
+  /** Overrides the header's `tree-group-<id>` test id. */
+  testId?: string;
+  /** A glyph before the label (a folder), and no count — for a group that is one place, not a type. */
+  glyph?: LucideIcon;
   children: React.ReactNode;
 }
 
 /** A collapsible type group of the Customizações tree ("Skills", "MCP") whose open state is remembered. */
-export function PersistedGroup({ id, label, count, problems = 0, storageKey, forceOpen, depth, defaultOpen, children }: PersistedGroupProps): React.ReactElement {
+export function PersistedGroup({ id, label, count, problems = 0, storageKey, forceOpen, depth, defaultOpen, testId, glyph, children }: PersistedGroupProps): React.ReactElement {
   const [stored, setStored] = usePersistedFlag(storageKey, defaultOpen);
   const expanded = forceOpen || stored;
   return (
     <>
       <TreeRow
-        testId={`tree-group-${id}`}
+        testId={testId ?? `tree-group-${id}`}
         pl={treeIndent(depth)}
         chevron={expanded ? 'expanded' : 'collapsed'}
+        {...(glyph ? { glyph } : {})}
         primary={label}
-        labelVariant="heading"
+        labelVariant={glyph ? 'item' : 'heading'}
         density="comfortable"
         onClick={() => setStored(!stored)}
-        badge={<GroupCounts problems={problems} count={count} />}
+        badge={glyph ? undefined : <GroupCounts problems={problems} count={count} />}
         rowProps={{ 'aria-expanded': expanded }}
       />
       <Collapse in={expanded} unmountOnExit>

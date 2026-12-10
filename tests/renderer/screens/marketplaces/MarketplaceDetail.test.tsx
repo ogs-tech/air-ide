@@ -77,7 +77,7 @@ describe('<MarketplaceDetail>', () => {
       url: 'https://github.com/anthropics/claude-plugins-official',
     });
     expect(getBrowserTabsSnapshot().tabs).toEqual([
-      { tabId: 'tab-1', url: 'https://github.com/anthropics/claude-plugins-official' },
+      { tabId: 'tab-1', url: 'https://github.com/anthropics/claude-plugins-official', profileId: 'default' },
     ]);
   });
 

@@ -196,7 +196,7 @@ is gone; see "Migration" below.)
 `WorkspaceActivation` built in `src/main/index.ts` (interface in `src/main/ipc/workspace-handlers.ts`). Its
 `activate(select)` runs the registry selection **first**, so a rejected `workspace.open` (not a folder, the
 home dir) leaves the open workspace and its sessions alone; only then does it kill the outgoing graph's
-sessions and terminals, destroy embedded-browser tabs, stop the entity watcher and rebuild the graph
+sessions and terminals, stop the entity watcher (embedded-browser tabs are not touched: their login belongs to the profile, not the scope) and rebuild the graph
 with `buildWorkspaceScopedServices(active, shared)` (`src/main/application/workspace-scoped-services.ts`),
 where `active` is `{ workspace, dataDir }` or `null` at Início. Activations are serialized through a task
 queue, so overlapping requests can't interleave. The rebuilt graph holds the `ScopedEntityRepository`
@@ -253,6 +253,18 @@ files deleted. Moves are move-then-rewrite and a re-run also scans the new works
 mid-way converges on the next boot. After a migration, `index.ts` runs an adapter `syncAll` for Global and for
 each touched workspace. On failure the app boots into a dispatcher that answers every IPC call with
 `{ kind: 'io', message }` (the message names the backup dir), landing the renderer on the `IoError` screen.
+
+### Embedded browser: profiles and DevTools
+
+`EmbeddedBrowserAdapter` (`infrastructure/browser/`) owns one `WebContentsView` per tab. Each tab carries a `profileId`;
+the adapter never reads settings — `src/main/index.ts` injects `profilePartition(profileId)` (Padrão → Electron's default
+session, others → `persist:profile-<uuid>`; it throws for an id `AccountService.hasProfile` does not know), `getNewTabProfileId`
+and `isAppHost`. `AccountService` (account + profiles over `SettingsService`, plus the browser port for closing tabs and
+clearing data on delete) is the only writer of `Settings.account/profiles/newTabProfileId`. Changing a tab's profile
+recreates just that tab's view (the partition is fixed at creation); saved sites are read from the profile session's
+cookies (hosts and counts only). DevTools live in a second `WebContentsView` per tab bound with
+`setDevToolsWebContents`, positioned from the renderer's DevTools dock region. See
+[IPC contract → `browser`, `account`/`profile`](ipc-contract.md#browser).
 
 ### Workspace file browser and session anchoring
 

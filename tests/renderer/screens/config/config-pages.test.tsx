@@ -12,7 +12,7 @@ const baseSettings: Settings = {
     claude: { enabled: true },
     cursor: { enabled: false }, lmstudio: { enabled: false },
   },  ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 
 let call: CallSpy;

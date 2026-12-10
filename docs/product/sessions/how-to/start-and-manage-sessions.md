@@ -66,7 +66,7 @@ A session that already has it enabled keeps its browser, embedded in the app and
 Turning the browser on or off **restarts** the `claude` process (the CLI only reads MCP config at startup).
 The conversation resumes automatically, but whatever the CLI was doing at that instant is interrupted.
 
-The top bar's **Abrir navegador** button opens a standalone browser tab, unrelated to any session.
+The top bar's **Abrir navegador** button opens a standalone browser tab, unrelated to any session. The browser also works at Início (rail › Navegador), and its pages stay open when you switch between Início and workspaces. Each tab has a profile (logins) and optional DevTools: [Use browser profiles and DevTools](../../browser/how-to/use-profiles-and-devtools.md).
 
 ## Stop, resume, remove
 

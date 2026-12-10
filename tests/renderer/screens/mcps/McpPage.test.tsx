@@ -14,7 +14,7 @@ vi.mock('../../../../src/renderer/components/workspace/TerminalPanel.js', () => 
 const settings: Settings = {
   adapters: { claude: { enabled: true }, cursor: { enabled: true }, lmstudio: { enabled: false } },
   ui: { theme: 'system' },
-  language: 'off',
+  language: 'off', account: { name: '', color: '#142036' }, profiles: [{ id: 'default', name: 'Padrão' }], newTabProfileId: 'default',
 };
 const remote: McpServer = {
   id: 'own-ctx',

@@ -85,12 +85,21 @@ describe('CustomizationsList detected items and folders', () => {
     renderWithShell(<CustomizationsList {...p} />);
 
     const ui = await screen.findByTestId('folder-instruction-row-ui');
-    expect(ui).toHaveTextContent('AGENTS.md');
-    expect(ui).not.toHaveTextContent('Importar');
-    expect(within(ui).getByTestId('row-folder')).toHaveTextContent('ui');
+    expect(within(ui).getByTestId('detected-file')).toHaveTextContent('Importar');
+    expect(ui).not.toHaveTextContent('AGENTS.md');
     const workspaceRow = screen.getByTestId('workspace-instruction-row');
     expect((workspaceRow.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
-    expect(ui).toHaveTextContent('Instruções · ui');
+    // The folder is a dropdown; its Instruções row sits inside it.
+    const group = screen.getByTestId('folder-instruction-group-ui');
+    expect(group).toHaveTextContent('ui');
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    expect(ui).toHaveTextContent('Instruções');
+    await userEvent.setup().click(group);
+    await waitFor(() => expect(screen.queryByTestId('folder-instruction-row-ui')).not.toBeInTheDocument());
+    await userEvent.setup().click(group);
+    expect(await screen.findByTestId('folder-instruction-row-ui')).toBeInTheDocument();
+    expect(within(ui).queryByTestId('row-folder')).not.toBeInTheDocument();
+    expect(workspaceRow).toHaveTextContent('Instruções do workspace');
     // Placeholders are places to create, not items.
     expect(screen.getByTestId('control-panel-count')).toHaveTextContent('0');
 

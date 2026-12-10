@@ -35,12 +35,16 @@ export interface LaunchOptions {
   externalConsent?: 'unset' | 'estimated';
   /** Distinct per spec file only if specs ever run in parallel; the dev app owns 9333. */
   cdpPort?: number;
+  /** Relaunch against a previous run's HOME and userData (nothing is seeded again) — for "survives a restart" journeys. */
+  reuse?: { home: string; userData: string };
 }
 
 export interface AppSession {
   app: ElectronApplication;
   page: Page;
   home: string;
+  /** The Electron `--user-data-dir` (cookies and other browser data live here). */
+  userData: string;
   /** Directory first on PATH when `cli` was given — write more stubs here to "install" a CLI mid-journey. */
   stubDir: string;
   /** Typed `ipc:call` from the renderer, throwing on `ok: false` — the same envelope the UI uses. */
@@ -103,15 +107,17 @@ const SLOW_MS = Number(process.env.E2E_SLOW_MS ?? 0) || 0;
 
 /** Boots the built app (`out/main/index.js`) against a throwaway HOME and userData dir. Run `npm run build` first. */
 export async function launchApp(options: LaunchOptions = {}): Promise<AppSession> {
-  const home = mkdtempSync(join(tmpdir(), 'air-ide-e2e-'));
-  mkdirSync(join(home, '.claude'), { recursive: true });
-  writeFile(
-    join(home, '.air-ide', 'settings.json'),
-    JSON.stringify({ ...DEFAULT_SETTINGS, ...options.settings }, null, 2),
-  );
-  if ((options.externalConsent ?? 'estimated') === 'estimated')
-    writeFile(join(home, '.air-ide', 'signals', 'external-consent'), 'estimated');
-  await options.seed?.(home);
+  const home = options.reuse?.home ?? mkdtempSync(join(tmpdir(), 'air-ide-e2e-'));
+  if (!options.reuse) {
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    writeFile(
+      join(home, '.air-ide', 'settings.json'),
+      JSON.stringify({ ...DEFAULT_SETTINGS, ...options.settings }, null, 2),
+    );
+    if ((options.externalConsent ?? 'estimated') === 'estimated')
+      writeFile(join(home, '.air-ide', 'signals', 'external-consent'), 'estimated');
+    await options.seed?.(home);
+  }
 
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -126,7 +132,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<AppSession
   }
 
   // Own userData: the single-instance lock lives there, so a running dev app cannot swallow this launch.
-  const userData = mkdtempSync(join(tmpdir(), 'air-ide-e2e-userdata-'));
+  const userData = options.reuse?.userData ?? mkdtempSync(join(tmpdir(), 'air-ide-e2e-userdata-'));
   const app = await electron.launch({
     args: [join(process.cwd(), 'out', 'main', 'index.js'), `--user-data-dir=${userData}`],
     env,
@@ -156,7 +162,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<AppSession
     if (SLOW_MS > 0) await page.waitForTimeout(SLOW_MS); // watch the real window: E2E_SLOW_MS=1000 npx playwright test …
     return result.data as T;
   };
-  return { app, page, home, stubDir, call, close: () => app.close() };
+  return { app, page, home, userData, stubDir, call, close: () => app.close() };
 }
 
 /** Makes the native folder picker return `path` without showing it. */

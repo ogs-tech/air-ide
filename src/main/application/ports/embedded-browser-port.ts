@@ -14,6 +14,14 @@ export interface EmbeddedBrowserTabInfo {
   /** Set for a session tab (equal to `tabId`), absent for a manual one. */
   sessionId?: string;
   url: string;
+  /** The browser profile (cookie jar) this tab runs in. */
+  profileId: string;
+}
+
+/** One site a profile has stored data for. Hosts and counts only — never cookie names or values. */
+export interface SavedSite {
+  site: string;
+  cookieCount: number;
 }
 
 /**
@@ -42,17 +50,15 @@ export interface EmbeddedBrowserPort {
    * created for that `sessionId` — returns the same path without creating a
    * second view.
    */
-  create(sessionId: string): Promise<{ mcpConfigPath: string }>;
+  create(sessionId: string, profileId?: string): Promise<{ mcpConfigPath: string }>;
   /** Tears the session tab down, deletes its ephemeral config file. No-op if never created for that `sessionId`. */
   destroy(sessionId: string): Promise<void>;
   /** Opens a manual tab, navigating it to `url` (default `about:blank`) — no MCP config, not tied to any session. */
-  openTab(url?: string): Promise<{ tabId: string }>;
+  openTab(url?: string, profileId?: string): Promise<{ tabId: string; profileId: string }>;
   /** Tears a manual tab down. No-op for an unknown `tabId` or for a session tab's id — those only go through `destroy`. */
   closeTab(tabId: string): Promise<void>;
   /** Tears down every tab, session and manual alike — used at app quit and workspace switch, where sessions are killed in bulk without going through `destroy` per session. */
   destroyAll(): Promise<void>;
-  /** Closes every manual tab and leaves session tabs alone — used on a workspace switch, which now keeps workspace/Início sessions (and their browsers) alive. */
-  closeManualTabs(): Promise<void>;
   navigate(tabId: string, url: string): Promise<void>;
   /** Positions the view within the app window. No-op if never created for that `tabId`. */
   setBounds(tabId: string, bounds: EmbeddedBrowserBounds): void;
@@ -74,4 +80,22 @@ export interface EmbeddedBrowserPort {
    * tabs actually survived it, main-process side.
    */
   list(): EmbeddedBrowserTabInfo[];
+  /**
+   * Recreates only that tab's view in the profile's session (the partition is fixed at view creation),
+   * at its last URL, keeping `tabId`, the session link and the MCP config. Same profile is a no-op;
+   * an unknown profile rejects. Page state (scroll, form input) of the old view is lost.
+   */
+  setTabProfile(tabId: string, profileId: string): Promise<void>;
+  /** Closes the profile's manual tabs; a session tab (which cannot close) is recreated on the default profile. */
+  closeTabsOfProfile(profileId: string): Promise<{ closed: number; moved: number }>;
+  countTabsOfProfile(profileId: string): number;
+  listSites(profileId: string): Promise<SavedSite[]>;
+  removeSite(profileId: string, site: string): Promise<void>;
+  clearSites(profileId: string): Promise<void>;
+  /** Same effect as `clearSites`; used when a profile is deleted. */
+  clearProfileData(profileId: string): Promise<void>;
+  /** Opens/closes DevTools docked in a second view bound to the tab's page. */
+  toggleDevTools(tabId: string, open: boolean): Promise<{ open: boolean }>;
+  /** Positions the DevTools view. No-op while DevTools are closed. */
+  setDevToolsBounds(tabId: string, bounds: EmbeddedBrowserBounds): void;
 }

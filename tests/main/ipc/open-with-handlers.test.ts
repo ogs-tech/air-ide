@@ -201,7 +201,7 @@ describe('openWith.openInBrowser', () => {
     const result = await handlers['openWith.openInBrowser']!({ path: 'notes/README.md' });
 
     expect(embeddedBrowser.openTabCalls).toEqual(['file:///repos/acme/notes/README.md']);
-    expect(result).toEqual({ tabId: 'tab-1' });
+    expect(result).toEqual({ tabId: 'tab-1', profileId: 'default' });
   });
 
 
