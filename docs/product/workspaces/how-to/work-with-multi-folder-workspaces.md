@@ -15,7 +15,7 @@ A folder belongs to at most one workspace. Folders are identified by name everyw
 
 ## Add a folder
 
-1. Open the workspace, then open the context switcher in the TopNav.
+1. Open the workspace, then open the context switcher in the status bar.
 2. Click **Adicionar pasta ao workspace…** and pick the folder.
 3. The first time a workspace goes from one folder to two, the app asks you to rename it, because the old
    name described only the first folder. The dialog (**Renomear workspace**) is pre-filled; click

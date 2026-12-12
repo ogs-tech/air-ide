@@ -1,10 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { AppShell } from '../../../../src/renderer/components/shell/AppShell.js';
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { registerConfigOpener } from '../../../../src/renderer/lib/workspace-area-store.js';
 import { openManualTab } from '../../../../src/renderer/lib/browser-tabs-store.js';
-import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
+import { registerUnsavedTabsGuard } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
+import { fail, mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
 
 vi.mock('../../../../src/renderer/lib/browser-tabs-store.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../src/renderer/lib/browser-tabs-store.js')>()),
@@ -32,6 +34,8 @@ describe('AppShell', () => {
     expect(screen.getByTestId('screen')).toBeInTheDocument();
     expect(screen.queryByTestId('nav-settings')).not.toBeInTheDocument();
     expect(screen.getByTestId('status-bar')).toBeInTheDocument();
+    // getActive is still loading here: nothing is known to be the current page yet.
+    expect(screen.getByTestId('nav-home')).not.toHaveAttribute('aria-current');
   });
 
   it('opens the Config view via the open-settings menu command', async () => {
@@ -77,5 +81,49 @@ describe('AppShell external links', () => {
     expect(openManualTab).toHaveBeenCalledWith('https://login.test/oauth');
     unmount();
     expect(unsubscribe).toHaveBeenCalled();
+  });
+});
+
+describe('AppShell home button', () => {
+  const ACME = { id: 'w1', name: 'Acme', rootPath: '/repos/acme', createdAt: '' };
+
+  afterEach(() => registerUnsavedTabsGuard(null));
+
+  function renderInWorkspace(goHomeResult: unknown = ok(null)) {
+    call.mockImplementation(async (method: string) => {
+      if (method === 'workspace.list') return ok([ACME]);
+      if (method === 'workspace.getActive') return ok(ACME);
+      if (method === 'workspace.goHome') return goHomeResult;
+      return ok({ ui: { theme: 'light' }, adapters: { claude: { enabled: true } }, language: 'off' });
+    });
+    renderWithShell(
+      <AppShell>
+        <div />
+      </AppShell>,
+    );
+    return waitFor(() => expect(screen.getByTestId('context-switcher')).toHaveTextContent('Acme'));
+  }
+
+  const wentHome = () => call.mock.calls.some(([method]) => method === 'workspace.goHome');
+
+  it('goes home through the header button', async () => {
+    await renderInWorkspace();
+    await userEvent.click(screen.getByTestId('nav-home'));
+    await waitFor(() => expect(wentHome()).toBe(true));
+  });
+
+  it('stays in the workspace when discarding unsaved tabs is declined', async () => {
+    const guard = vi.fn(async () => false);
+    registerUnsavedTabsGuard(guard);
+    await renderInWorkspace();
+    await userEvent.click(screen.getByTestId('nav-home'));
+    await waitFor(() => expect(guard).toHaveBeenCalled());
+    expect(wentHome()).toBe(false);
+  });
+
+  it('shows a toast when going home fails', async () => {
+    await renderInWorkspace(fail('io', 'disk gone'));
+    await userEvent.click(screen.getByTestId('nav-home'));
+    expect(await screen.findByText('disk gone')).toBeInTheDocument();
   });
 });

@@ -120,8 +120,7 @@ test.describe('Source control › branch switcher', () => {
     });
 
     await test.step('going to Início and back keeps the picker working', async () => {
-      await page.getByTestId('context-switcher').click();
-      await page.getByTestId('context-switcher-home').click();
+      await page.getByTestId('nav-home').click();
       await expect(page.getByTestId('workspaces-list')).toBeVisible();
       await page.locator('[data-testid^="workspace-list-row-"]').first().click();
       // Coming back from Início leaves the side panel collapsed; the Git rail icon reopens it.

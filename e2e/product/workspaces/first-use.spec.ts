@@ -54,8 +54,7 @@ test.describe('Workspaces › first use', () => {
       });
 
       await test.step('going back to Início lists the workspace just opened', async () => {
-        await page.getByTestId('context-switcher').click();
-        await page.getByTestId('context-switcher-home').click();
+        await page.getByTestId('nav-home').click();
         await expect(page.getByTestId('workspaces-list')).toBeVisible();
         await expect(page.locator('[data-testid^="workspace-list-row-"]')).toHaveCount(1);
       });

@@ -61,7 +61,7 @@ test.describe('Browser › at Início', () => {
     await showBrowserList();
     await expect(page.getByTestId(`browser-row-${tab!.tabId}`)).toBeVisible();
 
-    await switchTo('context-switcher-home');
+    await page.getByTestId('nav-home').click();
     await showBrowserList();
     await expect(page.getByTestId(`browser-row-${tab!.tabId}`)).toBeVisible();
     // The scope switch closes the Workbench tab strip's pages but not the page itself: the row reopens it as it was.

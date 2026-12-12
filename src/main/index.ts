@@ -117,6 +117,9 @@ import { buildHandlers } from './ipc/registry.js';
 import { ChannelSetupService } from './application/services/channel-setup-service.js';
 import { ExecChannelProbe } from './infrastructure/channel/exec-channel-probe.js';
 import { createDispatcher } from './ipc/dispatcher.js';
+import { applyDockIcon, windowIconOptions } from './app-icon.js';
+import dockIconPath from '../../resources/icon.png?asset';
+import windowIconPath from '../../resources/icon-window.png?asset';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -949,6 +952,7 @@ function wireMigrationFailure(error: unknown): void {
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     ...desktopShell.windowOptions(),
+    ...windowIconOptions(process.platform, windowIconPath),
     show: false,
     title: brand.documentTitle,
     webPreferences: {
@@ -1049,6 +1053,7 @@ if (!gotSingleInstanceLock) {
     }
 
     configureDevDock();
+    applyDockIcon(app.dock, dockIconPath);
     createWindow();
     startDevFocusServer();
 

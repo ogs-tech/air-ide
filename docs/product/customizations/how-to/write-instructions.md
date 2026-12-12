@@ -17,7 +17,7 @@ dot: synced, pending, not created, or detected. Hover the dot for its meaning.
 
 ## Edit the personal instruction
 
-1. Go to **Início** (TopNav switcher → **Início**).
+1. Go to **Início** (the logo button at the left of the header).
 2. In the panel, click the **Instructions** row. The first click on an empty one opens a new instruction tab.
 3. Write, then press **⌘S**.
 

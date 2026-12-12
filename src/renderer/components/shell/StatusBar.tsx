@@ -36,7 +36,7 @@ function buttonProps(onActivate: () => void): {
 }
 
 /**
- * The one global status bar. Left: where you are — the workspace switcher (also the way back to Início) and the git branch.
+ * The one global status bar. Left: where you are — the workspace switcher and the git branch (Início is the header's logo button).
  * Right, only what changes what you do next: cursor and save state (only with
  * an editor active), one sessions summary with "precisa de você" first (click →
  * jumps to it), then the diagnostics state (click → summary popover). Which channels

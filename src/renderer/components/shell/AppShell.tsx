@@ -64,11 +64,12 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
       setToast({ variant: 'error', message: err instanceof Error ? err.message : String(err) }),
     );
   });
-  useMenuCommand('go-home', () => {
+  const handleGoHome = (): void => {
     goHome().catch((err: unknown) =>
       setToast({ variant: 'error', message: err instanceof Error ? err.message : String(err) }),
     );
-  });
+  };
+  useMenuCommand('go-home', handleGoHome);
   // Cycles Início → each workspace in list order → Início.
   useMenuCommand('next-workspace', () => {
     const ids = (workspaces ?? []).map((w) => w.id);
@@ -91,7 +92,11 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
       data-testid="main-screen"
       sx={{ height: '100vh', overflow: 'hidden', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}
     >
-      <TopNav onOpenCommandPalette={() => openPalette('commands')} />
+      <TopNav
+        onOpenCommandPalette={() => openPalette('commands')}
+        isHome={activeWorkspace === null}
+        onGoHome={handleGoHome}
+      />
       <Box data-testid="app-shell" sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <Box component="main" sx={{ flexGrow: 1, minWidth: 0, overflowY: 'auto' }}>
           {children}

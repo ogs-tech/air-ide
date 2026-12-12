@@ -71,7 +71,7 @@ test.describe('Notas', () => {
     expect(existsSync(join(root, 'release.md'))).toBe(false);
     expect(existsSync(join(home, '.air-ide', 'workspaces', 'acme', 'notes', 'release.md'))).toBe(true);
 
-    await switchTo('context-switcher-home');
+    await page.getByTestId('nav-home').click();
     await showNotes();
     await expect(page.getByTestId('note-row-backlog.md')).toBeVisible();
     await expect(page.getByTestId('note-row-release.md')).toHaveCount(0);

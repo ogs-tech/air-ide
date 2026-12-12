@@ -47,8 +47,7 @@ test.describe('Shell › footer › multi-repo git chip', () => {
 
   test('Going to Início hides the chip and picking the workspace again brings it back', async () => {
     const { page } = session;
-    await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-home').click();
+    await page.getByTestId('nav-home').click();
     await expect(page.getByTestId('workspaces-list')).toBeVisible();
     await expect(page.getByTestId('status-git')).toBeHidden();
 

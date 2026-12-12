@@ -56,8 +56,7 @@ test.describe('Customizations › integrations', () => {
 
   test('At Início, Novo › Servidor MCP creates a server and stores it in Global', async () => {
     const { page, globalData } = session;
-    await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-home').click();
+    await page.getByTestId('nav-home').click();
 
     await page.getByTestId('control-panel-new').click();
     await page.getByTestId('control-panel-new-mcp').click();
