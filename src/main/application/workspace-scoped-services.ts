@@ -24,6 +24,8 @@ import type { SessionTranscriptPort } from './ports/session-transcript-port.js';
 import { HealthService } from './services/health/health-service.js';
 import { McpAuthCollector } from './services/health/mcp-auth-collector.js';
 import { McpRuntimeCollector } from './services/health/mcp-runtime-collector.js';
+import { PluginMcpReader } from '../infrastructure/mcp/plugin-mcp-reader.js';
+import { runtimeAliases } from './mcp/plugin-server-names.js';
 import { PluginEntityCollector } from './services/health/plugin-entity-collector.js';
 import { findUnreadablePluginEntities, PLUGIN_AGENT_SPEC, PLUGIN_COMMAND_SPEC, PLUGIN_SKILL_SPEC } from './services/entity-plugin-helpers.js';
 import { ConfigDriftCollector } from './services/health/config-drift-collector.js';
@@ -190,9 +192,12 @@ export function buildWorkspaceScopedServices(
     workspaceService,
   });
 
+  const pluginMcpReader = new PluginMcpReader({ listRoots: (scope) => pluginProvenance.roots(scope) });
+  const pluginServerNames = async (): Promise<ReadonlySet<string>> => new Set((await pluginMcpReader.read('personal')).flatMap(runtimeAliases));
+
   const healthCollectors: HealthCollector[] = [
-    new McpAuthCollector(claudeRuntimeReader, clock),
-    new McpRuntimeCollector(claudeRuntimeReader, clock),
+    new McpAuthCollector(claudeRuntimeReader, clock, pluginServerNames),
+    new McpRuntimeCollector(claudeRuntimeReader, clock, pluginServerNames),
     new ConfigDriftCollector(pluginService, clock),
     new SymlinkCollector(adapterManager, symlinkManager, clock),
     new GeneratedFileCollector(adapterManager, fileMaterializer, settingsService, clock),

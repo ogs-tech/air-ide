@@ -168,24 +168,9 @@ describe('McpService (canonical layer)', () => {
     expect(list[0]).toMatchObject({ name: 'amplitude', health: { state: 'needs-auth' } });
   });
 
-  it('lists a synced claude.ai plugin’s server once, as detected, with the health the runtime reports under its plugin name', async () => {
-    const synced: DetectedEntity = {
-      ...detectedItem,
-      id: 'det-2',
-      name: 'atlassian',
-      harness: 'claude',
-      plugin: 'design',
-      preview: { def: { type: 'http', url: 'https://mcp.atlassian.com/v1/mcp' } },
-    };
-    const { service } = make({ detected: [synced], authAlerts: ['plugin:design:atlassian'] });
-    const list = await service.list();
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({
-      name: 'atlassian',
-      scope: 'detected',
-      source: { kind: 'detected', detectedId: 'det-2', importable: true },
-      health: { state: 'needs-auth' },
-    });
+  it('does not list runtime leftovers of a plugin that is not installed, in either name form', async () => {
+    const { service } = make({ authAlerts: ['plugin:design:atlassian', 'plugin-serena-serena'] });
+    expect(await service.list()).toEqual([]);
   });
 
   it('saves a global server as a personal entity', async () => {

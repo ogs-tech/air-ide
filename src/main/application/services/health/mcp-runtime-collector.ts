@@ -8,6 +8,7 @@ import type {
 } from '../../ports/claude-runtime-port.js';
 import type { HealthCollector } from './health-collector.js';
 import { mcpCheckUrn } from './channel.js';
+import { isForeignPluginServer } from '../../mcp/plugin-server-names.js';
 
 const SEVERITY: Record<McpLogState, Severity> = {
   ok: 'ok',
@@ -21,14 +22,17 @@ export class McpRuntimeCollector implements HealthCollector {
   constructor(
     private readonly runtime: ClaudeRuntimePort,
     private readonly clock: ClockPort,
+    /** Runtime names of the installed plugins' servers. */
+    private readonly pluginServerNames: () => Promise<ReadonlySet<string>>,
   ) {}
 
   // Global source: reads global MCP server config + runtime logs, which are not
   // scope-partitioned, so `scope` is intentionally omitted — see HealthCollector docs.
   async collect(): Promise<HealthCheck[]> {
-    const [servers, logs] = await Promise.all([
+    const [servers, logs, installed] = await Promise.all([
       this.runtime.readMcpServers(),
       this.runtime.readMcpRuntimeLogs(),
+      this.pluginServerNames(),
     ]);
 
     const byServer = new Map<string, McpLogSummary>();
@@ -36,7 +40,7 @@ export class McpRuntimeCollector implements HealthCollector {
 
     const names = new Set<string>([
       ...servers.map((s) => s.name),
-      ...logs.map((l) => l.server),
+      ...logs.map((l) => l.server).filter((n) => !isForeignPluginServer(n, installed)),
     ]);
 
     const observedAt = this.clock.now().toISOString();

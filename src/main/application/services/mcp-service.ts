@@ -15,6 +15,7 @@ import { mcpServerId, parseMcpServerId, type McpServerRef } from '../../domain/m
 import type { McpLocation } from '../../domain/mcp-location.js';
 import { OperationNotAllowedForOriginError } from '../../domain/plugin-errors.js';
 import { DomainError } from '../../domain/errors.js';
+import { isPluginRuntimeName, runtimeAliases } from '../mcp/plugin-server-names.js';
 
 /** The per-workspace pieces McpService needs; a getter because they are rebuilt on every workspace switch. */
 export interface McpCanonical {
@@ -58,7 +59,7 @@ export class McpService {
     // Names already represented, so the runtime-health join doesn't double-list them as orphans.
     const claimed = new Set<string>([
       ...canonical.map((e) => e.name),
-      ...detected.flatMap((d) => [d.name, ...detectedAliases(d)]),
+      ...detected.map((d) => d.name),
     ]);
     for (const s of plugins) {
       for (const alias of runtimeAliases(s)) claimed.add(alias);
@@ -178,10 +179,7 @@ export class McpService {
   private detectedToDto(d: DetectedEntity, health: Map<string, McpHealth>): McpServer {
     const def = (d.preview['def'] ?? {}) as Record<string, unknown>;
     const parsed = mcpServerDefSchema.safeParse(def);
-    // A synced plugin's server is reported by the runtime under its plugin-qualified name.
-    const found = [d.name, ...detectedAliases(d)]
-      .map((n) => health.get(n))
-      .find((h) => h !== undefined);
+    const found = health.get(d.name);
     return {
       // Harness-qualified so the same server found in Claude and Cursor gets two distinct row ids.
       id: mcpServerId({
@@ -240,8 +238,8 @@ export class McpService {
     for (const [name, h] of health) {
       if (h.state !== 'error' && h.state !== 'needs-auth') continue;
       if (claimed.has(name)) continue;
-      // A plugin's server belongs to the plugin (listed under Plugins), never loose here.
-      if (name.startsWith('plugin:')) continue;
+      // An installed plugin's server is listed under Plugins; any other plugin's is not ours to report.
+      if (isPluginRuntimeName(name)) continue;
       out.push(this.detectedDto(name, h));
     }
     return out;
@@ -279,14 +277,4 @@ export class McpService {
     for (const alert of alerts) map.set(alert.name, { state: 'needs-auth' });
     return map;
   }
-}
-
-/** The names the Claude runtime reports a plugin's server under: `plugin:<plugin>:<server>`, or its hyphenated CLI form. */
-function runtimeAliases(s: { pluginId: string; name: string }): string[] {
-  return [`plugin:${s.pluginId}:${s.name}`, `plugin-${s.pluginId}-${s.name}`];
-}
-
-/** The runtime names of a server detected in a synced claude.ai plugin (none for one found in a harness's config). */
-function detectedAliases(d: DetectedEntity): string[] {
-  return d.plugin !== undefined ? runtimeAliases({ pluginId: d.plugin, name: d.name }) : [];
 }

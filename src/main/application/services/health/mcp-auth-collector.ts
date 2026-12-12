@@ -3,6 +3,7 @@ import type { ClockPort } from '../../ports/clock-port.js';
 import type { ClaudeRuntimePort } from '../../ports/claude-runtime-port.js';
 import type { HealthCollector } from './health-collector.js';
 import { mcpCheckUrn } from './channel.js';
+import { isForeignPluginServer } from '../../mcp/plugin-server-names.js';
 
 export class McpAuthCollector implements HealthCollector {
   readonly category = 'mcp-auth' as const;
@@ -10,12 +11,15 @@ export class McpAuthCollector implements HealthCollector {
   constructor(
     private readonly runtime: ClaudeRuntimePort,
     private readonly clock: ClockPort,
+    /** Runtime names of the installed plugins' servers. */
+    private readonly pluginServerNames: () => Promise<ReadonlySet<string>>,
   ) {}
 
   // Global source: the MCP auth-needed cache is not scope-partitioned, so
   // `scope` is intentionally omitted — see HealthCollector docs.
   async collect(): Promise<HealthCheck[]> {
-    const alerts = await this.runtime.readMcpAuthAlerts();
+    const installed = await this.pluginServerNames();
+    const alerts = (await this.runtime.readMcpAuthAlerts()).filter((a) => !isForeignPluginServer(a.name, installed));
     const observedAt = this.clock.now().toISOString();
     return alerts.map((alert) => ({
       id: `mcp-auth:${alert.name}`,

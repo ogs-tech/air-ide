@@ -179,4 +179,29 @@ describe('GitFooterChip', () => {
     await userEvent.click(screen.getByTestId('status-git'));
     expect(await screen.findByTestId('git-popover')).toHaveTextContent('Repositórios · 1');
   });
+
+  it('popover rows are never dimmed or marked: no "limpo", no dash, no side bar on the repo in focus', async () => {
+    setup([A, B], { [A]: repo({ dirty: 1 }), [B]: repo({ name: 'develop' }) });
+    publishShellStatus({ activePath: 'beta/x.ts' });
+    render();
+    await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent('develop'));
+    await userEvent.click(screen.getByTestId('status-git'));
+    const row = await screen.findByTestId('git-popover-row-beta');
+    expect(row).not.toHaveStyle({ opacity: '0.55' });
+    expect(getComputedStyle(row).boxShadow).toBe('');
+    expect(row).not.toHaveTextContent('limpo');
+    expect(row).not.toHaveTextContent('—');
+    expect(row).not.toHaveTextContent(/M \d/);
+    expect(within(row).getByTitle(B)).toHaveStyle({ flexShrink: '0', maxWidth: '60%' });
+  });
+
+  it('a clean repo that diverged shows the arrows and no pill', async () => {
+    setup([A], { [A]: repo({ ahead: 2 }) });
+    render();
+    await waitFor(() => expect(screen.getByTestId('status-branch')).toBeInTheDocument());
+    await userEvent.click(screen.getByTestId('status-git'));
+    const row = await screen.findByTestId('git-popover-row-alpha');
+    expect(row).toHaveTextContent('↑2');
+    expect(row).not.toHaveTextContent(/M \d/);
+  });
 });

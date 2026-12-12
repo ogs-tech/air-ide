@@ -81,7 +81,7 @@ interface RepoRowProps extends GitViewProps {
 
 /**
  * One folder of a multi-folder workspace. Dirty folders open with their
- * files; clean ones stay collapsed; a folder without git is a single muted
+ * files; clean ones stay collapsed; a folder without git is a single
  * line that initialises it on click.
  */
 function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: RepoRowProps): React.ReactElement {
@@ -144,7 +144,7 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
             actions.init();
           }
         }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 1, py: 0.5, opacity: 0.6, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
+        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 1, py: 0.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
       >
         <Icon glyph={Folder} size={14} />
         <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }}>{alias}</Typography>
@@ -168,17 +168,16 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
             setOverride(!expanded);
           }
         }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', opacity: dirty ? 1 : 0.6, '&:hover': { bgcolor: 'action.hover' }, ...revealOnHover }}
+        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', bgcolor: expanded ? 'action.selected' : undefined, '&:hover': { bgcolor: expanded ? 'action.selected' : 'action.hover' }, ...revealOnHover }}
       >
         <Icon glyph={expanded ? ChevronDown : ChevronRight} size={14} />
         <Icon glyph={Folder} size={14} />
-        <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }} title={folder}>{alias}</Typography>
+        <Typography component="span" noWrap sx={{ fontSize: '0.8rem', flexShrink: 0, maxWidth: '60%' }} title={folder}>{alias}</Typography>
         <RepoMeta
           status={data}
           testId={`${testId}-meta`}
           {...(branchDisabledReason(data.state, data.head) === undefined ? { onBranchClick: setBranchAnchor } : {})}
         />
-        {!dirty && <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary', flexShrink: 0 }}>· limpo</Typography>}
         <RepoSyncControl folder={folder} status={data} />
       </Box>
       {/* Sibling of the header, not a child: portal events would bubble into its click-to-toggle. */}
@@ -192,7 +191,7 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
         actions={actions}
       />
       {expanded && repo && (
-        <Box>
+        <Box data-testid={`${testId}-body`} sx={{ pl: 2 }}>
           {actions.error && <GitErrorAlert report={actions.error} onClose={actions.clearError} onPullAndRetry={actions.sync} />}
           {repo.state !== 'clean' && (
             <Alert severity="warning" sx={{ mx: 1.5, mt: 1, mb: 1 }}>

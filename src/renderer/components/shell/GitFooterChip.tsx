@@ -115,7 +115,6 @@ export function GitFooterChip(): React.ReactElement | null {
           const alias = routing.aliases[folder] ?? folder;
           const failed = queries[i]?.isError === true;
           const repoStatus = status?.isRepo === true ? status : undefined;
-          const clean = repoStatus !== undefined && repoStatus.files.length === 0;
           return (
             <Box
               key={folder}
@@ -132,13 +131,11 @@ export function GitFooterChip(): React.ReactElement | null {
                 py: 0.75,
                 fontSize: '0.75rem',
                 cursor: 'pointer',
-                opacity: clean ? 0.55 : 1,
-                boxShadow: folder === focus ? (t) => `inset 2px 0 0 ${t.palette.primary.main}` : undefined,
                 '&:hover': { bgcolor: 'action.hover' },
                 ...revealOnHover,
               }}
             >
-              <Typography component="span" noWrap sx={{ fontWeight: 600, fontSize: 'inherit' }} title={folder}>
+              <Typography component="span" noWrap sx={{ fontWeight: 600, fontSize: 'inherit', flexShrink: 0, maxWidth: '60%' }} title={folder}>
                 {alias}
               </Typography>
               <Box component="span" sx={{ ml: 'auto', display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
@@ -152,20 +149,14 @@ export function GitFooterChip(): React.ReactElement | null {
                 {status?.isRepo === false && <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>sem git</Typography>}
                 {repoStatus && (
                   <>
-                    <Typography component="span" noWrap sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, fontSize: '0.7rem', color: 'text.secondary' }}>
+                    <Typography component="span" noWrap sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, minWidth: 0, fontSize: '0.7rem', color: 'text.secondary' }}>
                       <Icon glyph={GitBranch} size={11} />
-                      {repoStatus.head.name ?? 'HEAD'}
+                      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                        {repoStatus.head.name ?? 'HEAD'}
+                      </Box>
                     </Typography>
-                    {repoStatus.head.ahead > 0 || repoStatus.head.behind > 0 ? (
-                      <AheadBehind head={repoStatus.head} />
-                    ) : (
-                      <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>—</Typography>
-                    )}
-                    {clean ? (
-                      <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>limpo</Typography>
-                    ) : (
-                      <ChangesPill count={repoStatus.files.length} />
-                    )}
+                    <AheadBehind head={repoStatus.head} />
+                    {repoStatus.files.length > 0 && <ChangesPill count={repoStatus.files.length} />}
                     <RepoSyncControl folder={folder} status={repoStatus} />
                   </>
                 )}

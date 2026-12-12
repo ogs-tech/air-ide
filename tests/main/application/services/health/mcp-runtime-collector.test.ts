@@ -5,9 +5,9 @@ import { FixedClock } from '../../../../../src/main/infrastructure/clock/fixed-c
 
 const FROZEN = new Date('2026-06-05T10:00:00.000Z');
 
-const setup = () => {
+const setup = (pluginServers: readonly string[] = []) => {
   const runtime = new FakeClaudeRuntimePort();
-  const collector = new McpRuntimeCollector(runtime, new FixedClock(FROZEN));
+  const collector = new McpRuntimeCollector(runtime, new FixedClock(FROZEN), async () => new Set(pluginServers));
   return { runtime, collector };
 };
 
@@ -76,4 +76,16 @@ describe('McpRuntimeCollector', () => {
       expect(check?.remediation).toBeUndefined();
     },
   );
+
+  it('ignores logs left by a plugin that is not installed, keeping those of an installed one', async () => {
+    const { runtime, collector } = setup(['plugin-figma-figma']);
+    runtime.seedRuntimeLogs([
+      { server: 'plugin-serena-serena', state: 'warning' },
+      { server: 'plugin-figma-figma', state: 'error' },
+    ]);
+
+    const checks = await collector.collect();
+
+    expect(checks.map((c) => c.target)).toEqual(['plugin-figma-figma']);
+  });
 });

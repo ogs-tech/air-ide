@@ -35,7 +35,7 @@ The status bar's git chip shows the repository **in focus**: the one that owns t
 | `HEAD` | Detached HEAD — no sync button. |
 | `Sem repositório git` | None of the workspace's folders is a repository. |
 
-Click the chip (or press Enter / Space on it) to open a popover with **every** repository, dirty first: branch, `↑↓` (or `—`), `M n` (or `limpo`) and, for a folder without git, `sem git`. A repository whose status could not be read shows a warning icon; the others still render. Clicking a row opens the Git view with that repository expanded. Hovering or focusing a row reveals a **⟳** that runs the repo's sync action (below) without leaving the popover; a failed sync leaves a warning icon with the message, and the button is disabled mid-merge/rebase. The chip does not appear at Início.
+Click the chip (or press Enter / Space on it) to open a popover with **every** repository, dirty first: branch, `↑↓` when it diverged from upstream, `M n` when there are changes (a row without it is clean) and, for a folder without git, `sem git`. A repository whose status could not be read shows a warning icon; the others still render. Clicking a row opens the Git view with that repository expanded. Hovering or focusing a row reveals a **⟳** that runs the repo's sync action (below) without leaving the popover; a failed sync leaves a warning icon with the message, and the button is disabled mid-merge/rebase. The chip does not appear at Início.
 
 ## Review changes
 

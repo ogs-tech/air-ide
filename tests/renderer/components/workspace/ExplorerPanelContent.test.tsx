@@ -701,7 +701,7 @@ describe('Multi-folder workspace', () => {
     expect(screen.getByTestId('folder-group-header')).toHaveTextContent('main');
   });
 
-  it('lists repositories: dirty folders open, clean ones collapsed, no-git as one muted line', async () => {
+  it('lists repositories: dirty folders open, clean ones collapsed, no-git as one line', async () => {
     routeMulti(statuses);
     renderMulti('git');
     expect(await screen.findByTestId('git-repositories-header')).toHaveTextContent('Repositórios');
@@ -710,12 +710,49 @@ describe('Multi-folder workspace', () => {
     expect(within(screen.getByTestId('folder-git-api')).getByTestId('git-change-staged-x.ts')).toBeInTheDocument();
     // A clean folder stays collapsed until opened.
     const infra = screen.getByTestId('folder-git-infra');
-    expect(infra).toHaveTextContent('limpo');
+    expect(infra).not.toHaveTextContent('limpo');
     expect(within(infra).queryByTestId('git-clean')).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('folder-git-infra-header'));
     expect(within(infra).getByTestId('git-clean')).toBeInTheDocument();
     // No init card in a multi-folder workspace.
     expect(screen.queryByTestId('git-init-card')).not.toBeInTheDocument();
+  });
+
+  it('repo rows are never dimmed: a missing pill is what says clean', async () => {
+    routeMulti(statuses);
+    renderMulti('git');
+    await screen.findByTestId('git-change-changes-index.ts');
+    expect(screen.getByTestId('folder-git-infra-header')).not.toHaveStyle({ opacity: '0.6' });
+    expect(screen.getByTestId('folder-git-notes')).not.toHaveStyle({ opacity: '0.6' });
+    expect(screen.getByTestId('folder-git-notes')).toHaveTextContent('sem git · iniciar');
+    expect(screen.getByTestId('folder-git-infra')).not.toHaveTextContent(/M \d/);
+  });
+
+  it('highlights an expanded repo header and indents its content, only while expanded', async () => {
+    routeMulti(statuses);
+    renderMulti('git');
+    await screen.findByTestId('git-change-changes-index.ts');
+    const header = screen.getByTestId('folder-git-infra-header');
+    const background = () => getComputedStyle(header).backgroundColor;
+    // jsdom keeps the last clicked element in :hover; clicking elsewhere leaves only the resting style.
+    const toggle = () => {
+      fireEvent.click(header);
+      fireEvent.click(document.body);
+      expect(header.matches(':hover')).toBe(false);
+    };
+    const collapsed = background();
+    toggle();
+    expect(background()).not.toBe(collapsed);
+    expect(screen.getByTestId('folder-git-infra-body')).toHaveStyle({ paddingLeft: '16px' });
+    toggle();
+    expect(background()).toBe(collapsed);
+  });
+
+  it('the repo name keeps its width over the branch', async () => {
+    routeMulti(statuses);
+    renderMulti('git');
+    await screen.findByTestId('git-change-changes-index.ts');
+    expect(within(screen.getByTestId('folder-git-api-header')).getByTitle('/r/api')).toHaveStyle({ flexShrink: '0', maxWidth: '60%' });
   });
 
   it('commits per folder: "Commit (folder)…" is enabled only where something is staged', async () => {

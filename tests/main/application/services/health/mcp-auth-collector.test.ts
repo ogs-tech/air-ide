@@ -5,9 +5,9 @@ import { FixedClock } from '../../../../../src/main/infrastructure/clock/fixed-c
 
 const FROZEN = new Date('2026-06-05T10:00:00.000Z');
 
-const setup = () => {
+const setup = (pluginServers: readonly string[] = []) => {
   const runtime = new FakeClaudeRuntimePort();
-  const collector = new McpAuthCollector(runtime, new FixedClock(FROZEN));
+  const collector = new McpAuthCollector(runtime, new FixedClock(FROZEN), async () => new Set(pluginServers));
   return { runtime, collector };
 };
 
@@ -43,12 +43,21 @@ describe('McpAuthCollector', () => {
   });
 
   it('puts a plugin server (`plugin:<id>:<server>`) on its own MCP row (the status report rolls it up to the plugin)', async () => {
-    const { runtime, collector } = setup();
+    const { runtime, collector } = setup(['plugin:figma:figma']);
     runtime.seedAuthAlerts([{ name: 'plugin:figma:figma' }, { name: 'Gmail' }]);
 
     const checks = await collector.collect();
 
     expect(checks.map((c) => c.entityUrn)).toEqual(['urn:mcp:figma', 'urn:mcp:Gmail']);
     expect(checks[0]?.target).toBe('plugin:figma:figma');
+  });
+
+  it('ignores a server of a plugin that is not installed (synced from claude.ai, or removed)', async () => {
+    const { runtime, collector } = setup(['plugin:figma:figma']);
+    runtime.seedAuthAlerts([{ name: 'plugin:design:linear' }, { name: 'plugin:figma:figma' }]);
+
+    const checks = await collector.collect();
+
+    expect(checks.map((c) => c.target)).toEqual(['plugin:figma:figma']);
   });
 });
