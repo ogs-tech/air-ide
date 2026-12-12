@@ -90,3 +90,6 @@ export function pushLaunchRecent(workspaceId: string, recent: LaunchRecent): voi
 export function dropStaleRecents(recents: readonly LaunchRecent[], entries: readonly LaunchEntry[]): LaunchRecent[] {
   return recents.filter((r) => entries.some((e) => sameEntry(r, { folder: e.folder, name: e.config.name })));
 }
+
+/** Row cap of a folder's launch rows in Terminais and of the Overview card; the picker holds the rest. */
+export const LAUNCH_GROUP_MAX = 5;

@@ -4,7 +4,11 @@ import { ChevronDown, ChevronRight, Folder, Plus, RotateCw, Square, X } from 'lu
 import { Icon } from '../ds/Icon.js';
 import { SectionAction, SectionHeader } from '../ds/ContainerChrome.js';
 import { FolderPickerDialog } from './FolderPickerDialog.js';
+import { LaunchRows } from './LaunchRows.js';
 import { useAllLaunchConfigs } from '../../hooks/use-launch-configs.js';
+import { useLaunchRunner } from '../../hooks/use-launch-runner.js';
+import { useActiveWorkspace } from '../../hooks/use-workspaces.js';
+import { dropStaleRecents, rankLaunchEntries, readLaunchRecents, type LaunchEntry } from '../../lib/launch-picker.js';
 import {
   useCreateTerminal,
   useKillTerminal,
@@ -76,7 +80,8 @@ function RowAction({ label, testId, glyph, onClick }: { label: string; testId: s
 export function TerminalsSection({ openTerminalIds, onOpen, onRemoved, onEditLaunchJson, onOpenLaunchPicker, onError, fill = false }: TerminalsSectionProps): React.ReactElement {
   const { data: terminals = [] } = useTerminals();
   const routing = useFolderRouting();
-  const { active: launchActive } = useAllLaunchConfigs();
+  const { active: launchActive, entries: launchEntries, errors: launchErrors } = useAllLaunchConfigs();
+  const { data: workspace } = useActiveWorkspace();
   const createTerminal = useCreateTerminal();
   const killTerminal = useKillTerminal();
   const restartTerminal = useRestartTerminal();
@@ -87,6 +92,21 @@ export function TerminalsSection({ openTerminalIds, onOpen, onRemoved, onEditLau
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const fail = (err: unknown): void => onError(errorMessage(err));
+  const runLaunch = useLaunchRunner(workspace?.id ?? '', onOpen, onError);
+  const launchRecents = dropStaleRecents(readLaunchRecents(workspace?.id ?? ''), launchEntries);
+  // One folder's supported configs, ranked: running, recents, file order.
+  const launchRows = (folder: string | undefined): LaunchEntry[] =>
+    rankLaunchEntries(launchEntries.filter((e) => e.config.supported && (folder === undefined || e.folder === folder)), '', terminals, launchRecents);
+  const renderLaunch = (folder: string | undefined): React.ReactElement => (
+    <LaunchRows
+      entries={launchRows(folder)}
+      hasError={launchErrors.some((e) => folder === undefined || e.folder === folder)}
+      terminals={terminals}
+      onRun={runLaunch}
+      onOpenTerminal={onOpen}
+      onOpenLaunchPicker={onOpenLaunchPicker}
+    />
+  );
   const closeMenu = (): void => setMenuAnchor(null);
   // In a multi-folder workspace the picker's paths start with a folder alias; `folder` set explicitly wins (drop-list entries).
   const openShell = (relPath: string, folderOverride?: string): void => {
@@ -180,6 +200,7 @@ export function TerminalsSection({ openTerminalIds, onOpen, onRemoved, onEditLau
         }
       />
       <Box sx={{ overflowY: 'auto', pb: 0.5 }}>
+        {!routing.multi && renderLaunch(undefined)}
         {terminals.length === 0 && (
           <Typography variant="caption" color="text.secondary" data-testid="terminals-empty" sx={{ display: 'block', px: 1.5, py: 0.75 }}>
             Nenhum terminal aberto
@@ -187,10 +208,11 @@ export function TerminalsSection({ openTerminalIds, onOpen, onRemoved, onEditLau
         )}
         {!routing.multi && terminals.map(renderRow)}
         {routing.multi &&
-          terminals.length > 0 &&
           groups.map(({ key, label, isFolder }) => {
             const members = terminals.filter((t) => inFolder(t) === key);
-            const open = groupOverrides[key] ?? members.length > 0;
+            const launches = isFolder ? launchRows(key) : [];
+            const hasLaunch = launches.length > 0 || (isFolder && launchErrors.some((e) => e.folder === key));
+            const open = groupOverrides[key] ?? (members.length > 0 || hasLaunch);
             return (
               <Box key={key} data-testid={`terminal-group-${label}`}>
                 <Box
@@ -204,12 +226,13 @@ export function TerminalsSection({ openTerminalIds, onOpen, onRemoved, onEditLau
                     e.preventDefault();
                     setGroupOverrides((prev) => ({ ...prev, [key]: !open }));
                   }}
-                  sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', opacity: members.length > 0 ? 1 : 0.6, '&:hover': { bgcolor: 'action.hover' } }}
+                  sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', opacity: members.length > 0 || hasLaunch ? 1 : 0.6, '&:hover': { bgcolor: 'action.hover' } }}
                 >
                   <Icon glyph={open ? ChevronDown : ChevronRight} size={14} />
                   {isFolder && <Icon glyph={Folder} size={14} />}
                   <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }}>{label}</Typography>
                 </Box>
+                {open && isFolder && renderLaunch(key)}
                 {open && members.map(renderRow)}
               </Box>
             );

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   dropStaleRecents,
   isRunning,
+  LAUNCH_GROUP_MAX,
   pushLaunchRecent,
   rankLaunchEntries,
   readLaunchRecents,
@@ -84,5 +85,11 @@ describe('dropStaleRecents', () => {
   it('removes recents whose folder+name is gone', () => {
     const out = dropStaleRecents([{ folder: '/r/api', name: 'dev' }, { folder: '/r/api', name: 'old' }], [entry('dev')]);
     expect(out).toEqual([{ folder: '/r/api', name: 'dev' }]);
+  });
+});
+
+describe('LAUNCH_GROUP_MAX', () => {
+  it('caps the group at 5 rows', () => {
+    expect(LAUNCH_GROUP_MAX).toBe(5);
   });
 });

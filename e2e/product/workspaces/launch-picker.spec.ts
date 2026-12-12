@@ -5,7 +5,8 @@ import { expect, launchApp, seedWorkspaceRegistry, writeFile, type AppSession } 
 // Journey: a workspace with two folders, each with its own launch.json (both have a `dev`) → open the launch
 // picker from Terminais ＋▾ → find a config by folder → run it → see "rodando" on that folder's row only →
 // ⏎ focuses the live tab instead of starting a duplicate → unsupported entries behind the footer toggle →
-// Início hides the entry and the picker works again after coming back.
+// Início hides the entry and the picker works again after coming back. A second journey covers the launch rows
+// inside each folder of Terminais: visible without a menu, one-click run, "rodando" in its own folder only.
 
 let session: AppSession;
 
@@ -111,6 +112,42 @@ test.describe('Workspaces › launch picker', () => {
       await page.getByTestId('terminals-new-menu').click();
       await page.getByTestId('terminals-menu-open-launch-picker').click();
       await expect(page.getByTestId('launch-picker-row-web-dev')).toBeVisible();
+    });
+  });
+
+  test('Launch rows inside each folder of Terminais: run in one click, no menu', async () => {
+    const { page } = session;
+    // The previous journey ends with the picker open on the restored workspace.
+    if (await page.getByTestId('launch-picker').isVisible()) await page.keyboard.press('Escape');
+    await expect(page.getByTestId('launch-picker')).toHaveCount(0);
+    // After the Início round-trip the left panel can start collapsed.
+    const showLeft = page.getByRole('button', { name: 'Mostrar painel esquerdo' });
+    if (await showLeft.isVisible()) await showLeft.click();
+    // Clicking the active view toggles the panel, so only switch when Terminais is not already showing.
+    if (!(await page.getByTestId('terminals-section').isVisible())) await page.getByTestId('explorer-view-terminals').click();
+    await expect(page.getByTestId('terminals-section')).toBeVisible();
+    const web = page.getByTestId('terminal-group-web');
+    const api = page.getByTestId('terminal-group-api');
+
+    await test.step('each folder lists its own supported configs without opening any menu', async () => {
+      await expect(web.getByTestId('terminals-launch-row-web-dev')).toBeVisible();
+      await expect(web.getByTestId('terminals-launch-row-web-storybook')).toBeVisible();
+      await expect(api.getByTestId('terminals-launch-row-api-dev')).toBeVisible();
+      await expect(page.getByTestId('terminals-launch-row-api-inspector')).toHaveCount(0);
+      await expect(web.getByTestId('terminals-launch-row-api-dev')).toHaveCount(0);
+    });
+
+    await test.step('▶ runs api › dev: "rodando" shows in api only and a launch terminal row appears', async () => {
+      await api.getByTestId('terminals-launch-run-api-dev').click();
+      await expect(api.getByTestId('terminals-launch-running-api-dev')).toHaveText('● rodando');
+      await expect(page.getByTestId('terminals-launch-running-web-dev')).toHaveCount(0);
+      await expect(api.locator('[data-testid^="terminal-row-"]', { hasText: 'launch' }).first()).toBeVisible();
+      await expect(page.locator('.xterm-rows').first()).toContainText('api up', { timeout: 15_000 });
+    });
+
+    await test.step('stopping the terminal clears "rodando"', async () => {
+      await page.locator('[data-testid^="terminal-stop-"]').first().click();
+      await expect(page.getByTestId('terminals-launch-running-api-dev')).toHaveCount(0);
     });
   });
 });

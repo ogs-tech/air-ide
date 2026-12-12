@@ -7,10 +7,10 @@ import { useGitInit, useGitStatus } from '../../../hooks/use-git.js';
 import { useSessions } from '../../../hooks/use-sessions.js';
 import { useSessionHistoryStats } from '../../../hooks/use-session-history.js';
 import { useWorkspaceInstruction } from '../../../hooks/use-instructions.js';
-import { useAllLaunchConfigs, useRunLaunchConfig } from '../../../hooks/use-launch-configs.js';
-import { useFolderRouting } from '../../../hooks/use-folder-routing.js';
+import { useAllLaunchConfigs } from '../../../hooks/use-launch-configs.js';
+import { useLaunchRunner } from '../../../hooks/use-launch-runner.js';
 import { useTerminals } from '../../../hooks/use-terminals.js';
-import { dropStaleRecents, pushLaunchRecent, rankLaunchEntries, readLaunchRecents } from '../../../lib/launch-picker.js';
+import { dropStaleRecents, LAUNCH_GROUP_MAX, rankLaunchEntries, readLaunchRecents } from '../../../lib/launch-picker.js';
 import { seedWorkspaceInstruction } from '../../../lib/instruction-seed.js';
 import { formatCostUsd, formatWhen } from '../../../lib/format-session-history.js';
 import type { Instruction } from '../../../../shared/entity.js';
@@ -32,9 +32,6 @@ interface WorkspaceOverviewProps {
   onOpenLaunchPicker: () => void;
   onError: (message: string) => void;
 }
-
-/** The card is a shortcut to the likely runs; the picker holds the rest. */
-const LAUNCH_CARD_MAX = 5;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -63,14 +60,13 @@ export function WorkspaceOverview({
   const { data: instruction } = useWorkspaceInstruction(workspace.id);
   const { entries: launchEntries } = useAllLaunchConfigs();
   const { data: terminals = [] } = useTerminals();
-  const routing = useFolderRouting();
-  const runConfig = useRunLaunchConfig();
+  const run = useLaunchRunner(workspace.id, onOpenTerminal, onError);
 
   // Activation kills every session of the context being left, so whatever is
   // live is this workspace's.
   const live = (sessions ?? []).filter((s) => s.status === 'running' && s.scopeId === workspace.id);
   const rankedLaunch = rankLaunchEntries(launchEntries, '', terminals, dropStaleRecents(readLaunchRecents(workspace.id), launchEntries));
-  const launchShown = rankedLaunch.slice(0, LAUNCH_CARD_MAX);
+  const launchShown = rankedLaunch.slice(0, LAUNCH_GROUP_MAX);
 
   return (
     <OverviewGrid testId="workspace-overview">
@@ -162,7 +158,7 @@ export function WorkspaceOverview({
           testId="overview-card-launch"
           glyph={Play}
           title="Launch"
-          {...(rankedLaunch.length > LAUNCH_CARD_MAX
+          {...(rankedLaunch.length > LAUNCH_GROUP_MAX
             ? { action: <OverviewLink testId="overview-launch-see-all" onClick={onOpenLaunchPicker}>{`Ver todas (${rankedLaunch.length})…`}</OverviewLink> }
             : {})}
         >
@@ -183,18 +179,7 @@ export function WorkspaceOverview({
                         data-testid={`overview-launch-run-${id}`}
                         aria-label={`Executar ${config.name}`}
                         sx={{ minWidth: 0, p: 0.25 }}
-                        onClick={() =>
-                          runConfig.mutate(
-                            { configName: config.name, ...(routing.multi ? { folder: entry.folder } : {}) },
-                            {
-                              onSuccess: (terminal) => {
-                                pushLaunchRecent(workspace.id, { folder: entry.folder, name: config.name });
-                                onOpenTerminal(terminal);
-                              },
-                              onError: (err) => onError(errorMessage(err)),
-                            },
-                          )
-                        }
+                        onClick={() => run(entry)}
                       >
                         <Icon glyph={Play} size={14} />
                       </Button>

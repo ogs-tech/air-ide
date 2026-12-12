@@ -12,6 +12,17 @@ debugger: no breakpoints, no attach. The file is never modified. Contract:
 
 ## Run one
 
+**From the Terminais list.** Each folder's group in **Terminais** lists that folder's configurations as **▶** rows
+above its terminals (a single-folder workspace lists them at the top). One click starts it.
+
+- Rows are ordered running, then recent, then file order; at most five show per folder, then **Ver todas (N)…**
+  opens the picker.
+- A running configuration shows `● rodando`, and its **▶** focuses its tab instead of starting a duplicate. The
+  same name in another folder is unaffected.
+- A folder whose `launch.json` cannot be read shows `launch.json inválido` in its group; the other folders still list.
+
+**From the picker.**
+
 1. In the Explorer's **Terminais** section (bottom of the panel), open the **＋ ▾** menu.
 2. Choose **Executar configuração…**. A picker lists the configurations of **every folder** of the workspace
    (the folder shows as a tag when the workspace has more than one). Type to filter by name or folder, ↑↓ to
