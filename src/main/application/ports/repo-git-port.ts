@@ -1,4 +1,4 @@
-import type { GitFileDiff, GitStatus } from '../../../shared/git.js';
+import type { GitBranch, GitFileDiff, GitStatus } from '../../../shared/git.js';
 
 /**
  * Working-tree git operations on a user's repository. Separate from `GitPort`
@@ -41,4 +41,15 @@ export interface RepoGitPort {
   /** `git pull --ff-only`: fails `GitNonFastForwardError` rather than merging or rebasing. */
   pull(root: string): Promise<void>;
   fetch(root: string): Promise<void>;
+  /**
+   * Local branches plus remote branches whose short name has no local twin,
+   * current first then newest first; `[]` on an unborn repo. Read-only.
+   */
+  listBranches(root: string): Promise<GitBranch[]>;
+  /** `git switch <branch>` — never forces; a remote-only name creates a tracking branch. */
+  switchBranch(root: string, branch: string): Promise<void>;
+  /** `git switch -c <name>` from HEAD; an invalid name fails `validation`. Never forces. */
+  createBranch(root: string, name: string): Promise<void>;
+  /** `git worktree remove <path>` of a registered, non-main worktree. Never forces; the branch stays. */
+  removeWorktree(root: string, path: string): Promise<void>;
 }

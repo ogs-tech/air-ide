@@ -720,3 +720,72 @@ describe('Multi-folder workspace', () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith('git.init', { folder: '/r/notes' }));
   });
 });
+
+describe('Branch chip', () => {
+  const BRANCHES = {
+    branches: [
+      { name: 'main', kind: 'local', current: true, committedAt: null, subject: 'init' },
+      { name: 'feat/x', kind: 'local', current: false, committedAt: null, subject: 'x' },
+    ],
+  };
+
+  it('clicking the chip opens the picker', async () => {
+    route({ 'git.branches': ok(BRANCHES) });
+    renderPanel(false, 'git');
+    const chip = await screen.findByTestId('git-head');
+    expect(chip).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(chip);
+    expect(await screen.findByTestId('branch-picker')).toBeInTheDocument();
+    expect(await screen.findByTestId('branch-row-feat/x')).toBeInTheDocument();
+  });
+
+  it.each(['rebasing', 'merging'] as const)('chip is disabled with a tooltip while %s', async (state) => {
+    route({ 'git.status': ok(repo([], { state })) });
+    renderPanel(false, 'git');
+    const chip = await screen.findByTestId('git-head');
+    expect(chip).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(chip); // pointer-events: none blocks userEvent, not a stray click
+    expect(screen.queryByTestId('branch-picker')).not.toBeInTheDocument();
+    await userEvent.hover(chip.parentElement as HTMLElement);
+    expect(await screen.findByText(/Operação em andamento/)).toBeInTheDocument();
+  });
+
+  it('chip is disabled on an unborn branch', async () => {
+    route({ 'git.status': ok(repo([], { head: { name: 'main', oid: null, ahead: 0, behind: 0 } })) });
+    renderPanel(false, 'git');
+    const chip = await screen.findByTestId('git-head');
+    expect(chip).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(chip.parentElement as HTMLElement);
+    expect(await screen.findByText('Faça o primeiro commit para criar branches')).toBeInTheDocument();
+  });
+
+  it('detached HEAD shows the short sha and stays clickable', async () => {
+    route({ 'git.status': ok(repo([], { head: { name: null, oid: 'abcdef1234', ahead: 0, behind: 0 } })), 'git.branches': ok(BRANCHES) });
+    renderPanel(false, 'git');
+    const chip = await screen.findByTestId('git-head');
+    expect(chip).toHaveTextContent('HEAD destacado (abcdef1)');
+    expect(chip).not.toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(chip);
+    expect(await screen.findByTestId('branch-picker')).toBeInTheDocument();
+  });
+
+  it('shows "Trocando…" while a switch is in flight', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    call.mockImplementation(async (method: string) => {
+      if (method === 'git.status') return ok(repo([]));
+      if (method === 'git.branches') return ok(BRANCHES);
+      if (method === 'git.switch') {
+        await gate;
+        return ok({ previous: 'main' });
+      }
+      return ok(undefined);
+    });
+    renderPanel(false, 'git');
+    await userEvent.click(await screen.findByTestId('git-head'));
+    await userEvent.click(await screen.findByTestId('branch-row-feat/x'));
+    await waitFor(() => expect(screen.getByTestId('git-head')).toHaveTextContent('Trocando…'));
+    release();
+    await waitFor(() => expect(screen.getByTestId('git-head')).not.toHaveTextContent('Trocando…'));
+  });
+});

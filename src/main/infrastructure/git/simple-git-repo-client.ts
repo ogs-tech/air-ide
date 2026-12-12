@@ -7,10 +7,12 @@ import { simpleGit, GitPluginError, type SimpleGit } from 'simple-git';
 import type { RepoGitPort } from '../../application/ports/repo-git-port.js';
 import {
   GIT_STATUS_FILE_LIMIT,
+  type GitBranch,
   type GitFileDiff,
   type GitRepoState,
   type GitStatus,
 } from '../../../shared/git.js';
+import { DomainError } from '../../domain/errors.js';
 import { GitCommandError } from '../../domain/git-errors.js';
 import { classifyGitError, truncateStderr } from './classify-git-error.js';
 import { addedFileDiff, parseFileDiff } from './parsers/diff.js';
@@ -146,6 +148,95 @@ export class SimpleGitRepoClient implements RepoGitPort {
     await this.runRemote(root, ['fetch']);
   }
 
+  async listBranches(root: string): Promise<GitBranch[]> {
+    const format = ['%(refname)', '%(HEAD)', '%(committerdate:iso-strict)', '%(subject)'].join('%00');
+    const out = await this.run(root, ['for-each-ref', `--format=${format}`, 'refs/heads', 'refs/remotes']);
+    const held = await this.otherWorktrees(root);
+    const locals = new Set<string>();
+    const rows: GitBranch[] = [];
+    for (const line of out.split('\n')) {
+      const [ref = '', head = '', date = '', subject = ''] = line.split('\0');
+      if (ref.startsWith('refs/heads/')) {
+        const name = ref.slice('refs/heads/'.length);
+        locals.add(name);
+        const worktree = held.get(name);
+        rows.push({
+          name,
+          kind: 'local',
+          current: head === '*',
+          committedAt: date === '' ? null : date,
+          subject,
+          ...(worktree !== undefined ? { worktree } : {}),
+        });
+      } else if (ref.startsWith('refs/remotes/') && !ref.endsWith('/HEAD')) {
+        rows.push({
+          name: ref.slice('refs/remotes/'.length),
+          kind: 'remote',
+          current: false,
+          committedAt: date === '' ? null : date,
+          subject,
+        });
+      }
+    }
+    const visible = rows.filter(
+      (b) => b.kind === 'local' || !locals.has(b.name.slice(b.name.indexOf('/') + 1)),
+    );
+    const time = (b: GitBranch) => (b.committedAt === null ? 0 : Date.parse(b.committedAt));
+    return visible.sort((a, b) => Number(b.current) - Number(a.current) || time(b) - time(a));
+  }
+
+  async switchBranch(root: string, branch: string): Promise<void> {
+    // `git switch` has no `--` for the branch: a leading dash would be parsed as an option (`--detach`, `--force`).
+    if (branch.startsWith('-')) throw new DomainError('validation', `Invalid branch name: ${branch}`);
+    await this.run(root, ['switch', branch]);
+  }
+
+  async createBranch(root: string, name: string): Promise<void> {
+    try {
+      await this.run(root, ['check-ref-format', '--branch', name]);
+    } catch {
+      throw new DomainError('validation', `Invalid branch name: ${name}`);
+    }
+    await this.run(root, ['switch', '-c', name]);
+  }
+
+  async removeWorktree(root: string, path: string): Promise<void> {
+    const entries = await this.worktreeEntries(root);
+    const target = await realpathOrSelf(path);
+    const [main, ...linked] = entries;
+    const isLinked = linked.some((e) => e.path === target);
+    if (!isLinked || main?.path === target) {
+      throw new DomainError('validation', `Not a removable worktree: ${path}`);
+    }
+    await this.run(root, ['worktree', 'remove', path]);
+  }
+
+  /** Registered worktrees, main first, paths resolved through `realpath`. */
+  private async worktreeEntries(root: string): Promise<{ path: string; branch: string | null }[]> {
+    const out = await this.run(root, ['worktree', 'list', '--porcelain']);
+    const entries: { path: string; branch: string | null }[] = [];
+    for (const block of out.split('\n\n')) {
+      let wtPath: string | null = null;
+      let branch: string | null = null;
+      for (const line of block.split('\n')) {
+        if (line.startsWith('worktree ')) wtPath = line.slice('worktree '.length);
+        else if (line.startsWith('branch refs/heads/')) branch = line.slice('branch refs/heads/'.length);
+      }
+      if (wtPath !== null) entries.push({ path: await realpathOrSelf(wtPath), branch });
+    }
+    return entries;
+  }
+
+  /** Branch → path for branches checked out in a worktree other than `root`. */
+  private async otherWorktrees(root: string): Promise<Map<string, string>> {
+    const self = await realpathOrSelf(root);
+    const map = new Map<string, string>();
+    for (const e of await this.worktreeEntries(root)) {
+      if (e.branch !== null && e.path !== self) map.set(e.branch, e.path);
+    }
+    return map;
+  }
+
   async init(root: string): Promise<void> {
     await this.run(root, ['init']);
   }
@@ -275,6 +366,14 @@ export class SimpleGitRepoClient implements RepoGitPort {
         error ??
         (result.exitCode !== 0 ? Buffer.concat([...result.stdOut, ...result.stdErr]) : undefined),
     }).env({ ...process.env, ...GIT_ENV, ...extraEnv });
+  }
+}
+
+async function realpathOrSelf(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch {
+    return path;
   }
 }
 

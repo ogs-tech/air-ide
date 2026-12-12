@@ -2,17 +2,20 @@ import { useState } from 'react';
 import { IpcCallError } from '../../../lib/ipc.js';
 import {
   useGitCommit,
+  useGitCreateBranch,
   useGitDiscard,
   useGitFetch,
   useGitGenerateCommitMessage,
   useGitInit,
   useGitPull,
   useGitPush,
+  useGitRemoveWorktree,
   useGitStage,
+  useGitSwitch,
   useGitSync,
   useGitUnstage,
 } from '../../../hooks/use-git.js';
-import type { GitFileChange } from '../../../../shared/git.js';
+import type { GitFileChange, GitSwitchResult } from '../../../../shared/git.js';
 
 export interface ErrorReport {
   message: string;
@@ -55,11 +58,14 @@ export function useGitActions(defaultFolder?: string) {
   const pull = useGitPull();
   const fetch = useGitFetch();
   const sync = useGitSync();
+  const switchTo = useGitSwitch();
+  const create = useGitCreateBranch();
+  const removeWt = useGitRemoveWorktree();
   const [error, setError] = useState<ErrorReport | null>(null);
   const [pendingDiscard, setPendingDiscard] = useState<GitFileChange[] | null>(null);
   const [pendingDiscardFolder, setPendingDiscardFolder] = useState<string | undefined>(undefined);
 
-  const busy = stage.isPending || unstage.isPending || discard.isPending || commit.isPending || init.isPending || push.isPending || pull.isPending || fetch.isPending || sync.isPending;
+  const busy = stage.isPending || unstage.isPending || discard.isPending || commit.isPending || init.isPending || push.isPending || pull.isPending || fetch.isPending || sync.isPending || switchTo.isPending || create.isPending || removeWt.isPending;
   /** The remote operation in flight, for the sync button's progress label. */
   const syncing: 'sync' | 'push' | 'pull' | 'fetch' | null = sync.isPending ? 'sync' : push.isPending ? 'push' : pull.isPending ? 'pull' : fetch.isPending ? 'fetch' : null;
 
@@ -94,6 +100,10 @@ export function useGitActions(defaultFolder?: string) {
     push: () => fireAndReport(push.mutateAsync(at())),
     pull: () => fireAndReport(pull.mutateAsync(at())),
     fetch: () => fireAndReport(fetch.mutateAsync(at())),
+    /** Plain `git switch`; rejects after reporting through `error` so callers can keep their UI open. */
+    switchBranch: (branch: string): Promise<GitSwitchResult> => run(switchTo.mutateAsync({ branch, ...at() })),
+    createBranch: (name: string): Promise<void> => run(create.mutateAsync({ name, ...at() })),
+    removeWorktree: (path: string): Promise<void> => run(removeWt.mutateAsync({ path, ...at() })),
     init: () => fireAndReport(init.mutateAsync(at())),
     /** Errors are not routed to the shared alert: the commit box shows them next to the field. */
     generateCommitMessage: () => generate.mutateAsync(at()).then((r) => r.message),

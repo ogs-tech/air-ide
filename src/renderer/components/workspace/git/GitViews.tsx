@@ -5,6 +5,8 @@ import { ChevronDown, ChevronRight, CircleAlert, Folder, RefreshCw } from 'lucid
 import { Icon } from '../../ds/Icon.js';
 import { SectionAction, SectionHeader } from '../../ds/ContainerChrome.js';
 import { ExplorerToolbar, GIT_NOT_FOUND_MESSAGE } from '../ExplorerToolbar.js';
+import { BranchPicker } from './BranchPicker.js';
+import { branchDisabledReason } from './GitBranchChip.js';
 import { CommitBar } from './CommitBar.js';
 import { DiscardConfirmDialog } from './DiscardConfirmDialog.js';
 import { GitChangesList } from './GitChangesList.js';
@@ -87,6 +89,7 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
   const actions = useGitActions(folder);
   // `null` follows the folder's state (dirty = open); a click pins the choice for this view.
   const [override, setOverride] = useState<boolean | null>(null);
+  const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
   const data = status.data;
   const repo = data?.isRepo ? data : null;
   const dirty = repo !== null && repo.files.length > 0;
@@ -170,10 +173,24 @@ function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: 
         <Icon glyph={expanded ? ChevronDown : ChevronRight} size={14} />
         <Icon glyph={Folder} size={14} />
         <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }} title={folder}>{alias}</Typography>
-        <RepoMeta status={data} testId={`${testId}-meta`} />
+        <RepoMeta
+          status={data}
+          testId={`${testId}-meta`}
+          {...(branchDisabledReason(data.state, data.head) === undefined ? { onBranchClick: setBranchAnchor } : {})}
+        />
         {!dirty && <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary', flexShrink: 0 }}>· limpo</Typography>}
         <RepoSyncControl folder={folder} status={data} />
       </Box>
+      {/* Sibling of the header, not a child: portal events would bubble into its click-to-toggle. */}
+      <BranchPicker
+        anchorEl={branchAnchor}
+        open={branchAnchor !== null}
+        onClose={() => setBranchAnchor(null)}
+        head={data.head}
+        folder={folder}
+        folderLabel={alias}
+        actions={actions}
+      />
       {expanded && repo && (
         <Box>
           {actions.error && <GitErrorAlert report={actions.error} onClose={actions.clearError} onPullAndRetry={actions.sync} />}

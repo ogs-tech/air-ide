@@ -119,3 +119,37 @@ export function syncActionFor(status: GitStatus): GitSyncAction {
 export interface GitSyncResult {
   action: Exclude<GitSyncAction, 'none'>;
 }
+
+export interface GitBranch {
+  /** Local: `feat/x`; remote: `origin/feat/x`. */
+  name: string;
+  kind: 'local' | 'remote';
+  current: boolean;
+  /** ISO 8601 date of the tip commit. */
+  committedAt: string | null;
+  /** Subject of the tip commit; `''` when none. */
+  subject: string;
+  /** Absolute path when the branch is checked out in ANOTHER worktree. */
+  worktree?: string;
+}
+
+export interface GitBranchesResult {
+  branches: GitBranch[];
+}
+
+export interface GitSwitchParams {
+  branch: string;
+}
+
+export interface GitSwitchResult {
+  /** The branch HEAD was on before the switch; `null` when HEAD was detached. */
+  previous: string | null;
+}
+
+export interface GitCreateBranchParams {
+  name: string;
+}
+
+export interface GitRemoveWorktreeParams {
+  path: string;
+}

@@ -1,15 +1,17 @@
+import { useState } from 'react';
 import { Box, Skeleton, Tooltip, Typography } from '@mui/material';
 import { CircleAlert } from 'lucide-react';
 import { PANEL_HEADER_HEIGHT } from '../ds/ContainerChrome.js';
 import { Icon } from '../ds/Icon.js';
-import { GitBranchChip } from './git/GitBranchChip.js';
+import { BranchPicker } from './git/BranchPicker.js';
+import { GitBranchChip, branchDisabledReason } from './git/GitBranchChip.js';
 import { GitSyncButton } from './git/GitSyncButton.js';
 import type { GitActions } from './git/use-git-actions.js';
 import type { GitStatus } from '../../../shared/git.js';
 
 interface ExplorerToolbarProps {
   status: { isPending: boolean; error: Error | null; data: GitStatus | undefined };
-  actions: Pick<GitActions, 'busy' | 'syncing' | 'sync' | 'push' | 'pull' | 'fetch'>;
+  actions: GitActions;
 }
 
 export const GIT_NOT_FOUND_MESSAGE =
@@ -18,6 +20,7 @@ export const GIT_NOT_FOUND_MESSAGE =
 /** The Git view's header: the branch on the left, sync (⟳ and its ⋯ menu) on the right. Staging and committing live in the sections below. */
 export function ExplorerToolbar({ status, actions }: ExplorerToolbarProps): React.ReactElement {
   const data = status.data;
+  const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
 
   const left = (() => {
     if (status.error) {
@@ -44,7 +47,23 @@ export function ExplorerToolbar({ status, actions }: ExplorerToolbarProps): Reac
         </Typography>
       );
     }
-    return <GitBranchChip head={data.head} />;
+    return (
+      <>
+        <GitBranchChip
+          head={data.head}
+          onClick={setBranchAnchor}
+          disabledReason={branchDisabledReason(data.state, data.head)}
+          switching={actions.busy}
+        />
+        <BranchPicker
+          anchorEl={branchAnchor}
+          open={branchAnchor !== null}
+          onClose={() => setBranchAnchor(null)}
+          head={data.head}
+          actions={actions}
+        />
+      </>
+    );
   })();
 
   return (

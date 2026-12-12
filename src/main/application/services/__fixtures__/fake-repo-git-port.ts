@@ -1,5 +1,5 @@
 import type { RepoGitPort } from '../../ports/repo-git-port.js';
-import type { GitBranchHead, GitFileChange, GitFileDiff, GitRepoState, GitStatus } from '../../../../shared/git.js';
+import type { GitBranch, GitBranchHead, GitFileChange, GitFileDiff, GitRepoState, GitStatus } from '../../../../shared/git.js';
 
 export type RepoGitCall =
   | { op: 'status' | 'init'; root: string }
@@ -7,7 +7,10 @@ export type RepoGitCall =
   | { op: 'stage' | 'unstage' | 'discard'; root: string; paths: string[] }
   | { op: 'commit'; root: string; message: string; amend: boolean }
   | { op: 'push'; root: string; setUpstream: boolean }
-  | { op: 'pull' | 'fetch'; root: string };
+  | { op: 'pull' | 'fetch' | 'listBranches'; root: string }
+  | { op: 'switch'; root: string; branch: string }
+  | { op: 'createBranch'; root: string; name: string }
+  | { op: 'removeWorktree'; root: string; path: string };
 
 /**
  * In-memory `RepoGitPort`: records every call and treats any root in `repos`
@@ -80,6 +83,25 @@ export class FakeRepoGitPort implements RepoGitPort {
 
   async fetch(root: string): Promise<void> {
     await this.record({ op: 'fetch', root });
+  }
+
+  branches: GitBranch[] = [];
+
+  async listBranches(root: string): Promise<GitBranch[]> {
+    this.calls.push({ op: 'listBranches', root });
+    return this.branches;
+  }
+
+  async switchBranch(root: string, branch: string): Promise<void> {
+    await this.record({ op: 'switch', root, branch });
+  }
+
+  async createBranch(root: string, name: string): Promise<void> {
+    await this.record({ op: 'createBranch', root, name });
+  }
+
+  async removeWorktree(root: string, path: string): Promise<void> {
+    await this.record({ op: 'removeWorktree', root, path });
   }
 
   stagedStatText = '';

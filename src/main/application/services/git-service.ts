@@ -5,12 +5,14 @@ import { createTaskQueue, type TaskQueue } from '../task-queue.js';
 import { DomainError } from '../../domain/errors.js';
 import { GitConflictError, NotARepositoryError } from '../../domain/git-errors.js';
 import type {
+  GitBranchesResult,
   GitCommitResult,
   GitDiffSource,
   GitFileChange,
   GitBranchHead,
   GitFileDiff,
   GitStatus,
+  GitSwitchResult,
   GitSyncResult,
 } from '../../../shared/git.js';
 import { syncActionFor } from '../../../shared/git.js';
@@ -126,6 +128,32 @@ export class GitService {
     });
   }
 
+  /** Read-only: bypasses the mutation queue. */
+  async branches(folder?: string): Promise<GitBranchesResult> {
+    const root = await this.resolveRepo(folder);
+    return { branches: await this.port.listBranches(root) };
+  }
+
+  /** Plain `git switch` (never forced); `previous` is the branch HEAD was on, `null` when detached. */
+  async switchBranch(branch: string, folder?: string): Promise<GitSwitchResult> {
+    return this.mutate(folder, async (root) => {
+      const previous = await this.requireBranchable(root);
+      await this.port.switchBranch(root, branch);
+      return { previous };
+    });
+  }
+
+  async createBranch(name: string, folder?: string): Promise<void> {
+    await this.mutate(folder, async (root) => {
+      await this.requireBranchable(root);
+      await this.port.createBranch(root, name);
+    });
+  }
+
+  async removeWorktree(path: string, folder?: string): Promise<void> {
+    await this.mutate(folder, (root) => this.port.removeWorktree(root, path));
+  }
+
   async init(folder?: string): Promise<void> {
     const root = this.resolveRoot(folder);
     await this.queueFor(root)(async () => {
@@ -150,6 +178,19 @@ export class GitService {
       throw new DomainError('validation', unsyncableReason(status));
     }
     return status.head;
+  }
+
+  /** The current branch name (`null` when detached), once the repo can change branch at all. */
+  private async requireBranchable(root: string): Promise<string | null> {
+    const status = await this.port.status(root);
+    if (!status.isRepo) throw new NotARepositoryError(root);
+    if (status.state !== 'clean') {
+      throw new DomainError('validation', `A ${status.state} is in progress — finish it before changing branch`);
+    }
+    if (status.head.oid === null) {
+      throw new DomainError('validation', 'The repository has no commits yet — commit before changing branch');
+    }
+    return status.head.name;
   }
 
   private requireUpstream(head: GitBranchHead): void {

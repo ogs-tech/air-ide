@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { callIpc } from '../lib/ipc.js';
 import { useFolderRouting } from './use-folder-routing.js';
-import type { GitCommitResult, GitDiffSource, GitFileDiff, GitGenerateCommitMessageResult, GitStatus, GitSyncResult } from '../../shared/git.js';
+import type { GitBranchesResult, GitCommitResult, GitDiffSource, GitFileDiff, GitGenerateCommitMessageResult, GitStatus, GitSwitchResult, GitSyncResult } from '../../shared/git.js';
 
 /** How often status refetches while the Git view is on screen. */
 export const GIT_STATUS_POLL_MS = 5_000;
@@ -39,6 +39,17 @@ export function useGitDiff(path: string, source: GitDiffSource) {
   });
 }
 
+/** The branch picker's list; fetched only while the picker is open. */
+export function useGitBranches(options: { folder?: string; enabled: boolean }) {
+  const { folder } = options;
+  return useQuery<GitBranchesResult>({
+    queryKey: [...GIT_QUERY_KEY, 'branches', folder ?? null] as const,
+    queryFn: () => callIpc<GitBranchesResult>('git.branches', folder === undefined ? {} : { folder }),
+    enabled: options.enabled,
+    ...LIVE_QUERY_OPTIONS,
+  });
+}
+
 function useGitMutation<TArgs, TResult = void>(method: string) {
   const queryClient = useQueryClient();
   return useMutation<TResult, Error, TArgs>({
@@ -64,6 +75,13 @@ export const useGitPull = () => useGitMutation<{ folder?: string }>('git.pull');
 export const useGitFetch = () => useGitMutation<{ folder?: string }>('git.fetch');
 
 export const useGitSync = () => useGitMutation<{ folder?: string }, GitSyncResult>('git.sync');
+
+export const useGitSwitch = () =>
+  useGitMutation<{ branch: string; folder?: string }, GitSwitchResult>('git.switch');
+
+export const useGitCreateBranch = () => useGitMutation<{ name: string; folder?: string }>('git.createBranch');
+
+export const useGitRemoveWorktree = () => useGitMutation<{ path: string; folder?: string }>('git.removeWorktree');
 
 /** Reads the staged diff only — never changes the repo, so no invalidation. */
 export const useGitGenerateCommitMessage = () =>

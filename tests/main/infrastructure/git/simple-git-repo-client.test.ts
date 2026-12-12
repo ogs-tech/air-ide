@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -286,6 +286,140 @@ describe('SimpleGitRepoClient', () => {
       const lone = await newRepo();
       await commitFile(lone, 'a.txt', 'a');
       await expect(client.push(lone, { setUpstream: true })).rejects.toMatchObject({ kind: 'io' });
+    });
+  });
+
+  describe('branches', () => {
+    async function repoWithCommit(): Promise<string> {
+      const dir = await newRepo();
+      await commitFile(dir, 'a.txt', 'a');
+      return dir;
+    }
+    async function currentBranch(dir: string): Promise<string> {
+      return (await simpleGit(dir).raw(['branch', '--show-current'])).trim();
+    }
+    async function addWorktree(dir: string, branch: string): Promise<string> {
+      const wt = path.join(await tempDir(), 'wt');
+      await simpleGit(dir).raw(['worktree', 'add', wt, '-b', branch]);
+      return wt;
+    }
+
+    it('lists the current branch first and marks it current', async () => {
+      const dir = await repoWithCommit();
+      const initial = await currentBranch(dir);
+      await simpleGit(dir).raw(['branch', 'other']);
+      const branches = await client.listBranches(dir);
+      expect(branches[0]).toMatchObject({
+        name: initial,
+        kind: 'local',
+        current: true,
+        subject: 'add a.txt',
+      });
+      expect(branches.find((b) => b.name === 'other')).toMatchObject({ current: false });
+    });
+
+    it('lists branches with slashes and lists a remote branch only when no local branch has its short name', async () => {
+      const dir = await repoWithCommit();
+      const bare = await tempDir();
+      await simpleGit(bare).init(true);
+      const git = simpleGit(dir);
+      await git.addRemote('origin', bare);
+      await git.raw(['branch', 'feat/a/b']);
+      await git.raw(['push', 'origin', 'feat/a/b']);
+      await git.raw(['branch', '-D', 'feat/a/b']);
+      await git.fetch();
+      const initial = await currentBranch(dir);
+      await git.raw(['remote', 'set-head', 'origin', '-a']).catch(() => undefined);
+
+      let names = (await client.listBranches(dir)).map((b) => `${b.kind}:${b.name}`);
+      expect(names).toContain('remote:origin/feat/a/b');
+      expect(names.some((n) => n.endsWith('origin/HEAD'))).toBe(false);
+
+      await git.raw(['branch', 'feat/a/b']);
+      names = (await client.listBranches(dir)).map((b) => `${b.kind}:${b.name}`);
+      expect(names).toContain('local:feat/a/b');
+      expect(names).not.toContain('remote:origin/feat/a/b');
+      expect(names).toContain(`local:${initial}`);
+    });
+
+    it('flags a branch checked out in another worktree with its path', async () => {
+      const dir = await repoWithCommit();
+      const wt = await addWorktree(dir, 'feat/wt');
+      const branches = await client.listBranches(dir);
+      const held = branches.find((b) => b.name === 'feat/wt');
+      expect(held?.worktree && (await realpath(held.worktree))).toBe(await realpath(wt));
+      expect(branches.find((b) => b.current)?.worktree).toBeUndefined();
+    });
+
+    it('listBranches on an unborn repo returns []', async () => {
+      expect(await client.listBranches(repo)).toEqual([]);
+    });
+
+    it('switchBranch moves HEAD and carries uncommitted changes when they do not conflict', async () => {
+      const dir = await repoWithCommit();
+      await simpleGit(dir).raw(['branch', 'other']);
+      await writeFile(path.join(dir, 'a.txt'), 'changed');
+      await client.switchBranch(dir, 'other');
+      expect(await currentBranch(dir)).toBe('other');
+      expect(await readFile(path.join(dir, 'a.txt'), 'utf8')).toBe('changed');
+    });
+
+    it('switchBranch to a remote-only branch creates a tracking local branch', async () => {
+      const dir = await repoWithCommit();
+      const bare = await tempDir();
+      await simpleGit(bare).init(true);
+      const git = simpleGit(dir);
+      await git.addRemote('origin', bare);
+      await git.raw(['branch', 'feat/remote']);
+      await git.raw(['push', 'origin', 'feat/remote']);
+      await git.raw(['branch', '-D', 'feat/remote']);
+      await git.fetch();
+      await client.switchBranch(dir, 'feat/remote');
+      expect(await currentBranch(dir)).toBe('feat/remote');
+      expect((await git.raw(['config', 'branch.feat/remote.remote'])).trim()).toBe('origin');
+    });
+
+    it('switchBranch rejects a branch held by another worktree with GitCommandError and leaves HEAD alone', async () => {
+      const dir = await repoWithCommit();
+      await addWorktree(dir, 'feat/wt');
+      const before = await currentBranch(dir);
+      await expect(client.switchBranch(dir, 'feat/wt')).rejects.toMatchObject({ name: 'GitCommandError' });
+      expect(await currentBranch(dir)).toBe(before);
+    });
+
+    it("switchBranch refuses a name that git would read as an option, with kind 'validation'", async () => {
+      const dir = await repoWithCommit();
+      await expect(client.switchBranch(dir, '--detach')).rejects.toMatchObject({ kind: 'validation' });
+      expect(await currentBranch(dir)).not.toBe('');
+    });
+
+    it('createBranch creates and switches; an existing name rejects', async () => {
+      const dir = await repoWithCommit();
+      await client.createBranch(dir, 'feat/new');
+      expect(await currentBranch(dir)).toBe('feat/new');
+      await expect(client.createBranch(dir, 'feat/new')).rejects.toBeDefined();
+      await expect(client.createBranch(dir, 'bad name..x')).rejects.toMatchObject({ kind: 'validation' });
+    });
+
+    it('removeWorktree deletes the folder and keeps the branch', async () => {
+      const dir = await repoWithCommit();
+      const wt = await addWorktree(dir, 'feat/wt');
+      await client.removeWorktree(dir, wt);
+      expect(existsSync(wt)).toBe(false);
+      expect(await simpleGit(dir).raw(['branch', '--list', 'feat/wt'])).toContain('feat/wt');
+    });
+
+    it("removeWorktree refuses a dirty worktree (no force) and refuses the main worktree or an unknown path with DomainError kind 'validation'", async () => {
+      const dir = await repoWithCommit();
+      const wt = await addWorktree(dir, 'feat/wt');
+      await writeFile(path.join(wt, 'untracked.txt'), 'x');
+      await writeFile(path.join(wt, 'a.txt'), 'dirty');
+      await expect(client.removeWorktree(dir, wt)).rejects.toBeDefined();
+      expect(existsSync(wt)).toBe(true);
+      await expect(client.removeWorktree(dir, dir)).rejects.toMatchObject({ kind: 'validation' });
+      await expect(client.removeWorktree(dir, path.join(dir, 'nope'))).rejects.toMatchObject({
+        kind: 'validation',
+      });
     });
   });
 });

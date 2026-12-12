@@ -80,6 +80,22 @@ export function buildGitHandlers(service: GitService, commitMessages: CommitMess
       optParams(params, 'git.sync');
       return service.sync(folderOf(params, 'git.sync'));
     },
+    'git.branches': async (params) => {
+      optParams(params, 'git.branches');
+      return service.branches(folderOf(params, 'git.branches'));
+    },
+    'git.switch': async (params) => {
+      const raw = asObject(params, 'git.switch');
+      return service.switchBranch(asString(raw['branch'], 'branch'), folderOf(raw, 'git.switch'));
+    },
+    'git.createBranch': async (params) => {
+      const raw = asObject(params, 'git.createBranch');
+      return service.createBranch(asString(raw['name'], 'name'), folderOf(raw, 'git.createBranch'));
+    },
+    'git.removeWorktree': async (params) => {
+      const raw = asObject(params, 'git.removeWorktree');
+      return service.removeWorktree(asString(raw['path'], 'path'), folderOf(raw, 'git.removeWorktree'));
+    },
     'git.init': async (params) => {
       optParams(params, 'git.init');
       return service.init(folderOf(params, 'git.init'));

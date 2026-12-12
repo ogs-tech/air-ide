@@ -264,4 +264,54 @@ describe('GitService', () => {
       expect(port.calls.some((c) => c.op === 'stage' && c.root === '/ws2')).toBe(true);
     });
   });
+  describe('branches', () => {
+    it('branches lists through the port for the resolved folder', async () => {
+      const branch = { name: 'main', kind: 'local', current: true, committedAt: null, subject: '' } as const;
+      ctx.port.branches = [branch];
+      await expect(ctx.service.branches()).resolves.toEqual({ branches: [branch] });
+      expect(ctx.port.calls).toContainEqual({ op: 'listBranches', root: '/ws' });
+    });
+
+    it('switchBranch returns the previous branch name read from status before switching', async () => {
+      await expect(ctx.service.switchBranch('feat/x')).resolves.toEqual({ previous: 'main' });
+      expect(ctx.port.calls.map((c) => c.op)).toEqual(['status', 'switch']);
+      expect(ctx.port.calls.at(-1)).toEqual({ op: 'switch', root: '/ws', branch: 'feat/x' });
+    });
+
+    it('returns previous null when HEAD is detached', async () => {
+      ctx.port.head = { name: null, oid: 'abc', ahead: 0, behind: 0 };
+      await expect(ctx.service.switchBranch('main')).resolves.toEqual({ previous: null });
+    });
+
+    it.each(['merging', 'rebasing'] as const)('switchBranch refuses while the repo is %s', async (state) => {
+      ctx.port.state = state;
+      await expect(ctx.service.switchBranch('x')).rejects.toMatchObject({ kind: 'validation' });
+      expect(ctx.port.calls.some((c) => c.op === 'switch')).toBe(false);
+    });
+
+    it('switchBranch serializes with other mutations on the same repo', async () => {
+      const release = ctx.port.hold('stage');
+      const first = ctx.service.stage(['a.ts']);
+      const second = ctx.service.switchBranch('x');
+      await vi.waitFor(() => expect(ctx.port.calls.map((c) => c.op)).toEqual(['stage']));
+      release();
+      await Promise.all([first, second]);
+      expect(ctx.port.calls.map((c) => c.op).filter((o) => o !== 'status')).toEqual(['stage', 'switch']);
+    });
+
+    it('createBranch and removeWorktree go through the port for the named folder', async () => {
+      const port = new FakeRepoGitPort();
+      port.repos.add('/ws');
+      port.repos.add('/ws2');
+      const service = new GitService(port, {
+        activeWorkspace: { rootPath: '/ws', extraFolders: ['/ws2'] },
+      });
+      await service.createBranch('feat/n', '/ws2');
+      await service.removeWorktree('/tmp/wt', '/ws2');
+      expect(port.calls.filter((c) => c.op !== 'status')).toEqual([
+        { op: 'createBranch', root: '/ws2', name: 'feat/n' },
+        { op: 'removeWorktree', root: '/ws2', path: '/tmp/wt' },
+      ]);
+    });
+  });
 });

@@ -48,10 +48,13 @@ export function RepoMeta({
   status,
   testId,
   showBranch = true,
+  onBranchClick,
 }: {
   status: GitStatus | undefined;
   testId?: string;
   showBranch?: boolean;
+  /** Makes the branch label a button (e.g. to open the branch picker); the click never reaches the row. */
+  onBranchClick?: (anchor: HTMLElement) => void;
 }): React.ReactElement | null {
   if (!status?.isRepo) return null;
   const branch = status.head.name ?? 'HEAD';
@@ -63,7 +66,32 @@ export function RepoMeta({
         // The cap is what gives the folder name priority: the row's name cell shrinks only after the capped meta has taken its share.
         <Typography component="span" noWrap sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, fontSize: '0.7rem', color: 'text.secondary', minWidth: 0, maxWidth: 110 }}>
           <Icon glyph={GitBranch} size={11} />
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+          <Box
+            component={onBranchClick ? 'button' : 'span'}
+            {...(onBranchClick
+              ? {
+                  type: 'button',
+                  'data-testid': 'repo-branch',
+                  'aria-haspopup': 'dialog',
+                  title: 'Trocar de branch',
+                  onClick: (e: React.MouseEvent<HTMLElement>) => {
+                    e.stopPropagation();
+                    onBranchClick(e.currentTarget);
+                  },
+                  // Enter/Space on the button must not also toggle the row header.
+                  onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
+                }
+              : {})}
+            sx={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              minWidth: 0,
+              ...(onBranchClick
+                ? { p: 0, border: 0, bgcolor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }
+                : {}),
+            }}
+          >
             {branch}
           </Box>
         </Typography>

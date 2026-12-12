@@ -17,6 +17,10 @@ function setup() {
     pull: vi.fn().mockResolvedValue(undefined),
     fetch: vi.fn().mockResolvedValue(undefined),
     sync: vi.fn().mockResolvedValue({ action: 'fetch' }),
+    branches: vi.fn().mockResolvedValue({ branches: [] }),
+    switchBranch: vi.fn().mockResolvedValue({ previous: 'main' }),
+    createBranch: vi.fn().mockResolvedValue(undefined),
+    removeWorktree: vi.fn().mockResolvedValue(undefined),
   };
   const commitMessages = { generate: vi.fn().mockResolvedValue({ message: 'feat: x' }) };
   return {
@@ -90,5 +94,32 @@ describe('git handlers', () => {
     await handlers[`git.${name}`]!(undefined);
     await handlers[`git.${name}`]!({});
     expect(service[name]).toHaveBeenCalledTimes(2);
+  });
+
+  it('git.switch rejects a missing or empty branch with validation', async () => {
+    const { service, handlers } = setup();
+    await expect(handlers['git.switch']!({})).rejects.toMatchObject({ kind: 'validation' });
+    await expect(handlers['git.switch']!({ branch: '' })).rejects.toMatchObject({ kind: 'validation' });
+    expect(service.switchBranch).not.toHaveBeenCalled();
+  });
+
+  it('git.removeWorktree requires path', async () => {
+    const { service, handlers } = setup();
+    await expect(handlers['git.removeWorktree']!({})).rejects.toMatchObject({ kind: 'validation' });
+    expect(service.removeWorktree).not.toHaveBeenCalled();
+  });
+
+  it('git.branches, git.switch, git.createBranch and git.removeWorktree forward the folder', async () => {
+    const { service, handlers } = setup();
+    await handlers['git.branches']!({ folder: '/ws2' });
+    await handlers['git.switch']!({ branch: 'feat/x', folder: '/ws2' });
+    await handlers['git.createBranch']!({ name: 'feat/y', folder: '/ws2' });
+    await handlers['git.removeWorktree']!({ path: '/tmp/wt', folder: '/ws2' });
+    expect(service.branches).toHaveBeenCalledWith('/ws2');
+    expect(service.switchBranch).toHaveBeenCalledWith('feat/x', '/ws2');
+    expect(service.createBranch).toHaveBeenCalledWith('feat/y', '/ws2');
+    expect(service.removeWorktree).toHaveBeenCalledWith('/tmp/wt', '/ws2');
+    await handlers['git.branches']!(undefined);
+    expect(service.branches).toHaveBeenLastCalledWith(undefined);
   });
 });
