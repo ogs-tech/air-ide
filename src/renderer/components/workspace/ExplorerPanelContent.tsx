@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Box } from '@mui/material';
 import { useQueries } from '@tanstack/react-query';
-import { FolderTree as FilesGlyph, Globe, GitBranch, Search, Settings as SettingsGlyph, SquareTerminal } from 'lucide-react';
+import { FolderTree as FilesGlyph, Globe, GitBranch, NotebookText, Search, Settings as SettingsGlyph, SquareTerminal } from 'lucide-react';
 import { SectionHeader } from '../ds/ContainerChrome.js';
 import { FolderTree, type RootInfo } from './FolderTree.js';
 import { FolderGroupHeader } from './FolderGroupHeader.js';
@@ -9,6 +9,7 @@ import { sharedBranch } from './git/shared-branch.js';
 import type { ExplorerActions, PathChange } from './use-explorer-actions.js';
 import { WorkspacesList } from './WorkspacesList.js';
 import { ConfigTree } from './ConfigTree.js';
+import { NotesPanel } from './NotesPanel.js';
 import { ExplorerFrame, ExplorerRail, type ExplorerView, type RailItem } from './ExplorerRail.js';
 import { useTerminals } from '../../hooks/use-terminals.js';
 import { DiscardConfirmDialog } from './git/DiscardConfirmDialog.js';
@@ -59,6 +60,8 @@ interface ExplorerPanelContentProps {
   onRemoved?: (paths: string[]) => void;
   /** Hands the screen the Explorer's controller (undo, paste) so menu commands can reach it. */
   onExplorerActions?: (actions: ExplorerActions) => void;
+  /** A note was opened in the Notas view — `absolutePath` is already granted by main. */
+  onOpenNote: (absolutePath: string) => void;
   /** The Navegador view's body (rendered with `fill`). */
   browserSection?: React.ReactNode;
   /** The "Buscar no projeto" view's body (rendered with `fill`). */
@@ -103,6 +106,13 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
         onClick: () => setView(view === 'browser' ? 'files' : 'browser'),
       },
       {
+        testId: 'explorer-view-notes',
+        label: 'Notas',
+        glyph: NotebookText,
+        active: view === 'notes',
+        onClick: () => setView(view === 'notes' ? 'files' : 'notes'),
+      },
+      {
         testId: 'explorer-view-config',
         label: 'Configurações',
         glyph: SettingsGlyph,
@@ -116,6 +126,8 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
           <ConfigTree activePage={props.activeConfigPage} onOpenPage={props.onOpenConfigPage} />
         ) : view === 'browser' ? (
           props.browserSection
+        ) : view === 'notes' ? (
+          <NotesPanel onOpenNote={props.onOpenNote} />
         ) : (
           <WorkspacesList onOpenWorkspaces={props.onOpenWorkspaces} />
         )}
@@ -161,6 +173,7 @@ function WorkspaceExplorer({
   onRemoved,
   onExplorerActions,
   searchSection,
+  onOpenNote,
   browserSection,
 }: WorkspaceExplorerProps): React.ReactElement {
   const routing = useMemo(() => folderRoutingFor(workspace), [workspace]);
@@ -241,6 +254,7 @@ function WorkspaceExplorer({
       badgeColor: 'success',
     },
     { testId: 'explorer-view-browser', label: 'Navegador', glyph: Globe, active: view === 'browser', onClick: () => onSelectView('browser') },
+    { testId: 'explorer-view-notes', label: 'Notas', glyph: NotebookText, active: view === 'notes', onClick: () => onSelectView('notes') },
     { testId: 'explorer-view-config', label: 'Configurações', glyph: SettingsGlyph, active: view === 'config', onClick: () => onSelectView('config') },
   ];
 
@@ -310,6 +324,7 @@ function WorkspaceExplorer({
         ))}
       {view === 'terminals' && terminalsSection}
       {view === 'browser' && browserSection}
+      {view === 'notes' && <NotesPanel onOpenNote={onOpenNote} />}
       {view === 'config' && <ConfigTree activePage={activeConfigPage} onOpenPage={onOpenConfigPage} />}
       <DiscardConfirmDialog files={actions.pendingDiscard} onCancel={actions.cancelDiscard} onConfirm={actions.confirmDiscard} />
     </ExplorerFrame>

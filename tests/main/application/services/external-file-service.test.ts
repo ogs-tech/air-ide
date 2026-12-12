@@ -50,4 +50,12 @@ describe('ExternalFileService', () => {
     expect(accepted).toEqual([join(dir, 'a.txt'), dir]);
     expect(svc.isGranted(join(dir, 'ghost.txt'))).toBe(false);
   });
+
+  it('grant() authorizes a path so it can be read', async () => {
+    const svc = make();
+    expect(svc.isGranted(join(dir, 'a.txt'))).toBe(false);
+    svc.grant(join(dir, 'a.txt'));
+    expect(svc.isGranted(join(dir, 'a.txt'))).toBe(true);
+    expect(await svc.read(join(dir, 'a.txt'))).toMatchObject({ kind: 'text' });
+  });
 });

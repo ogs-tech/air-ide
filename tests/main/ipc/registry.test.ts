@@ -62,6 +62,7 @@ interface Deps {
   fileOperationsService: null;
   projectSearchService: null;
   externalFileService: IpcDeps['externalFileService'];
+  getNotesService: IpcDeps['getNotesService'];
   marketplaceService: MarketplaceService;
   hookService: HookService;
   healthService: HealthService;
@@ -166,6 +167,7 @@ const buildDeps = (initial: Settings | null = baseSettings()): Deps => {
     fileOperationsService: null,
     projectSearchService: null,
     externalFileService: {} as IpcDeps['externalFileService'],
+    getNotesService: () => ({}) as ReturnType<IpcDeps['getNotesService']>,
     marketplaceService,
     hookService,
     healthService,

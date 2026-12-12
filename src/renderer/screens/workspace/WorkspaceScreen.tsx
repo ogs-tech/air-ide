@@ -33,7 +33,7 @@ import { ControlPanelContent } from '../../components/workspace/ControlPanelCont
 import { SessionHistoryTab } from '../history/SessionHistoryTab.js';
 import type { HistoryScope } from '../../../shared/session-history.js';
 import { WorkbenchCanvas } from '../../components/workspace/WorkbenchCanvas.js';
-import type { WorkbenchTab } from '../../components/workspace/workbench-tab.js';
+import { externalFileTabId, type WorkbenchTab } from '../../components/workspace/workbench-tab.js';
 import { EditorPanel, type EditorHiddenField } from '../../components/workspace/EditorPanel.js';
 import { SessionPanel } from '../../components/SessionPanel.js';
 import { TerminalsSection } from '../../components/workspace/TerminalsSection.js';
@@ -111,10 +111,11 @@ import { ProjectSearchPanel } from '../../components/workspace/ProjectSearchPane
 import type { RowContextMenuAction } from '../../components/workspace/RowContextMenu.js';
 import type { PathChange } from '../../components/workspace/use-explorer-actions.js';
 import { fileIconFor } from '../../lib/file-icon.js';
+import { isNotePath } from '../../lib/note-path.js';
 import { registerExternalFileOpener, registerFileOpener } from '../../lib/file-opener.js';
 import { revealInEditor, type RevealTarget } from '../../lib/editor-navigation.js';
 import { noteRecentFile } from '../../lib/recent-files-store.js';
-import { Copy, FolderSearch, Plus, History as HistoryGlyph, Pin, PinOff, X as XGlyph } from 'lucide-react';
+import { Copy, FolderSearch, NotebookText, Plus, History as HistoryGlyph, Pin, PinOff, X as XGlyph } from 'lucide-react';
 import { isForeignSessionTab, restoreTabs, toPersisted, type EntityKind, type OpenTab, type RestoreContext } from './open-tabs.js';
 
 function errorMessage(err: unknown): string {
@@ -254,7 +255,7 @@ export function WorkspaceScreen(): React.ReactElement {
 
   /** A file outside the workspace roots, already granted by main (drop or "Abrir arquivo…"). */
   const openExternalFileTab = (absPath: string): void => {
-    const id = `ext:${absPath}`;
+    const id = externalFileTabId(absPath);
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'file', relPath: absPath, external: true }]));
     setActiveTabId(id);
   };
@@ -1126,7 +1127,8 @@ export function WorkspaceScreen(): React.ReactElement {
   const canvasTabs: WorkbenchTab[] = orderedTabs.map((tab): WorkbenchTab => {
     if (tab.kind === 'file') {
       const name = tab.relPath.split('/').pop() || tab.relPath;
-      const icon = fileIconFor(name);
+      const isNote = tab.external === true && isNotePath(tab.relPath);
+      const icon = isNote ? { glyph: NotebookText, tone: undefined } : fileIconFor(name);
       return {
         id: tab.id,
         kind: 'file',
@@ -1402,7 +1404,7 @@ export function WorkspaceScreen(): React.ReactElement {
     glyph: a.glyph,
     active: activeTabId === a.area,
     onClick: () => {
-      if (explorerView === 'config' || explorerView === 'browser') setExplorerView('files');
+      if (explorerView === 'config' || explorerView === 'browser' || explorerView === 'notes') setExplorerView('files');
       openAreaTab(a.area);
     },
     ...(a.area === 'diagnostico' && healthReport && healthReport.worst !== 'ok'
@@ -1644,6 +1646,7 @@ export function WorkspaceScreen(): React.ReactElement {
                 />
               }
               onOpenAsWorkspace={(absolutePath) => void handleOpenAsWorkspace(absolutePath)}
+              onOpenNote={openExternalFileTab}
               onPreviewFile={openFilePreviewTab}
               onNewAction={newActionForFile}
               openEditorsSection={openEditorsSection}

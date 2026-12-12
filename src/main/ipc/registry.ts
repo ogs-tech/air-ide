@@ -20,6 +20,8 @@ import { buildSessionHistoryHandlers } from './session-history-handlers.js';
 import type { SessionHistoryService } from '../application/services/session-history-service.js';
 import { buildWorkspaceHandlers, type WorkspaceActivation } from './workspace-handlers.js';
 import { buildExternalFileHandlers } from './external-file-handlers.js';
+import { buildNotesHandlers } from './notes-handlers.js';
+import type { NotesService } from '../application/services/notes-service.js';
 import type { ExternalFileService } from '../application/services/external-file-service.js';
 import type { FileOperationsService } from '../application/services/file-operations-service.js';
 import type { ProjectSearchService } from '../application/services/project-search-service.js';
@@ -91,6 +93,8 @@ export interface IpcDeps {
   fileOperationsService: FileOperationsService | null;
   projectSearchService: ProjectSearchService | null;
   externalFileService: ExternalFileService;
+  /** Resolved per request: the notes service follows the active scope. */
+  getNotesService: () => NotesService;
   marketplaceService: MarketplaceService;
   healthService: HealthService;
   mcpService: McpService;
@@ -144,6 +148,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     fileOperationsService,
     projectSearchService,
     externalFileService,
+    getNotesService,
     marketplaceService,
     healthService,
     mcpService,
@@ -286,6 +291,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
       search: projectSearchService,
     }),
     ...buildExternalFileHandlers(externalFileService),
+    ...buildNotesHandlers(getNotesService),
     ...buildMarketplaceHandlers(marketplaceService),
     ...buildHealthHandlers(healthService, notificationPort),
     ...buildMcpHandlers(mcpService),

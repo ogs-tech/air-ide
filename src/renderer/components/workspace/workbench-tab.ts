@@ -49,3 +49,6 @@ export interface WorkbenchTab {
   /** Rendered for every open tab on every render, not just the active one — visibility is a `display` toggle (via the `hidden` arg), never a mount/unmount, so scroll position survives switching away and back. */
   render: (hidden: boolean) => React.ReactNode;
 }
+
+/** Tab id of a file outside the workspace roots (a note, a dropped file); project files use `file:<relPath>`, so the two never collide. */
+export const externalFileTabId = (absPath: string): string => `ext:${absPath}`;

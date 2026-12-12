@@ -62,6 +62,7 @@ function renderPanel(isHome = false, view: 'files' | 'git' | 'terminals' = 'file
       homeRailItems={homeRailItems}
       activeConfigPage={null}
       onOpenConfigPage={vi.fn()}
+      onOpenNote={vi.fn()}
       onOpenWorkspaces={vi.fn()}
       onSelectFile={onSelectFile}
       onOpenAsWorkspace={vi.fn()}
@@ -100,6 +101,22 @@ describe('ExplorerPanelContent', () => {
     expect(screen.queryByTestId('workspaces-list')).toBeNull();
     fireEvent.click(screen.getByTestId('explorer-view-browser'));
     expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+  });
+
+  it('at Início the Notas rail item swaps the body for the notes panel, and back', async () => {
+    renderPanel(true);
+    expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('explorer-view-notes'));
+    expect(await screen.findByTestId('notes-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('workspaces-list')).toBeNull();
+    fireEvent.click(screen.getByTestId('explorer-view-notes'));
+    expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+  });
+
+  it('in a workspace the Notas rail item shows the notes panel', async () => {
+    renderPanel(false, 'files');
+    fireEvent.click(await screen.findByTestId('explorer-view-notes'));
+    expect(await screen.findByTestId('notes-panel')).toBeInTheDocument();
   });
 
   it('at Início the rail holds the app destinations over the workspaces list, and never queries git', async () => {
@@ -602,6 +619,7 @@ describe('Multi-folder workspace', () => {
         homeRailItems={homeRailItems}
       activeConfigPage={null}
       onOpenConfigPage={vi.fn()}
+      onOpenNote={vi.fn()}
         onOpenWorkspaces={vi.fn()}
         onSelectFile={vi.fn()}
         onOpenAsWorkspace={vi.fn()}
@@ -747,7 +765,7 @@ describe('Branch chip', () => {
     fireEvent.click(chip); // pointer-events: none blocks userEvent, not a stray click
     expect(screen.queryByTestId('branch-picker')).not.toBeInTheDocument();
     await userEvent.hover(chip.parentElement as HTMLElement);
-    expect(await screen.findByText(/Operação em andamento/)).toBeInTheDocument();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/Operação em andamento/);
   });
 
   it('chip is disabled on an unborn branch', async () => {

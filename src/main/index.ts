@@ -40,6 +40,7 @@ import { ChokidarTreeWatcher } from './infrastructure/file-watcher/chokidar-tree
 import { FileOperationsService } from './application/services/file-operations-service.js';
 import { ProjectSearchService } from './application/services/project-search-service.js';
 import { ExternalFileService } from './application/services/external-file-service.js';
+import { NotesService } from './application/services/notes-service.js';
 import { TreeWatchService } from './application/services/tree-watch-service.js';
 import { WORKSPACE_TREE_CHANGED_CHANNEL } from '../shared/file-ops.js';
 import { NodeFileBrowserAdapter } from './infrastructure/filesystem/node-file-browser-adapter.js';
@@ -540,6 +541,15 @@ async function wireIpc(): Promise<void> {
   const trashPort = new ElectronTrash();
   const treeWatcherPort = new ChokidarTreeWatcher();
   const externalFileService = new ExternalFileService(dialogPort, fileBrowserPort, fileOperationsPort);
+  // Notas: private notes of the active scope (Início = general, workspace = its own),
+  // always available — unlike the file tree — and rebuilt on every activation.
+  const notesServiceFor = (workspace: Workspace | null): NotesService => {
+    const rootAbs = join(workspace === null ? workspacePath : workspaceHomePath(home, workspace.id), 'notes');
+    const browser = new FileBrowserService(fileBrowserPort, rootAbs);
+    const ops = new FileOperationsService(browser, fileOperationsPort, trashPort, externalFileService);
+    return new NotesService({ rootAbs, browser, ops, external: externalFileService, fs: fileOperationsPort });
+  };
+  let notesService = notesServiceFor(activeWorkspace);
   let fileOperationsService: FileOperationsService | null = null;
   let projectSearchService: ProjectSearchService | null = null;
   let treeWatchService: TreeWatchService | null = null;
@@ -780,6 +790,7 @@ async function wireIpc(): Promise<void> {
     fileOperationsService,
     projectSearchService,
     externalFileService,
+    getNotesService: () => notesService,
     marketplaceService,
     healthService: workspaceScoped.healthService,
     mcpService,
@@ -829,6 +840,7 @@ async function wireIpc(): Promise<void> {
       workspaceScoped = buildWorkspaceScopedServices(scope, sharedDeps);
       void workspaceScoped.gitIgnoreService.apply();
       fileBrowserService = fileBrowserFor(target);
+      notesService = notesServiceFor(target);
       await rebuildFileServices();
       sessionService.rebind({
         entityService: workspaceScoped.entityService,

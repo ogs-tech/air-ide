@@ -23,6 +23,11 @@ export class ExternalFileService {
     return isAbsolute(absPath) && this.granted.has(resolve(absPath));
   }
 
+  /** Authorizes a path main itself vouches for (e.g. a note under the private notes dir). */
+  grant(absPath: string): void {
+    this.granted.add(resolve(absPath));
+  }
+
   /** Opens the native picker; grants and returns the chosen files (`[]` when cancelled). */
   async pick(): Promise<string[]> {
     const result = await this.dialog.selectFiles();

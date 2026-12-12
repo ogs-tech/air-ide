@@ -41,6 +41,7 @@ const baseDeps = (): IpcDeps => {
     fileOperationsService: null,
     projectSearchService: null,
     externalFileService: {} as never,
+    getNotesService: () => ({}) as never,
     openWithService: {} as IpcDeps['openWithService'],
     gitService: {} as IpcDeps['gitService'],
     commitMessageService: {} as IpcDeps['commitMessageService'],

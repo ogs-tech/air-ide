@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 import { AccountAvatar } from '../shell/AccountAvatar.js';
 
-export type ExplorerView = 'files' | 'search' | 'git' | 'terminals' | 'browser' | 'config';
+export type ExplorerView = 'files' | 'search' | 'git' | 'terminals' | 'browser' | 'notes' | 'config';
 
 /** One destination on the rail — a view of the open workspace, or (at Início) an app area. */
 export interface RailItem {
