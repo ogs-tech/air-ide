@@ -98,8 +98,7 @@ test.describe('Workspaces › launch picker', () => {
     await test.step('Início has no Terminais entry; back in the workspace the picker works again', async () => {
       // Leaving the workspace ends its terminals; stop the live one first so no confirmation is in the way.
       await page.locator('[data-testid^="terminal-stop-"]').first().click();
-      await page.getByTestId('context-switcher').click();
-      await page.getByTestId('context-switcher-home').click();
+      await page.getByTestId('nav-home').click();
       await expect(page.getByTestId('workspaces-list')).toBeVisible();
       await expect(page.getByTestId('explorer-view-terminals')).toHaveCount(0);
       await page.locator('[data-testid^="workspace-list-row-"]').first().click();

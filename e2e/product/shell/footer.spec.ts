@@ -21,10 +21,11 @@ test.describe('Shell › footer', () => {
     await expect(page.getByTestId('status-pill-sync')).toBeVisible();
   });
 
-  test('The workspace switcher offers Início and opening another folder', async () => {
+  test('The workspace switcher offers opening another folder, and Início lives in the header', async () => {
     const { page } = session;
     await page.getByTestId('context-switcher').click();
-    await expect(page.getByTestId('context-switcher-home')).toBeVisible();
+    await expect(page.getByTestId('context-switcher-home')).toHaveCount(0);
+    await expect(page.getByTestId('nav-home')).toBeVisible();
     await expect(page.getByTestId('context-switcher-open-folder')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('context-switcher-menu')).toBeHidden();
@@ -40,10 +41,11 @@ test.describe('Shell › footer', () => {
 
   test('Going to Início keeps the footer, and picking the workspace again brings the branch back', async () => {
     const { page } = session;
-    await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-home').click();
+    await page.getByTestId('nav-home').click();
     await expect(page.getByTestId('workspaces-list')).toBeVisible();
     await expect(page.getByTestId('status-bar')).toBeVisible();
+    await expect(page.getByTestId('nav-home')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('context-switcher')).toContainText('Abrir workspace');
 
     await page.locator('[data-testid^="workspace-list-row-"]').first().click();
     await expect(page.getByTestId('status-branch')).toHaveText('main');

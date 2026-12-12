@@ -12,6 +12,8 @@ export const ogs = {
   cream: '#F7F4EE',
   /** Cream tint used for ink-on-dark text and dark-mode filled-button text. */
   creamInk: '#F2EEE5',
+  /** Logo accent. Brand mark only: not a UI colour role. */
+  orange: '#E39C19',
 } as const;
 
 export const colorRoles = {

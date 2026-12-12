@@ -27,6 +27,7 @@ npm link
 echo "→ Installing Dock app (${APP_BUNDLE})…"
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${RESOURCES}"
+cp "${ROOT_DIR}/resources/icon.icns" "${RESOURCES}/icon.icns"
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -41,6 +42,8 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'EOF'
   <string>AIR IDE Dev</string>
   <key>CFBundleDisplayName</key>
   <string>AIR IDE Dev</string>
+  <key>CFBundleIconFile</key>
+  <string>icon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -82,6 +85,9 @@ if [[ "${LEGACY_HOME}" != "${APP_BUNDLE}" ]]; then
   rm -rf "${LEGACY_HOME}"
 fi
 rm -f "${LEGACY_COMMAND}"
+
+# Finder caches the bundle icon; a new mtime makes it read the icon again.
+touch "${APP_BUNDLE}"
 
 echo ""
 echo "Atalho dev instalado:"

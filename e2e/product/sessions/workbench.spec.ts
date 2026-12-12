@@ -129,8 +129,7 @@ test.describe('Sessions › tabs', () => {
     const created = await startFromUi();
     await expect(tabOf(created.sessionId)).toBeVisible();
 
-    await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-home').click();
+    await page.getByTestId('nav-home').click();
     await expect(tabOf(created.sessionId)).toHaveCount(0);
     expect((await find(created.sessionId))?.status).toBe('running');
 

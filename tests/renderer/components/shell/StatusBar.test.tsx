@@ -36,9 +36,9 @@ describe('StatusBar', () => {
     expect(screen.getByTestId('status-bar')).toBeInTheDocument();
   });
 
-  it('always shows the context switcher — "Início" at Início, with no branch', async () => {
+  it('always shows the context switcher — "Abrir workspace" at Início, with no branch', async () => {
     renderWithShell(<StatusBar onOpenWorkspacePicker={() => undefined} />);
-    await waitFor(() => expect(screen.getByTestId('context-switcher')).toHaveTextContent('Início'));
+    await waitFor(() => expect(screen.getByTestId('context-switcher')).toHaveTextContent('Abrir workspace'));
     expect(screen.queryByTestId('status-branch')).not.toBeInTheDocument();
   });
 

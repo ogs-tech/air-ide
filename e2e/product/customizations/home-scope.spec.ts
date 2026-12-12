@@ -25,8 +25,7 @@ test.describe('Customizations › scope switch', () => {
     });
 
     await test.step('going to Início drops the workspace rows and lists Global as the main list', async () => {
-      await page.getByTestId('context-switcher').click();
-      await page.getByTestId('context-switcher-home').click();
+      await page.getByTestId('nav-home').click();
       await expect(page.getByTestId('tree-row-local::urn:skill:global-lint')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:skill:release-notes')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:agent:global-reviewer')).toBeVisible();
@@ -64,8 +63,7 @@ test.describe('Customizations › scope switch', () => {
     await page.getByTestId('chip-error').click();
     await expect(page.getByTestId('chip-error')).toHaveAttribute('aria-pressed', 'true');
 
-    await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-home').click();
+    await page.getByTestId('nav-home').click();
     const pressed = page.locator('[data-testid^="chip-"][aria-pressed="true"]');
     await expect(page.getByTestId('control-panel-shown')).toHaveCount(0);
     await expect(pressed).toHaveCount(0);

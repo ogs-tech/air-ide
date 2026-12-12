@@ -5,6 +5,7 @@ describe('OGS tokens', () => {
   it('pins the core ink/cream values', () => {
     expect(ogs.ink).toBe('#142036');
     expect(ogs.cream).toBe('#F7F4EE');
+    expect(ogs.orange).toBe('#E39C19');
   });
 
   it('exposes light and dark chromatic roles', () => {

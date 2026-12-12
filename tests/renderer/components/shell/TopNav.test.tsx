@@ -29,13 +29,14 @@ afterEach(() => {
 });
 
 const noop = () => undefined;
+const base = { onOpenCommandPalette: noop, isHome: false, onGoHome: noop };
 
 describe('TopNav', () => {
   it('toggles the side panels through the registered shell commands and reflects their state', async () => {
     const user = userEvent.setup();
     const togglePanel = vi.fn();
     registerWorkspaceShellCommands({ focusOverview: vi.fn(), togglePanel });
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
 
     await user.click(screen.getByTestId('workspace-toggle-files'));
     await user.click(screen.getByTestId('workspace-toggle-customizations'));
@@ -48,43 +49,63 @@ describe('TopNav', () => {
 
   it('opens the command palette via its control and has no settings button', async () => {
     const onOpenCommandPalette = vi.fn();
-    renderWithShell(<TopNav onOpenCommandPalette={onOpenCommandPalette} />);
+    renderWithShell(<TopNav {...base} onOpenCommandPalette={onOpenCommandPalette} />);
     expect(screen.queryByTestId('nav-settings')).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('command-palette-trigger'));
     expect(onOpenCommandPalette).toHaveBeenCalledOnce();
   });
   it('no longer renders the OGS brand line (moved to the footer)', () => {
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(screen.queryByText(/TECNOLOGIA BRASIL/i)).not.toBeInTheDocument();
   });
   it('no longer renders the sync pill (moved to the status bar)', () => {
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(screen.queryByTestId('status-pill-sync')).not.toBeInTheDocument();
   });
   it('renders the ⌘K trigger as a search field', () => {
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(screen.getByTestId('command-palette-trigger')).toHaveTextContent(/Buscar, ir para ou perguntar…(⌘|Ctrl\+)K/);
   });
   it('badges the trigger with how many sessions are waiting on the user', async () => {
     call.mockImplementation(async (method: string) =>
       ok(method === 'session.list' ? [{ sessionId: 's1', status: 'running', activity: 'needs-input' }, { sessionId: 's2', status: 'running', activity: 'working' }] : null));
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(await screen.findByTestId('palette-trigger-attention')).toHaveTextContent('1');
   });
   it('keeps the header slim: no theme toggle, no repeated app name', () => {
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(screen.queryByTestId('theme-toggle')).not.toBeInTheDocument();
     expect(screen.queryByText('AIR IDE')).not.toBeInTheDocument();
   });
 
   it('has no browser button: the Navegador lives in the Explorer and the Workbench "+"', () => {
-    renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+    renderWithShell(<TopNav {...base} />);
     expect(screen.queryByTestId('nav-browser-toggle')).not.toBeInTheDocument();
+  });
+
+  describe('home button', () => {
+    it('goes home from a workspace and is not marked as the current page', async () => {
+      const onGoHome = vi.fn();
+      renderWithShell(<TopNav {...base} onGoHome={onGoHome} />);
+      const home = screen.getByRole('button', { name: 'Início' });
+      expect(home).not.toHaveAttribute('aria-current');
+      await userEvent.click(home);
+      expect(onGoHome).toHaveBeenCalledOnce();
+    });
+
+    it('marks the current page at Início and does nothing on click', async () => {
+      const onGoHome = vi.fn();
+      renderWithShell(<TopNav {...base} isHome onGoHome={onGoHome} />);
+      const home = screen.getByTestId('nav-home');
+      expect(home).toHaveAttribute('aria-current', 'page');
+      await userEvent.click(home);
+      expect(onGoHome).not.toHaveBeenCalled();
+    });
   });
 
   describe('history back/forward', () => {
     it('renders both buttons disabled when there is no Workbench history', () => {
-      renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+      renderWithShell(<TopNav {...base} />);
       expect(screen.getByTestId('nav-history-back')).toBeDisabled();
       expect(screen.getByTestId('nav-history-forward')).toBeDisabled();
     });
@@ -93,7 +114,7 @@ describe('TopNav', () => {
       registerWorkspaceHistoryApplier(vi.fn());
       pushWorkspaceHistoryEntry({ workspaceId: 'w1', activeTabId: null });
       pushWorkspaceHistoryEntry({ workspaceId: 'w1', activeTabId: 'a1' });
-      renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+      renderWithShell(<TopNav {...base} />);
       expect(screen.getByTestId('nav-history-back')).toBeEnabled();
       expect(screen.getByTestId('nav-history-forward')).toBeDisabled();
     });
@@ -104,7 +125,7 @@ describe('TopNav', () => {
       const scopeEntry = { workspaceId: 'w1', activeTabId: null };
       pushWorkspaceHistoryEntry(scopeEntry);
       pushWorkspaceHistoryEntry({ workspaceId: 'w1', activeTabId: 'a1' });
-      renderWithShell(<TopNav onOpenCommandPalette={noop} />);
+      renderWithShell(<TopNav {...base} />);
       await userEvent.click(screen.getByTestId('nav-history-back'));
       expect(applier).toHaveBeenCalledWith(scopeEntry);
     });

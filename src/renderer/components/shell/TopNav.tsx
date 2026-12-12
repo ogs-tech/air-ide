@@ -3,6 +3,7 @@ import { AppBar, ButtonBase, IconButton, Stack, Toolbar, Tooltip, Typography } f
 import {
   ChevronLeft, ChevronRight, PanelLeft, PanelRight, Search,
 } from 'lucide-react';
+import { BrandMark } from '../BrandMark.js';
 import { Icon } from '../ds/Icon.js';
 import { shortcutFor } from '../../lib/shortcut-labels.js';
 import {
@@ -20,9 +21,11 @@ import { rowStateOf } from '../../lib/session-attention.js';
 
 interface TopNavProps {
   onOpenCommandPalette: () => void;
+  isHome: boolean;
+  onGoHome: () => void;
 }
 
-export function TopNav({ onOpenCommandPalette }: TopNavProps): React.ReactElement {
+export function TopNav({ onOpenCommandPalette, isHome, onGoHome }: TopNavProps): React.ReactElement {
   const paletteShortcut = shortcutFor('command-palette') ?? '';
   const { data: sessions } = useSessions();
   const waiting = (sessions ?? []).filter((s) => rowStateOf(s) === 'needs-input').length;
@@ -39,6 +42,20 @@ export function TopNav({ onOpenCommandPalette }: TopNavProps): React.ReactElemen
       {/* Local 40px override — the global MuiToolbar 56 still serves EntityDataGrid. */}
       <Toolbar sx={{ gap: 1, minHeight: { xs: 40, sm: 40 }, px: { xs: 1.5, sm: 1.5 } }}>
         <Stack direction="row" spacing={0.25} sx={{ alignItems: 'center' }}>
+          <Tooltip title="Início">
+            <IconButton
+              data-testid="nav-home"
+              onClick={() => {
+                if (!isHome) onGoHome();
+              }}
+              size="small"
+              sx={{ color: 'text.primary', bgcolor: isHome ? 'action.selected' : 'transparent', mr: 0.5 }}
+              aria-label="Início"
+              aria-current={isHome ? 'page' : undefined}
+            >
+              <BrandMark />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Voltar">
             {/* span wrapper keeps the tooltip working while the button is disabled */}
             <span>

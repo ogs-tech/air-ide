@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ButtonBase, Divider, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { ChevronDown, Folder, FolderOpen, FolderPlus, House, Trash2 } from 'lucide-react';
+import { ChevronDown, Folder, FolderOpen, FolderPlus, Trash2 } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { WorkspaceFolderRow } from './WorkspaceFolderRow.js';
@@ -24,10 +24,10 @@ function errorMessage(err: unknown): string {
 }
 
 /**
- * The status bar's "where am I" control: `🏠 Início ▾` or `📁 <name> ▾`. Its
- * menu opens upward and is the one place to change context — Início, the latest recents, "Todos…"
- * (the palette's list), open a folder, remove the open workspace. The workspace root path lives
- * only in this button's tooltip.
+ * The status bar's workspace control: `📁 <name> ▾`, or `📁 Abrir workspace ▾` at Início. Its
+ * menu opens upward and switches between workspaces — the latest recents, "Todos…" (the palette's
+ * list), open a folder, remove the open workspace. Going to Início is the header's logo button.
+ * The workspace root path lives only in this button's tooltip.
  */
 interface ContextSwitcherProps {
   /** "Todos…": the full list lives in the command palette, not a submenu. */
@@ -35,7 +35,7 @@ interface ContextSwitcherProps {
 }
 
 export function ContextSwitcher({ onOpenAllWorkspaces }: ContextSwitcherProps): React.ReactElement {
-  const { activeWorkspace, goHome, switchTo, openFolder } = useContextNavigation();
+  const { activeWorkspace, switchTo, openFolder } = useContextNavigation();
   const { data: workspaces } = useWorkspaces();
   const deleteWorkspace = useDeleteWorkspace();
   const addFolder = useAddWorkspaceFolder();
@@ -96,15 +96,16 @@ export function ContextSwitcher({ onOpenAllWorkspaces }: ContextSwitcherProps): 
     setToast({ variant: 'success', message: `Pasta ${basename(folder)} removida do workspace (nada foi apagado do disco)` });
   };
 
-  const label = isHome ? 'Início' : (activeWorkspace?.name ?? '…');
+  const label = isHome ? 'Abrir workspace' : (activeWorkspace?.name ?? '…');
+  const paths = activeWorkspace ? workspaceFolders(activeWorkspace).join('\n') : '';
 
   return (
     <>
-      <Tooltip placement="top" title={isHome ? 'Global' : (activeWorkspace ? workspaceFolders(activeWorkspace).join('\n') : '')}>
+      <Tooltip placement="top" title={isHome ? label : paths}>
         <ButtonBase
           data-testid="context-switcher"
           aria-haspopup="menu"
-          aria-label={`Contexto: ${label}`}
+          aria-label={isHome ? label : `Contexto: ${label}`}
           onClick={(e) => setMenuAnchor(e.currentTarget)}
           sx={{
             gap: 0.5,
@@ -119,7 +120,7 @@ export function ContextSwitcher({ onOpenAllWorkspaces }: ContextSwitcherProps): 
             '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
           }}
         >
-          <Icon glyph={isHome ? House : Folder} size={12} />
+          <Icon glyph={Folder} size={12} />
           <Typography component="span" noWrap sx={{ fontSize: 'inherit', fontWeight: 500 }}>
             {label}
           </Typography>
@@ -135,11 +136,6 @@ export function ContextSwitcher({ onOpenAllWorkspaces }: ContextSwitcherProps): 
         transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         data-testid="context-switcher-menu"
       >
-        <MenuItem data-testid="context-switcher-home" selected={isHome} onClick={() => run(goHome)}>
-          <ListItemIcon><Icon glyph={House} size={16} /></ListItemIcon>
-          <ListItemText>Início</ListItemText>
-        </MenuItem>
-        <Divider />
         {recents.length > 0 && <ListSubheader sx={{ lineHeight: '28px' }}>Recentes</ListSubheader>}
         {recents.map((w) => (
           <MenuItem key={w.id} data-testid={`context-switcher-recent-${w.id}`} onClick={() => run(() => switchTo(w.id))}>
@@ -184,7 +180,7 @@ export function ContextSwitcher({ onOpenAllWorkspaces }: ContextSwitcherProps): 
             <ListItemText>{workspaceFolders(activeWorkspace).length > 1 ? 'Adicionar pasta…' : 'Adicionar pasta ao workspace…'}</ListItemText>
           </MenuItem>,
         ]}
-        <Divider />
+        {(recents.length > 0 || activeWorkspace) && <Divider />}
         <MenuItem data-testid="context-switcher-open-folder" onClick={() => run(openFolder)}>
           <ListItemIcon><Icon glyph={FolderOpen} size={16} /></ListItemIcon>
           <ListItemText>Criar workspace…</ListItemText>

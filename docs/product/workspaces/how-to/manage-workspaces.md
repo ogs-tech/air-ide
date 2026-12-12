@@ -18,7 +18,7 @@ Git, launch configurations, the file tree — is available. Background:
 Any of these opens the native folder picker:
 
 - **Início** → **Abrir pasta…** on the **Recentes** card.
-- The context switcher in the TopNav (the `🏠 Início ▾` / `📁 name ▾` button) → **Criar workspace…**.
+- The workspace switcher in the status bar (the `📁 name ▾` button, **Abrir workspace** at Início) → **Criar workspace…**.
 - **⌘O**, or **Abrir pasta…** in the command palette (**⌘K**).
 
 ![The Abrir pasta… button on Início](../../../assets/screenshots/getting-started/02-open-folder.png)
@@ -30,9 +30,10 @@ it. You cannot open your home folder as a workspace — that is what Início is 
 
 ## Switch between workspaces and Início
 
-Click the context switcher in the TopNav:
+To go back to Início (the Global context), click the logo button at the left of the header.
 
-- **Início** — back to the Global context.
+To change workspace, click the switcher in the status bar:
+
 - **Recentes** — the workspaces you opened last.
 - **Todos os workspaces** — every registered workspace.
 

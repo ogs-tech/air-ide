@@ -3,7 +3,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContextSwitcher } from '../../../../src/renderer/components/shell/ContextSwitcher.js';
 import { FOLDER_REMOVE_CONFIRM_DELAY_MS } from '../../../../src/renderer/components/shell/WorkspaceFolderRow.js';
-import { registerWorkspaceShellCommands } from '../../../../src/renderer/lib/workspace-shell-store.js';
 import { registerUnsavedTabsGuard } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
 import { recentWorkspaces } from '../../../../src/renderer/hooks/use-context-navigation.js';
 import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
@@ -35,7 +34,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  registerWorkspaceShellCommands(null);
   registerUnsavedTabsGuard(null);
 });
 
@@ -51,9 +49,29 @@ describe('recentWorkspaces', () => {
 });
 
 describe('ContextSwitcher', () => {
-  it('shows "Início" at Início', async () => {
+  it('offers to open a workspace at Início', async () => {
     setup(null);
-    expect(await screen.findByRole('button', { name: /Contexto: Início/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Abrir workspace' })).toBeInTheDocument();
+  });
+
+  it('has no Início entry: the header button is the way home', async () => {
+    const user = userEvent.setup();
+    setup(ACME);
+    const menu = await openMenu(user, /Contexto: Acme/);
+    expect(within(menu).queryByRole('menuitem', { name: 'Início' })).not.toBeInTheDocument();
+  });
+
+  it('opens without a leading divider at Início with no workspaces', async () => {
+    const user = userEvent.setup();
+    setup(null, { 'workspace.list': [] });
+    const menu = await openMenu(user, /^Abrir workspace$/);
+    expect(within(menu).queryByRole('separator')).not.toBeInTheDocument();
+  });
+
+  it('does not offer to open a workspace while the active one is loading', () => {
+    call.mockImplementation(() => new Promise(() => {}));
+    renderWithShell(<ContextSwitcher onOpenAllWorkspaces={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Abrir workspace' })).not.toBeInTheDocument();
   });
 
   it("shows the open workspace's name", async () => {
@@ -74,7 +92,7 @@ describe('ContextSwitcher', () => {
     const guard = vi.fn(async () => true);
     registerUnsavedTabsGuard(guard);
     setup(null, { 'workspace.switchTo': BRAVO });
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     await user.click(await screen.findByTestId('context-switcher-recent-w2'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('workspace.switchTo', { id: 'w2' }));
     expect(guard).toHaveBeenCalled();
@@ -84,7 +102,7 @@ describe('ContextSwitcher', () => {
     const user = userEvent.setup();
     registerUnsavedTabsGuard(async () => false);
     setup(null);
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     await user.click(await screen.findByTestId('context-switcher-recent-w2'));
     expect(call).not.toHaveBeenCalledWith('workspace.switchTo', expect.anything());
   });
@@ -94,7 +112,7 @@ describe('ContextSwitcher', () => {
     const onOpenAllWorkspaces = vi.fn();
     const many = Array.from({ length: 8 }, (_, i) => ({ ...BRAVO, id: `x${i}`, name: `X${i}` }));
     setup(null, { 'workspace.list': many }, onOpenAllWorkspaces);
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     expect(screen.getAllByTestId(/^context-switcher-recent-/)).toHaveLength(5);
     await user.click(screen.getByTestId('context-switcher-all'));
     expect(onOpenAllWorkspaces).toHaveBeenCalledTimes(1);
@@ -104,14 +122,14 @@ describe('ContextSwitcher', () => {
   it('hides "Todos…" when the recents already show every workspace', async () => {
     const user = userEvent.setup();
     setup(null);
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     expect(screen.queryByTestId('context-switcher-all')).not.toBeInTheDocument();
   });
 
   it('"Criar workspace…" picks a folder, then opens it', async () => {
     const user = userEvent.setup();
     setup(null, { 'dialog.selectFolder': { canceled: false, path: '/repos/delta' }, 'workspace.open': ACME });
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     await user.click(screen.getByTestId('context-switcher-open-folder'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('workspace.open', { path: '/repos/delta' }));
   });
@@ -119,7 +137,7 @@ describe('ContextSwitcher', () => {
   it('"Criar workspace…" canceled is a no-op', async () => {
     const user = userEvent.setup();
     setup(null, { 'dialog.selectFolder': { canceled: true } });
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     await user.click(screen.getByTestId('context-switcher-open-folder'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('dialog.selectFolder', {}));
     expect(call).not.toHaveBeenCalledWith('workspace.open', expect.anything());
@@ -135,7 +153,7 @@ describe('ContextSwitcher', () => {
       return ok(undefined);
     });
     renderWithShell(<ContextSwitcher onOpenAllWorkspaces={vi.fn()} />);
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     await user.click(screen.getByTestId('context-switcher-open-folder'));
     expect(await screen.findByTestId('toast')).toHaveTextContent('home dir is Global');
   });
@@ -143,7 +161,7 @@ describe('ContextSwitcher', () => {
   it('offers no remove action at Início', async () => {
     const user = userEvent.setup();
     setup(null);
-    await openMenu(user, /Contexto: Início/);
+    await openMenu(user, /^Abrir workspace$/);
     expect(screen.queryByTestId('context-switcher-remove')).not.toBeInTheDocument();
   });
 
@@ -155,17 +173,6 @@ describe('ContextSwitcher', () => {
     expect(call).not.toHaveBeenCalledWith('workspace.delete', expect.anything());
     await user.click(await screen.findByRole('button', { name: /^remover$/i }));
     await waitFor(() => expect(call).toHaveBeenCalledWith('workspace.delete', { id: 'w1' }));
-  });
-
-  it('clicking the context already open focuses its Visão geral instead of switching', async () => {
-    const user = userEvent.setup();
-    const focusOverview = vi.fn();
-    registerWorkspaceShellCommands({ focusOverview, togglePanel: vi.fn() });
-    setup(null);
-    await openMenu(user, /Contexto: Início/);
-    await user.click(screen.getByTestId('context-switcher-home'));
-    expect(focusOverview).toHaveBeenCalled();
-    expect(call).not.toHaveBeenCalledWith('workspace.goHome', expect.anything());
   });
 
   describe('multiple folders', () => {
@@ -193,7 +200,7 @@ describe('ContextSwitcher', () => {
     it('does not offer the add-folder action at Início', async () => {
       const user = userEvent.setup();
       setup(null);
-      const menu = await openMenu(user, /Contexto: Início/);
+      const menu = await openMenu(user, /^Abrir workspace$/);
       expect(within(menu).queryByTestId('context-switcher-add-folder')).not.toBeInTheDocument();
     });
 
