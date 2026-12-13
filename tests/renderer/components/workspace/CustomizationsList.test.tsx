@@ -42,10 +42,8 @@ const workspaceProps = (): CustomizationsListProps => ({
   localScope: { scope: 'workspace', scopeId: 'w1' },
   onEditEntity: vi.fn(),
   onPreviewEntity: vi.fn(),
-  onEntityProperties: vi.fn(),
   onNewActionForEntity: vi.fn(),
   onOpenInstruction: vi.fn(),
-  onInstructionProperties: vi.fn(),
   onNewActionForInstruction: vi.fn(),
 });
 const homeProps = (): CustomizationsListProps => ({ ...workspaceProps(), isHome: true, localScope: undefined as never });

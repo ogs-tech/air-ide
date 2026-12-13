@@ -8,3 +8,4 @@ export { Icon } from './Icon.js';
 export { ResizeHandle } from './ResizeHandle.js';
 export { TreeRow, type TreeRowProps } from './TreeRow.js';
 export { SidePanel, type SidePanelProps } from './SidePanel.js';
+export { ChannelSyncDots } from './ChannelSyncDots.js';

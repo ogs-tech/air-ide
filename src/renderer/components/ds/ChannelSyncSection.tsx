@@ -36,6 +36,22 @@ function Glyph({ status }: { status: SyncRow['status'] }): React.ReactElement {
   );
 }
 
+export type ChannelSyncRow = SyncRow;
+
+/** The state words of a row — what the glyph or dot stands for. */
+export function syncRowText(row: ChannelSyncRow): string {
+  return 'lines' in row ? row.lines.map((line) => line.text).join('; ') : QUIET[row.status];
+}
+
+/** Where the item goes in each channel. `null` while the report loads or when it fails; empty for a disabled item. */
+export function useChannelSyncRows(urn: string, entityEnabled: boolean): ChannelSyncRow[] | null {
+  const report = useHealthReport('personal');
+  const settings = useSettings();
+  if (!Array.isArray(report.data?.checks) || report.isError) return null;
+  const view = channelSyncRows({ urn, checks: report.data.checks, adapters: settings.data?.adapters ?? NO_ADAPTERS, entityEnabled });
+  return view.kind === 'channels' ? view.rows : [];
+}
+
 interface ChannelSyncSectionProps {
   urn: string;
   /** False for an item turned off: it goes to no channel at all. */
@@ -47,17 +63,15 @@ interface ChannelSyncSectionProps {
  * diagnóstico" on a problem. Silent while the health report loads or fails — no row may claim a state it has not read.
  */
 export function ChannelSyncSection({ urn, entityEnabled = true }: ChannelSyncSectionProps): React.ReactElement | null {
-  const report = useHealthReport('personal');
-  const settings = useSettings();
-  if (!Array.isArray(report.data?.checks) || report.isError) return null;
-  const view = channelSyncRows({ urn, checks: report.data.checks, adapters: settings.data?.adapters ?? NO_ADAPTERS, entityEnabled });
+  const rows = useChannelSyncRows(urn, entityEnabled);
+  if (rows === null) return null;
 
   return (
     <Box data-testid="channel-sync" sx={{ mt: 2 }}>
       <Typography variant="overline" component="h3" sx={{ display: 'block', color: 'text.secondary', lineHeight: 2 }}>
         Sincronização
       </Typography>
-      {view.kind === 'entity-disabled' ? (
+      {!entityEnabled ? (
         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline' }}>
           <Glyph status="off" />
           <Typography variant="body2" color="text.secondary">
@@ -66,7 +80,7 @@ export function ChannelSyncSection({ urn, entityEnabled = true }: ChannelSyncSec
         </Stack>
       ) : (
         <Stack spacing={0.75}>
-          {view.rows.map((row) => (
+          {rows.map((row) => (
             <Stack key={row.channel} direction="row" spacing={0.75} data-testid={`channel-sync-${row.channel}`} sx={{ alignItems: 'baseline' }}>
               <Glyph status={row.status} />
               <Box sx={{ minWidth: 0, flex: 1 }}>
@@ -76,7 +90,7 @@ export function ChannelSyncSection({ urn, entityEnabled = true }: ChannelSyncSec
                   </Typography>
                   {!('lines' in row) && (
                     <Typography variant="body2" color="text.secondary">
-                      {QUIET[row.status as keyof typeof QUIET]}
+                      {syncRowText(row)}
                     </Typography>
                   )}
                 </Stack>

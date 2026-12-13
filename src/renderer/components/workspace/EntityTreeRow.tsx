@@ -34,8 +34,6 @@ export interface EntityRowHandlers {
   onEdit: (kind: 'skill' | 'agent', entity: Skill | Agent, isCreate: boolean) => void;
   /** Right-click → "Preview": a read-only rendered-Markdown tab. */
   onPreview?: (entity: Skill | Agent) => void;
-  /** Right-click → "Properties": the entity's editing tab with its Properties modal. */
-  onProperties?: (kind: 'skill' | 'agent', entity: Skill | Agent) => void;
   /** Right-click → "New Action": a new session with a draft first message referencing this entity. */
   onNewAction?: (kind: 'skill' | 'agent', entity: Skill | Agent) => void;
 }
@@ -73,7 +71,7 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
     });
 
   const target = rowMenu.state?.target;
-  const { onPreview, onProperties, onNewAction } = handlers;
+  const { onPreview, onNewAction } = handlers;
   const actions = target
     ? toRowActions(
         customizationMenu({
@@ -87,7 +85,7 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
         }),
         {
           ...(onPreview ? { open: () => onPreview(target) } : {}),
-          ...(onProperties ? { edit: () => onProperties(kind, target) } : {}),
+          edit: () => handlers.onEdit(kind, target, false),
           toggle: () => setEnabled.mutate({ urn: target.urn, enabled: target.enabled === false }),
           delete: () => handleDelete(target),
           installOver: installOver.run,

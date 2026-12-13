@@ -3,13 +3,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from '../../fixtures/app.js';
 import {
+  activePage,
   launchCustomizationsApp,
   saveFromMenu,
+  setKey,
+  typeDraft,
   type CustomizationsApp,
 } from '../../fixtures/customizations-app.js';
 
-// Journey: create a skill from the panel's "Novo" menu, save it, see it in the tree and on disk; reopen an existing
-// one, edit it and save; offer the right kinds in the menu.
+// Journey: create a skill from the panel's "Novo" menu as a page that is its file, see it in the tree and on disk;
+// reopen an existing one, edit it, break it and rename it; offer the right kinds in the menu.
 
 let session: CustomizationsApp;
 
@@ -34,30 +37,34 @@ test.describe('Customizations › create and edit', () => {
   });
 
   test('Creating a skill names it, saves it into the workspace and lists it', async () => {
-    const { page, app, acmeData } = session;
+    const { page, acmeData } = session;
 
-    await test.step('Novo › Skill opens an unsaved tab with the Properties form', async () => {
+    await test.step('Novo › Skill opens the draft as its file, with no dialog', async () => {
       await page.getByTestId('control-panel-new').click();
       await page.getByTestId('control-panel-new-skill').click();
-      await expect(page.getByTestId('properties-modal')).toBeVisible();
+      await expect(activePage(page).getByTestId('page-title')).toHaveText('Nova skill');
+      await expect(activePage(page).getByTestId('page-status')).toHaveText('Preencha name e description para criar');
+      await expect(activePage(page).getByRole('button', { name: 'Criar skill' })).toBeDisabled();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     });
 
-    await test.step('name and description are filled in the form', async () => {
-      const modal = page.getByTestId('properties-modal');
-      await modal.getByLabel('Name').fill('db-migrations');
-      await modal.getByLabel('Description').fill('Write safe database migrations');
-      await modal.getByRole('button', { name: 'Fechar' }).click();
-      await expect(modal).toBeHidden();
+    await test.step('name and description are typed in the frontmatter; the path follows', async () => {
+      await typeDraft(page, 'db-migrations', 'Write safe database migrations');
+      await expect(activePage(page).getByTestId('page-title')).toHaveText('db-migrations');
+      await expect(activePage(page).getByRole('button', { name: 'Este workspace' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(activePage(page).getByText('.air-ide/skills/db-migrations/SKILL.md')).toBeVisible();
     });
 
-    await test.step('saving writes SKILL.md under the workspace data dir', async () => {
-      await saveFromMenu(app);
+    await test.step('Criar skill writes SKILL.md under the workspace data dir and the tab takes its name', async () => {
+      await activePage(page).getByRole('button', { name: 'Criar skill' }).click();
       const file = join(acmeData, 'skills', 'db-migrations', 'SKILL.md');
       await expect.poll(() => existsSync(file)).toBe(true);
       const body = readFileSync(file, 'utf8');
       expect(body).toContain('name: db-migrations');
       expect(body).toContain('description: Write safe database migrations');
       expect(body).toContain('scopeId: acme');
+      await expect(page.getByTestId('workbench-tab-entity:urn:skill:db-migrations')).toContainText('db-migrations');
+      await expect(activePage(page).getByTestId('page-status')).toHaveText('Salvo');
     });
 
     await test.step('the new skill appears in the Workspace tree and the count grows', async () => {
@@ -77,15 +84,14 @@ test.describe('Customizations › create and edit', () => {
     await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByText('deploy-checklist', { exact: true }).click();
     const tab = page.getByTestId('workbench-tab-entity:urn:skill:deploy-checklist');
     await expect(tab).toBeVisible();
-    await expect(page.getByTestId('global-notice')).toHaveCount(0);
-    await expect(page.getByText('Instructions for deploy-checklist.')).toBeVisible();
+    await expect(activePage(page).getByText('Este workspace')).toBeVisible();
+    await expect(activePage(page).getByText('Instructions for deploy-checklist.')).toBeVisible();
 
-    await test.step('Editar opens Properties; changing it marks the tab dirty', async () => {
+    await test.step('Editar stays on the file; changing it marks the tab dirty', async () => {
       await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Editar' }).click();
-      const modal = page.getByTestId('properties-modal');
-      await modal.getByLabel('Description').fill('Steps to ship acme-api safely');
-      await modal.getByRole('button', { name: 'Fechar' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await setKey(page, 'description', 'Steps to ship acme-api safely');
       await expect(page.getByTestId('workbench-tab-dirty-entity:urn:skill:deploy-checklist')).toBeVisible();
     });
 
@@ -111,5 +117,26 @@ test.describe('Customizations › create and edit', () => {
     // Hidden at once; the file goes when the undo window ends.
     await expect(page.getByTestId('tree-row-local::urn:skill:db-migrations')).toHaveCount(0);
     await expect.poll(() => existsSync(join(dir, 'SKILL.md')), { timeout: 15_000 }).toBe(false);
+  });
+
+  test('A broken name is underlined and counted; a new name renames the skill instead of copying it', async () => {
+    const { page, acmeData } = session;
+    await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByText('deploy-checklist', { exact: true }).click();
+
+    await test.step('a name with spaces is flagged on its line and Salvar waits', async () => {
+      await setKey(page, 'name', 'Ship Checklist');
+      await expect(activePage(page).getByTestId('page-status')).toHaveText('1 problema · linha 2');
+      await expect(activePage(page).locator('.cm-lintRange-error')).toBeVisible();
+      await expect(activePage(page).getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    });
+
+    await test.step('fixing it and saving leaves one skill under the new name', async () => {
+      await setKey(page, 'name', 'ship-checklist');
+      await activePage(page).getByRole('button', { name: 'Salvar' }).click();
+      await expect(page.getByTestId('tree-row-local::urn:skill:ship-checklist')).toBeVisible();
+      await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toHaveCount(0);
+      expect(existsSync(join(acmeData, 'skills', 'ship-checklist', 'SKILL.md'))).toBe(true);
+      expect(existsSync(join(acmeData, 'skills', 'deploy-checklist', 'SKILL.md'))).toBe(false);
+    });
   });
 });

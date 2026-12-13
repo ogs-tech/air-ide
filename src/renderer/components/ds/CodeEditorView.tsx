@@ -47,6 +47,10 @@ interface CodeEditorViewProps {
   active?: boolean | undefined;
   /** Soft-wrap long lines (the global word-wrap setting). Defaults on. */
   wordWrap?: boolean | undefined;
+  /** Appended after the built-ins. Keep the array stable across renders. */
+  extensions?: Extension[] | undefined;
+  /** Focuses the editor with the cursor at the end of this line, once, when it mounts (a new draft). */
+  initialCursorLine?: number | undefined;
 }
 
 /** Controlled CodeMirror 6 surface — the raw-editing half of every open tab's body, plain-file or entity. */
@@ -59,11 +63,20 @@ export function CodeEditorView({
   path,
   active = true,
   wordWrap = true,
+  extensions: extra,
+  initialCursorLine,
 }: CodeEditorViewProps): React.ReactElement {
   const { palette } = useTheme();
   const langExtension = LANGUAGE_EXTENSIONS[language];
-  const extensions: Extension[] = [fontTheme, ...(wordWrap ? [EditorView.lineWrapping] : []), ...(langExtension ? [langExtension] : [])];
+  const extensions: Extension[] = [fontTheme, ...(wordWrap ? [EditorView.lineWrapping] : []), ...(langExtension ? [langExtension] : []), ...(extra ?? [])];
   const [view, setView] = useState<EditorView | null>(null);
+  const [cursorLine] = useState(initialCursorLine);
+
+  useEffect(() => {
+    if (!view || cursorLine === undefined) return;
+    view.dispatch({ selection: { anchor: view.state.doc.line(Math.min(cursorLine, view.state.doc.lines)).to } });
+    view.focus();
+  }, [view, cursorLine]);
 
   useEffect(() => (path !== undefined && view ? registerEditorView(path, view) : undefined), [path, view]);
   useEffect(() => {

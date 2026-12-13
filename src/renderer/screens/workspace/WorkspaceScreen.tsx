@@ -34,7 +34,7 @@ import { SessionHistoryTab } from '../history/SessionHistoryTab.js';
 import type { HistoryScope } from '../../../shared/session-history.js';
 import { WorkbenchCanvas } from '../../components/workspace/WorkbenchCanvas.js';
 import { externalFileTabId, type WorkbenchTab } from '../../components/workspace/workbench-tab.js';
-import { EditorPanel, type EditorHiddenField } from '../../components/workspace/EditorPanel.js';
+import { EditorPanel } from '../../components/workspace/EditorPanel.js';
 import { SessionPanel } from '../../components/SessionPanel.js';
 import { TerminalsSection } from '../../components/workspace/TerminalsSection.js';
 import { TerminalPanel } from '../../components/workspace/TerminalPanel.js';
@@ -141,8 +141,6 @@ async function loadRestoreContext(): Promise<RestoreContext> {
   };
 }
 
-const PERSONAL_HIDDEN: ReadonlySet<EditorHiddenField> = new Set(['name', 'scope', 'description', 'version']);
-const SCOPED_HIDDEN: ReadonlySet<EditorHiddenField> = new Set(['scope']);
 
 /**
  * The pinned "Visão geral" tab — always first, never closed, never part of
@@ -225,11 +223,6 @@ export function WorkspaceScreen(): React.ReactElement {
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>(OVERVIEW_TAB_ID);
   const newTabSeq = useRef(0);
-  // A tree row's right-click "Properties" action opens (or focuses) the
-  // entity's own tab, then asks that specific tab's EditorPanel to show its
-  // Properties modal — this id is that one-shot request, consumed (reset to
-  // null) once the matching EditorPanel instance picks it up.
-  const [propertiesRequestTabId, setPropertiesRequestTabId] = useState<string | null>(null);
 
   const explorerPanelRef = usePanelRef();
   const [explorerCollapsed, setExplorerCollapsed] = useState(false);
@@ -783,19 +776,6 @@ export function WorkspaceScreen(): React.ReactElement {
   const previewEntity = (entity: Skill | Agent | Instruction): void =>
     openEntityPreviewTab(entity.urn, entity.name, entityBody(entity));
 
-  // Opens (or focuses) an already-saved entity's own tab, then asks that tab
-  // to show its Properties modal — the tab id it targets (`entity:${urn}`)
-  // matches exactly what `openEntityTab`/`openInstructionTab` give an
-  // existing (non-create) entity's tab.
-  const requestEntityProperties = (kind: EntityKind, entity: Skill | Agent): void => {
-    openEntityTab(kind, entity, false);
-    setPropertiesRequestTabId(`entity:${entity.urn}`);
-  };
-  const requestInstructionProperties = (entity: Instruction): void => {
-    openInstructionTab(entity, false);
-    setPropertiesRequestTabId(`entity:${entity.urn}`);
-  };
-
   // Where a session started from "here" runs: the open workspace's root, or
   // the home dir at Início.
   const currentAnchor: SessionAnchor = activeWorkspace
@@ -1337,7 +1317,6 @@ export function WorkspaceScreen(): React.ReactElement {
         ),
       };
     }
-    const isPersonal = tab.kind === 'instruction' && isPersonalInstruction(tab.entity);
     // An instruction's own `entity.name` is just its workspace's basename (see
     // `instruction-seed.ts`) — the same name a file/skill tab for that same
     // scope could also carry — so the tab label alone can't tell two tabs
@@ -1373,12 +1352,12 @@ export function WorkspaceScreen(): React.ReactElement {
           initial={tab.entity}
           isCreate={tab.isCreate}
           active={!hidden}
-          {...(tab.kind === 'instruction' ? { hiddenFields: isPersonal ? PERSONAL_HIDDEN : SCOPED_HIDDEN } : {})}
+          workspaceId={activeWorkspace?.id ?? null}
           onSaved={async (saved) => {
             handleTabSaved(tab.id, saved);
             if (tab.kind === 'instruction') {
               await invalidateInstructions();
-              setToast({ variant: 'success', message: 'Instruction salva' });
+              setToast({ variant: 'success', message: 'Instrução salva' });
             } else {
               await invalidateCustomization(tab.kind);
               setToast({ variant: 'success', message: `${saved.name} salvo` });
@@ -1386,9 +1365,6 @@ export function WorkspaceScreen(): React.ReactElement {
           }}
           onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
           registerSave={registerTabSave(tab.id)}
-          openPropertiesRequest={tab.id === propertiesRequestTabId}
-          onPropertiesRequestHandled={() => setPropertiesRequestTabId(null)}
-          fromGlobal={fromGlobal}
         />
       ),
     };
@@ -1691,10 +1667,8 @@ export function WorkspaceScreen(): React.ReactElement {
               {...(mcpMatchPath ? { mcpMatchPath } : {})}
               onEditEntity={openEntityTab}
               onPreviewEntity={previewEntity}
-              onEntityProperties={requestEntityProperties}
               onNewActionForEntity={newActionForEntity}
               onOpenInstruction={openInstructionEditor}
-              onInstructionProperties={requestInstructionProperties}
               onNewActionForInstruction={newActionForInstruction}
               sessionsScope={sessionsScope}
               onOpenSession={openSessionAnywhere}

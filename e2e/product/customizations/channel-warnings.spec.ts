@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 import { existsSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from '../../fixtures/app.js';
-import { launchCustomizationsApp, saveFromMenu, type CustomizationsApp } from '../../fixtures/customizations-app.js';
+import { activePage, launchCustomizationsApp, saveFromMenu, setKey, type CustomizationsApp } from '../../fixtures/customizations-app.js';
 
 // Journey: items that exist canonically but were never materialized into Claude (the seed writes files straight to
 // disk, like a checkout from another machine) carry "Erro no Claude". The warning leads to Diagnósticos, and saving the
@@ -53,9 +53,9 @@ test.describe('Customizations › channel warnings', () => {
     const { page, app } = session;
     await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Editar' }).click();
-    await page.getByTestId('properties-modal').getByLabel('Description').fill('Steps to ship acme-api safely');
-    await page.getByTestId('properties-modal').getByRole('button', { name: 'Fechar' }).click();
+    await setKey(page, 'description', 'Steps to ship acme-api safely');
     await saveFromMenu(app);
+    await expect(activePage(page).getByRole('img', { name: /^Claude: / })).toBeVisible();
 
     // Nothing polls: the save itself refreshes the status
     await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByTestId('channel-warning')).toHaveCount(0, { timeout: 8_000 });

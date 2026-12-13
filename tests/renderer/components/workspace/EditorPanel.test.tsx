@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EditorView } from '@codemirror/view';
 import { EditorPanel as BaseEditorPanel, type EditorPanelProps } from '../../../../src/renderer/components/workspace/EditorPanel.js';
-import { mockApi, ok, fail, renderWithQuery, type CallSpy } from '../../test-utils.js';
+import { mockApi, ok, fail, renderWithQuery, renderWithShell, type CallSpy } from '../../test-utils.js';
 import type { Agent, Instruction, Skill } from '../../../../src/shared/entity.js';
 import type { SpreadsheetCell, SpreadsheetSheet } from '../../../../src/shared/file-browser.js';
 import { createAppTheme } from '../../../../src/renderer/theme.js';
@@ -99,10 +100,53 @@ beforeEach(() => {
   });
 });
 
+const report = { generatedAt: '', worst: 'ok', counts: { ok: 0, warning: 0, error: 0 }, checks: [] };
+const settings = { adapters: { claude: { enabled: true }, cursor: { enabled: false }, lmstudio: { enabled: false } } };
+
+type EntityProps = Extract<EditorPanelProps, { subject: 'entity' }>;
+
+/** Renders one entity page. `save` answers `<kind>.save`; by default it echoes the payload. */
+function renderPage(
+  initial: EntityProps['initial'],
+  props: Partial<EntityProps> = {},
+  save?: (params: Record<string, unknown>) => unknown,
+): { onSaved: ReturnType<typeof vi.fn>; onDirtyChange: ReturnType<typeof vi.fn>; container: HTMLElement } {
+  call.mockImplementation(async (method: string, params: unknown) => {
+    if (method === 'health.getReport') return ok(report);
+    if (method === 'settings.get') return ok(settings);
+    if (method.endsWith('.save')) {
+      return save ? save(params as Record<string, unknown>) : ok({ ...(params as object), syncReport: [] });
+    }
+    return ok(undefined);
+  });
+  const onSaved = vi.fn();
+  const onDirtyChange = vi.fn();
+  const { container } = renderWithShell(
+    <EditorPanel subject="entity" initial={initial} isCreate={false} workspaceId="w1" onSaved={onSaved} onDirtyChange={onDirtyChange} {...props} />,
+  );
+  return { onSaved, onDirtyChange, container };
+}
+
+const editorView = (): EditorView =>
+  EditorView.findFromDOM(screen.getByTestId('body-editor').querySelector('.cm-editor') as HTMLElement) as EditorView;
+const editorText = (): string => editorView().state.doc.toString();
+const setText = (text: string): void => {
+  act(() => {
+    const view = editorView();
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+  });
+};
+const file = (name: string, description = 'd'): string => `---\nname: ${name}\ndescription: ${description}\n---\n\nbody\n`;
+const saveCalls = (): unknown[][] => call.mock.calls.filter(([method]) => String(method).endsWith('.save'));
+const lastSaved = (key: string): Record<string, unknown> =>
+  (saveCalls().at(-1)?.[1] as Record<string, Record<string, unknown>>)[key] as Record<string, unknown>;
+const status = (): HTMLElement => screen.getByTestId('page-status');
+const draft = (): Skill => skill({ urn: '', name: '', content: '', scopes: ['workspace'], scopeId: 'w1' });
+
 describe('EditorPanel — save registration and failures', () => {
   it('registers its save with the owner and unregisters on unmount', () => {
-    const { unmount } = renderWithQuery(
-      <EditorPanel subject="entity" initial={skill()} isCreate={false} onSaved={vi.fn()} onDirtyChange={vi.fn()} />,
+    const { unmount } = renderWithShell(
+      <EditorPanel subject="entity" initial={skill()} isCreate={false} workspaceId={null} onSaved={vi.fn()} onDirtyChange={vi.fn()} />,
     );
     expect(registeredSave).not.toBeNull();
     unmount();
@@ -110,12 +154,8 @@ describe('EditorPanel — save registration and failures', () => {
   });
 
   it('resolves the registered save to false and keeps a persistent toast with details when saving fails', async () => {
-    call.mockImplementation(async (method: string) =>
-      method === 'skill.save' ? fail('io', 'EACCES: permission denied, open /x/SKILL.md') : ok(undefined),
-    );
-    renderWithQuery(
-      <EditorPanel subject="entity" initial={skill()} isCreate={false} onSaved={vi.fn()} onDirtyChange={vi.fn()} />,
-    );
+    renderPage(skill({ description: 'd' }), {}, () => fail('io', 'EACCES: permission denied, open /x/SKILL.md'));
+    setText(file('acme', 'other'));
     let result: boolean | undefined;
     await act(async () => {
       result = await registeredSave?.();
@@ -128,244 +168,201 @@ describe('EditorPanel — save registration and failures', () => {
     fireEvent.click(screen.getByTestId('toast-details-toggle'));
     expect(screen.getByTestId('toast-details')).toHaveTextContent('EACCES');
   });
+
+  it('Tentar de novo saves what is on screen now, not what failed', async () => {
+    let attempts = 0;
+    renderPage(skill({ description: 'd' }), {}, (params) =>
+      ++attempts === 1 ? fail('io', 'EACCES: permission denied') : ok({ ...(params as object), syncReport: [] }),
+    );
+    setText(file('acme', 'first'));
+    await pressSave();
+    setText(file('acme', 'second'));
+    fireEvent.click(await screen.findByTestId('toast-action'));
+    await waitFor(() => expect(saveCalls()).toHaveLength(2));
+    expect(lastSaved('skill')).toMatchObject({ description: 'second' });
+  });
+
+  it('registered save returns false while errors exist', async () => {
+    renderPage(skill({ description: 'd' }));
+    setText(file('Bad Name'));
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await registeredSave?.();
+    });
+    expect(result).toBe(false);
+    expect(saveCalls()).toHaveLength(0);
+  });
+
+  it('registered save does nothing for an unchanged item', async () => {
+    renderPage(skill({ description: 'd' }));
+    await expect(registeredSave?.()).resolves.toBe(true);
+    expect(saveCalls()).toHaveLength(0);
+  });
 });
 
-describe('EditorPanel — entity subject', () => {
-  it('renders the body editor with the initial content and the Properties strip expanded on create', () => {
-    const { container } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill({ urn: '', content: '' })}
-        isCreate
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId('properties-modal')).toBeInTheDocument();
-    expect(screen.getByLabelText('Name')).toBeInTheDocument();
-    expect(cmContent(container)).toBeInTheDocument();
+describe('EditorPanel — entity page', () => {
+  it('opens an existing skill as its file with the scope pill and path', () => {
+    renderPage(skill({ name: 'review-pr', description: 'd', scopes: ['workspace'], scopeId: 'w1', urn: 'urn:skill:review-pr' }));
+    expect(editorText()).toBe('---\nname: review-pr\ndescription: d\n---\n\nhello\n');
+    expect(screen.getByText('Este workspace')).toBeInTheDocument();
+    expect(screen.getByText('.air-ide/skills/review-pr/SKILL.md')).toBeInTheDocument();
+    expect(status()).toHaveTextContent('Salvo');
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
   });
 
-  it('saves a skill via skill.save on Ctrl/Cmd+S, then calls onSaved', async () => {
+  it('shows no Properties dialog on create and starts from the template', () => {
+    renderPage(draft(), { isCreate: true });
+    expect(screen.queryByTestId('properties-modal')).not.toBeInTheDocument();
+    expect(editorText()).toBe('---\nname: \ndescription: \n---\n\n');
+    expect(screen.getByTestId('page-title')).toHaveTextContent('Nova skill');
+    // Cursor at the end of the `name:` line.
+    expect(editorView().state.selection.main.head).toBe('---\nname: '.length);
+  });
+
+  it('keeps Criar skill disabled until name and description are valid', () => {
+    renderPage(draft(), { isCreate: true });
+    const button = screen.getByRole('button', { name: 'Criar skill' });
+    expect(button).toBeDisabled();
+    expect(status()).toHaveTextContent('Preencha name e description para criar');
+    setText(file('Review PR'));
+    expect(button).toBeDisabled();
+    expect(status()).toHaveTextContent('1 problema · linha 2');
+    setText(file('review-pr'));
+    expect(button).toBeEnabled();
+    expect(screen.getByTestId('page-title')).toHaveTextContent('review-pr');
+  });
+
+  it.each([
+    ['Este workspace', { scopes: ['workspace'], scopeId: 'w1' }, '.air-ide/skills/x/SKILL.md'],
+    ['Global', { scopes: ['personal'] }, '~/.air-ide/skills/x/SKILL.md'],
+  ])('lets a draft choose %s when a workspace is open', async (choice, expected, path) => {
     const user = userEvent.setup();
-    const onSaved = vi.fn();
-    call.mockImplementation(async (method: string, params: unknown) => {
-      if (method === 'workspace.getActive')
-        return ok({
-          id: 'w1',
-          name: 'Acme',
-          rootPath: '/repos/acme',
-          createdAt: '',
-        });
-      if (method === 'skill.save') {
-        const p = params as { skill: Skill; isCreate: boolean };
-        return ok({ skill: { ...p.skill, urn: 'urn:skill:acme' }, syncReport: [] });
-      }
-      return ok(undefined);
-    });
-    renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill({ urn: '', name: 'acme' })}
-        isCreate
-        onSaved={onSaved}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    await pressSave(user);
+    const { onSaved } = renderPage(draft(), { isCreate: true });
+    await user.click(screen.getByRole('button', { name: choice }));
+    setText(file('x'));
+    expect(screen.getByText(path)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Criar skill' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    const saveCall = call.mock.calls.find(([method]) => method === 'skill.save');
-    expect(saveCall?.[1]).toMatchObject({ isCreate: true, skill: { name: 'acme' } });
+    expect(lastSaved('skill')).toMatchObject({ ...expected, urn: 'urn:skill:x', name: 'x', content: 'body\n' });
+    if (choice === 'Global') expect(lastSaved('skill')).not.toHaveProperty('scopeId');
+    expect(saveCalls().at(-1)?.[1]).toMatchObject({ isCreate: true });
   });
 
-  it('loads an agent body from systemPrompt and saves edits back to systemPrompt via agent.save', async () => {
+  it('offers only Global at Início', () => {
+    renderPage(skill({ urn: '', name: '', content: '' }), { isCreate: true, workspaceId: null });
+    expect(screen.getByText('Global')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Este workspace' })).not.toBeInTheDocument();
+  });
+
+  it('saves a renamed skill with the original urn', async () => {
+    renderPage(skill({ description: 'd' }));
+    setText(file('renamed'));
+    await pressSave();
+    expect(lastSaved('skill')).toMatchObject({ urn: 'urn:skill:acme', name: 'renamed' });
+  });
+
+  it('writes enabled false when Ativa is switched off and saved', async () => {
     const user = userEvent.setup();
-    call.mockImplementation(async (method: string, params: unknown) => {
-      if (method === 'agent.save') {
-        const p = params as { agent: Agent };
-        return ok({ agent: p.agent, syncReport: [] });
-      }
-      return ok(undefined);
-    });
-    const { container } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={agent()}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    expect(cmContent(container).textContent).toBe('you are a helpful agent');
-    await pressSave(user);
-    await waitFor(() => {
-      const saveCall = call.mock.calls.find(([method]) => method === 'agent.save');
-      expect(saveCall?.[1]).toMatchObject({ agent: { systemPrompt: 'you are a helpful agent' } });
-    });
-    expect(call.mock.calls.some(([method]) => method === 'skill.save')).toBe(false);
-  });
-
-  it('preserves the original urn across a rename', async () => {
-    const user = userEvent.setup();
-    call.mockImplementation(async (method: string, params: unknown) => {
-      if (method === 'skill.save') {
-        const p = params as { skill: Skill };
-        return ok({ skill: p.skill, syncReport: [] });
-      }
-      return ok(undefined);
-    });
-    const { rerender } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill({ urn: 'urn:skill:acme', name: 'acme' })}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    // Properties lives in a modal now — opened externally (a tree row's
-    // right-click "Properties" action), simulated here via the same
-    // `openPropertiesRequest` prop `WorkspaceScreen` flips for that flow.
-    rerender(
-      <EditorPanel
-        subject="entity"
-        initial={skill({ urn: 'urn:skill:acme', name: 'acme' })}
-        isCreate={false}
-        openPropertiesRequest
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    const nameField = await screen.findByLabelText('Name');
-    await user.clear(nameField);
-    await user.type(nameField, 'renamed');
-    await pressSave(user);
-    await waitFor(() => {
-      const saveCall = call.mock.calls.find(([method]) => method === 'skill.save');
-      expect(saveCall?.[1]).toMatchObject({ skill: { urn: 'urn:skill:acme', name: 'renamed' } });
-    });
-  });
-
-  it('shows a validation error toast without closing the panel', async () => {
-    const user = userEvent.setup();
-    // fail() returns an IpcResult<never> shaped error envelope with details omitted —
-    // attach the errors array the component reads from IpcCallError.details directly.
-    call.mockImplementation(async (method: string) => {
-      if (method === 'skill.save') {
-        return {
-          ok: false,
-          error: {
-            kind: 'validation',
-            message: 'invalid',
-            details: { errors: [{ path: 'name', message: 'required' }] },
-          },
-        };
-      }
-      return ok(undefined);
-    });
-    renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill()}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    await pressSave(user);
-    expect(await screen.findByText(/name: required/i)).toBeInTheDocument();
-    expect(screen.getByTestId('editor-panel')).toBeInTheDocument();
-  });
-
-  it('renders the Checkbox/FormGroup scope UI for an instruction instead of the skill/agent toggle group', async () => {
-    const { rerender } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={instruction()}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    rerender(
-      <EditorPanel
-        subject="entity"
-        initial={instruction()}
-        isCreate={false}
-        openPropertiesRequest
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    expect(await screen.findByRole('checkbox', { name: 'workspace' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Workspace' })).not.toBeInTheDocument();
-  });
-
-  it('hides frontmatter fields listed in hiddenFields while still rendering the body editor', () => {
-    const { container } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={instruction({ name: 'default', scopes: ['personal'] })}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-        hiddenFields={new Set(['name', 'scope', 'description', 'version'])}
-      />,
-    );
-    expect(screen.queryByTestId('editor-properties-toggle')).not.toBeInTheDocument();
-    expect(cmContent(container)).toBeInTheDocument();
-  });
-
-  it('renders a plugin-sourced entity as a read-only rendered preview, and Ctrl/Cmd+S never saves it', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill({
-          source: { kind: 'plugin', pluginId: 'acme-plugin', provenance: 'workspace-managed' },
-        })}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId('read-only-notice')).toBeInTheDocument();
-    expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
-    expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
-    await pressSave(user);
-    expect(call.mock.calls.some(([method]) => method === 'skill.save')).toBe(false);
-  });
-
-  it('reports dirty:true after editing the body, and dirty:false again once the save resolves', async () => {
-    const user = userEvent.setup();
-    const onDirtyChange = vi.fn();
-    call.mockImplementation(async (method: string, params: unknown) => {
-      if (method === 'skill.save') {
-        const p = params as { skill: Skill };
-        return ok({ skill: p.skill, syncReport: [] });
-      }
-      return ok(undefined);
-    });
-    const { container } = renderWithQuery(
-      <EditorPanel
-        subject="entity"
-        initial={skill({ content: '' })}
-        isCreate={false}
-        onSaved={vi.fn()}
-        onDirtyChange={onDirtyChange}
-      />,
-    );
-    const editor = cmContent(container);
-    editor.focus();
-    // skipClick: user-event's default type() clicks first to resolve a caret
-    // position, which needs real layout — jsdom has none.
-    await user.type(editor, 'x', { skipClick: true });
-    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
-
-    await pressSave(user);
+    const { onDirtyChange } = renderPage(skill({ description: 'd' }));
+    await user.click(screen.getByLabelText('Ativa'));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(status()).toHaveTextContent('Alterações não salvas');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+    expect(lastSaved('skill')).toMatchObject({ enabled: false });
   });
 
+  it('shows server validation errors on their line in pt-BR', async () => {
+    renderPage(skill({ description: 'd' }), {}, () => ({
+      ok: false,
+      error: { kind: 'validation', message: 'invalid', details: { errors: [{ path: 'name', message: 'name must match' }] } },
+    }));
+    setText(file('acme-2'));
+    await pressSave();
+    expect(status()).toHaveTextContent('1 problema · linha 2');
+    expect(screen.queryByText(/name must match/)).not.toBeInTheDocument();
+    setText(file('acme-3'));
+    expect(status()).toHaveTextContent('Alterações não salvas');
+  });
+
+  it('keeps what is typed while a save is in flight', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    let sent: unknown;
+    renderPage(skill({ description: 'd' }), {}, (params) => {
+      sent = params;
+      return new Promise((done) => {
+        resolve = done;
+      });
+    });
+    setText(file('acme', 'first'));
+    let saving: Promise<boolean> | undefined;
+    act(() => {
+      saving = registeredSave?.();
+    });
+    setText(file('acme', 'second'));
+    await act(async () => {
+      resolve(ok({ ...(sent as object), syncReport: [] }));
+      await saving;
+    });
+    expect(editorText()).toContain('description: second');
+    expect(status()).toHaveTextContent('Alterações não salvas');
+  });
+
+  it('renders a plugin skill read-only without switch or button', async () => {
+    renderPage(skill({ source: { kind: 'plugin', pluginId: 'acme-plugin', provenance: 'workspace-managed' } }));
+    expect(screen.getByTestId('read-only-notice')).toHaveTextContent('somente leitura');
+    expect(editorView().state.readOnly).toBe(true);
+    expect(screen.queryByLabelText('Ativa')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
+    await pressSave();
+    expect(saveCalls()).toHaveLength(0);
+  });
+
+  it('edits an agent body and its keys through agent.save', async () => {
+    renderPage(agent({ description: 'd' }));
+    expect(editorText()).toBe('---\nname: acme\ndescription: d\n---\n\nyou are a helpful agent\n');
+    setText('---\nname: acme\ndescription: d\ntools: Read, Grep\n---\n\nprompt\n');
+    await pressSave();
+    expect(lastSaved('agent')).toMatchObject({ systemPrompt: 'prompt\n', tools: ['Read', 'Grep'] });
+  });
+
+  it('edits a workspace instruction name and description outside the file', async () => {
+    const user = userEvent.setup();
+    const { onSaved } = renderPage(instruction({ urn: '', name: '', content: '' }), { isCreate: true });
+    expect(editorText()).toBe('');
+    expect(screen.getByRole('button', { name: 'Criar instrução' })).toBeDisabled();
+    expect(status()).toHaveTextContent('Preencha nome e descrição para criar');
+    const name = screen.getByLabelText('Nome');
+    expect(name).toHaveFocus();
+    await user.type(name, 'Acme Web');
+    expect(screen.getByText('Use minúsculas, números e hífen, como acme-web')).toBeInTheDocument();
+    await user.clear(name);
+    await user.type(name, 'acme-web');
+    await user.type(screen.getByLabelText('Descrição'), 'Regras');
+    await user.click(screen.getByRole('button', { name: 'Criar instrução' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(lastSaved('instruction')).toMatchObject({ urn: 'urn:instruction:acme-web', name: 'acme-web', description: 'Regras' });
+    expect(screen.queryByRole('button', { name: 'Global' })).not.toBeInTheDocument();
+  });
+
+  it('shows the personal instruction as its file only', () => {
+    renderPage(instruction({ name: 'default', scopes: ['personal'], urn: 'urn:instruction:default' }));
+    expect(editorText()).toBe('instructions body');
+    expect(screen.getByText('~/.air-ide/instructions/default.md')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Descrição')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Nome')).not.toBeInTheDocument();
+  });
+
+  it('shows the body only in Visualizar', async () => {
+    const user = userEvent.setup();
+    renderPage(skill({ description: 'escondida', content: '# Titulo\n' }));
+    await user.click(screen.getByRole('button', { name: 'Visualizar' }));
+    expect(screen.getByTestId('markdown-preview')).toHaveTextContent('Titulo');
+    expect(screen.getByTestId('markdown-preview')).not.toHaveTextContent('escondida');
+  });
+});
+
+describe('EditorPanel — file subject', () => {
   it('loads content via workspace.readFile', async () => {
     call.mockImplementation(async (method: string) => {
       if (method === 'workspace.readFile')

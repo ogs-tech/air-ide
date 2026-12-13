@@ -53,9 +53,7 @@ interface InstructionTreeRowProps {
   onOpen: (entity: Instruction, isCreate: boolean) => void;
   /** Right-click → "Preview". Omitted entirely (no context menu) while `instruction` is null/undefined — nothing saved yet to preview. */
   onPreview?: (entity: Instruction) => void;
-  /** Right-click → "Properties". Also gated on `instruction` being configured, and never offered for `kind="personal"` — every Properties field is hidden there (name/scope/description/version are all fixed), so there's nothing to edit. */
-  onProperties?: (entity: Instruction) => void;
-  /** Right-click → "New Action" — opens a brand-new session with a draft first message referencing this instruction. Gated on `instruction` being configured (nothing to reference otherwise), but — unlike Properties — offered for `kind="personal"` too, since starting a session from it is meaningful even though there's nothing to edit. */
+  /** Right-click → "New Action" — opens a brand-new session with a draft first message referencing this instruction. Gated on `instruction` being configured (nothing to reference otherwise), and offered for `kind="personal"` too, since starting a session from it is meaningful too. */
   onNewAction?: (entity: Instruction) => void;
   /** Overrides the default `data-testid` (`${kind}-instruction-row`). */
   testId?: string;
@@ -79,7 +77,7 @@ interface InstructionTreeRowProps {
  * same trailing action-icon treatment) so it reads as one more node rather
  * than a distinct UI concept.
  */
-export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onProperties, onNewAction, testId, label, depth = 0, detected, item }: InstructionTreeRowProps): React.ReactElement {
+export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item }: InstructionTreeRowProps): React.ReactElement {
   const copy = ROW_COPY[kind];
   const rowTestId = testId ?? `${kind}-instruction-row`;
   const invalidate = useInvalidateInstructions();
@@ -112,7 +110,6 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
         ).map((a) => (a.key === 'import' ? { ...a, glyph: Download, label: `Importar ${String(offered.preview['file'] ?? 'arquivo detectado')}` } : a))
       : [];
   const rowMenuTarget = rowMenu.state?.target;
-  // Editar: the Properties modal where there are properties to edit; the personal singleton has none, so it opens its editor.
   const rowMenuActions = rowMenuTarget
     ? toRowActions(
         customizationMenu({
@@ -126,7 +123,7 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
         }),
         {
           ...(onPreview ? { open: () => onPreview(rowMenuTarget) } : {}),
-          edit: kind !== 'personal' && onProperties ? () => onProperties(rowMenuTarget) : () => onOpen(rowMenuTarget, false),
+          edit: () => onOpen(rowMenuTarget, false),
           toggle: () => setEnabled.mutate({ urn: rowMenuTarget.urn, enabled: rowMenuTarget.enabled === false }),
           ...(canDelete ? { delete: () => handleDelete() } : {}),
           installOver: installOver.run,

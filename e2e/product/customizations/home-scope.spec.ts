@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 import { expect } from '../../fixtures/app.js';
-import { launchCustomizationsApp, type CustomizationsApp } from '../../fixtures/customizations-app.js';
+import { activePage, launchCustomizationsApp, type CustomizationsApp } from '../../fixtures/customizations-app.js';
 
 // Journey: Global's items sit in their own section inside a workspace but are the main list at Início — and the panel follows
 // the scope switch both ways (Início ↔ workspace) without leaking one scope's rows into the other.
@@ -35,10 +35,11 @@ test.describe('Customizations › scope switch', () => {
       await expect(page.getByTestId('control-panel-section-global')).toHaveCount(0);
     });
 
-    await test.step('a Global skill opens editable at Início (no Global notice)', async () => {
+    await test.step('a Global skill opens editable at Início, its path saying it is Global', async () => {
       await page.getByTestId('tree-row-local::urn:skill:global-lint').getByText('global-lint', { exact: true }).click();
       await expect(page.getByTestId('workbench-tab-entity:urn:skill:global-lint')).toBeVisible();
-      await expect(page.getByTestId('global-notice')).toHaveCount(0);
+      await expect(activePage(page).getByText('Global', { exact: true })).toBeVisible();
+      await expect(activePage(page).getByRole('button', { name: 'Este workspace' })).toHaveCount(0);
     });
 
     await test.step('search at Início finds Global items by description', async () => {

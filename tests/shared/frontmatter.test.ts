@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMarkdown } from '../../../../src/main/application/markdown/frontmatter.js';
+import { parseMarkdown } from '../../src/shared/frontmatter.js';
 
 describe('parseMarkdown lenient fallback', () => {
   it('keeps strict YAML results untouched', () => {

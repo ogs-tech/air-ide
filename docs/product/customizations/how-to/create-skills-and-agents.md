@@ -19,24 +19,24 @@ own — there is no separate kind for it. Field rules (name format, length limit
 
    ![The Novo menu: Skill, Agent, Instruction](../../../assets/screenshots/create-skills-and-agents/02-new-menu.png)
 
-2. A new tab opens with a **Properties** dialog. Fill in:
-   - **Name** — lowercase letters, digits and hyphens, starting with a letter or digit
-     (`^[a-z0-9][a-z0-9-]*$`). It becomes the folder/file name in every harness.
-   - **Description** — up to 200 characters. For a skill, this is what the model reads to decide when
-     to use it, so describe the trigger, not the content.
-   - **Version** — free-form; informational.
-   - **Scope** — **Personal** (all your repos) or **Workspace** (the open workspace's folder). **Workspace**
-     is only available while a workspace is open, not on Início. In a multi-folder workspace, **Novo** creates
-     the item in the workspace's shared set
-     (see [Work with multi-folder workspaces](../../workspaces/how-to/work-with-multi-folder-workspaces.md)).
+2. A new tab opens: the page **is** the file. Its frontmatter is already there, with the cursor on `name:`.
+   - **name** — lowercase letters, digits and hyphens (`^[a-z0-9][a-z0-9-]*$`). It becomes the folder/file
+     name in every harness.
+   - **description** — up to 1024 characters. For a skill, this is what the model reads to decide when to use
+     it, so describe the trigger, not the content.
 
-   ![The Properties dialog](../../../assets/screenshots/create-skills-and-agents/03-properties.png)
+   Hover a key to read what it does; a problem is underlined on its line, with the fix.
 
-3. Close the dialog and write the body in the editor: the skill's instructions, or the agent's system prompt.
+3. Pick where it lives, beside the path: **Este workspace** (the default while a workspace is open) or
+   **Global**. At Início there is only **Global**. The choice is made here; afterwards it is shown, not changed.
+   In a multi-folder workspace, **Novo** creates the item in the workspace's shared set
+   (see [Work with multi-folder workspaces](../../workspaces/how-to/work-with-multi-folder-workspaces.md)).
 
-   ![Writing the skill body](../../../assets/screenshots/create-skills-and-agents/04-editor.png)
+4. Write the body below the closing `---`: the skill's instructions, or the agent's system prompt.
+   **Visualizar** shows the body rendered.
 
-4. Press **⌘S** (Ctrl+S). There is no save button; the tab shows a dirty marker until saved.
+5. Click **Criar skill** (or **Criar agente**), or press **⌘S** (Ctrl+S). Later edits are saved with
+   **Salvar**; the tab shows a dirty marker until then.
 
    ![The skill saved and listed in Customizações](../../../assets/screenshots/create-skills-and-agents/05-saved.png)
 
@@ -105,33 +105,21 @@ Every row's menu opens with a right-click or from the **⋯** the row shows on h
 
 - **Edit:** click the row. The tab reopens on the current file.
 - **Visualizar:** right-click the row → **Visualizar** renders the body as Markdown, read-only.
-- **Editar:** right-click → **Editar** reopens the Properties form.
+- **Editar:** right-click → **Editar** opens the same page.
 - **Desativar / Ativar:** right-click → **Desativar** takes it out of every channel and keeps the file
-  (frontmatter `enabled: false`); **Ativar** puts it back.
-- **Rename:** change **Name** and save. The old file and its links are removed and the new ones created.
-
-> **Changing Scope without renaming leaves the old link behind.** Save only cleans up previous
-> destinations on a rename, so moving `my-skill` from Personal to Workspace keeps
-> `~/.claude/skills/my-skill` in place next to the new `<workspace>/.claude/skills/my-skill`. Delete the
-> stale link by hand, or rename and rename back.
+  (frontmatter `enabled: false`); **Ativar** puts it back. The page's **Ativa** switch does the same on
+  **Salvar**.
+- **Rename:** change `name:` and save. The old file and its links are removed and the new ones created.
 
 ## Make a skill a slash-command
 
-The editor has no control for this yet. Set it in the canonical file's frontmatter:
+Add this line to the skill's frontmatter and save:
 
-1. Close the skill's tab if it is open (saving from a tab opened before your edit would overwrite it).
-2. Open `<data dir>/skills/<name>/SKILL.md` — `~/.air-ide/skills/<name>/SKILL.md` for a personal
-   skill, `<workspace>/.air-ide/skills/<name>/SKILL.md` for a workspace one — in any editor.
-3. Add to the frontmatter:
+```yaml
+disable-model-invocation: true
+```
 
-   ```yaml
-   disable-model-invocation: true
-   ```
-
-4. Save the file. The app's file watcher picks it up and re-syncs; no restart needed.
-
-In Claude Code, invoke it as `/<name>`. Later saves from the app preserve the flag
-(it round-trips as `explicitOnly: true`).
+The editor confirms it on the line: *só via /<name>*. In Claude Code, invoke it as `/<name>`.
 
 ## Delete one
 

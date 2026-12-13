@@ -17,7 +17,7 @@ const own = skill({ name: 'personal-skill' });
 const ownItem = treeItem({ kind: 'skill', value: own }, { urn: own.urn, name: own.name });
 const globalItem = treeItem({ kind: 'skill', value: own }, { urn: own.urn, name: own.name, origin: 'global' });
 
-const handlers = (): EntityRowHandlers => ({ onEdit: vi.fn(), onPreview: vi.fn(), onProperties: vi.fn(), onNewAction: vi.fn() });
+const handlers = (): EntityRowHandlers => ({ onEdit: vi.fn(), onPreview: vi.fn(), onNewAction: vi.fn() });
 
 let call: CallSpy;
 beforeEach(() => {
@@ -42,6 +42,15 @@ describe('EntityTreeRow', () => {
     fireEvent.contextMenu(row);
     expect(await screen.findByTestId('row-context-menu-edit')).toBeInTheDocument();
     expect(screen.getByTestId('row-context-menu-delete')).toBeInTheDocument();
+  });
+
+  it('Editar opens the item page, and there is no Propriedades item', async () => {
+    const h = handlers();
+    renderWithShell(<EntityTreeRow item={ownItem} handlers={h} />);
+    fireEvent.contextMenu(screen.getByTestId(rowId(ownItem)));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-edit'));
+    expect(h.onEdit).toHaveBeenCalledWith('skill', own, false);
+    expect(screen.queryByText('Propriedades')).not.toBeInTheDocument();
   });
 
   it('Excluir hands the delete to the undo window, with no confirm dialog', async () => {

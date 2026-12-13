@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
   launchApp,
   seedGitWorkspace,
@@ -136,4 +137,26 @@ export function seedGitRepo(root: string, files: Record<string, string>): string
   git('add', '.');
   git('commit', '-q', '-m', 'Initial commit');
   return `file://${root}`;
+}
+
+/** The customization page in front; pages of other tabs stay mounted, hidden. */
+export function activePage(page: Page): Locator {
+  return page.getByTestId('editor-panel').filter({ visible: true });
+}
+
+/** Fills a new skill or agent draft by typing: it opens focused, with the cursor at the end of `name:`. */
+export async function typeDraft(page: Page, name: string, description: string): Promise<void> {
+  await expect(activePage(page).locator('.cm-content')).toBeFocused();
+  await page.keyboard.type(name);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.type(description);
+}
+
+/** Retypes one frontmatter line of the file in front. */
+export async function setKey(page: Page, key: string, value: string): Promise<void> {
+  await activePage(page).locator('.cm-line').filter({ hasText: new RegExp(`^${key}:`) }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type(`${key}: ${value}`);
 }

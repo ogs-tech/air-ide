@@ -6,7 +6,7 @@ import { WorkspaceModelMigration } from '../../../../src/main/application/servic
 import { NodeFsAdapter } from '../../../../src/main/infrastructure/filesystem/node-fs-adapter.js';
 import { FsWorkspaceRegistry } from '../../../../src/main/infrastructure/workspace/fs-workspace-registry.js';
 import { FixedClock } from '../../../../src/main/infrastructure/clock/fixed-clock.js';
-import { parseMarkdown } from '../../../../src/main/application/markdown/frontmatter.js';
+import { parseMarkdown } from '../../../../src/shared/frontmatter.js';
 import type { WorkspaceRegistryFile } from '../../../../src/shared/workspace.js';
 
 let root: string;

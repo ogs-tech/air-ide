@@ -15,18 +15,21 @@ We will build a tiny skill called `tldr` that makes Claude answer in three bulle
 
 1. Make sure you are on the **Início** tab, in the **Global** workspace.
 2. In the **Customizations** panel on the right, find **Skills** and click its **+**.
-3. In the properties form that opens, fill in:
-   - **Name:** `tldr`
-   - **Description:** `Use when the user asks for a TL;DR or a short summary of something.`
-   - **Scope:** **Personal**
-4. In the editor below, write the body:
+3. A new tab opens with the skill's file. The cursor is on `name:`; fill in the two lines:
+
+   ```yaml
+   name: tldr
+   description: Use when the user asks for a TL;DR or a short summary of something.
+   ```
+
+4. Below the closing `---`, write the body:
 
    ```markdown
    Answer in at most three bullet points.
    Each bullet is one sentence. No preamble, no closing remarks.
    ```
 
-5. Press **⌘S**.
+5. Click **Criar skill** (or press **⌘S**).
 
 A toast says **tldr salvo**, and `tldr` appears under **Skills**.
 

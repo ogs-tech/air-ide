@@ -100,7 +100,7 @@ describe('InstructionTreeRow labels', () => {
 });
 
 describe('InstructionTreeRow context menu — Nova sessão', () => {
-  it('offers "Nova sessão" for a configured personal instruction (unlike "Properties", it is not excluded there)', async () => {
+  it('offers "Nova sessão" for a configured personal instruction (the fixed fields do not exclude it)', async () => {
     const onNewAction = vi.fn();
     const target = instruction();
     renderWithShell(
@@ -252,9 +252,13 @@ describe('InstructionTreeRow — registry menu', () => {
 
   it('a workspace instruction: Editar, Desativar, Nova sessão, Excluir; Desativar calls entity.setEnabled', async () => {
     const target = instruction({ urn: 'urn:instruction:acme', name: 'acme', scopes: ['workspace'], scopeId: 'w1' });
-    renderWithShell(<InstructionTreeRow kind="workspace" instruction={target} seed={() => target} onOpen={vi.fn()} onProperties={vi.fn()} onNewAction={vi.fn()} />);
+    const onOpen = vi.fn();
+    renderWithShell(<InstructionTreeRow kind="workspace" instruction={target} seed={() => target} onOpen={onOpen} onNewAction={vi.fn()} />);
     fireEvent.contextMenu(await screen.findByTestId('workspace-instruction-row'));
     expect(await menuLabels()).toEqual(['Editar', 'Desativar', 'Nova sessão', 'Excluir']);
+    fireEvent.click(screen.getByTestId('row-context-menu-edit'));
+    expect(onOpen).toHaveBeenCalledWith(target, false);
+    fireEvent.contextMenu(screen.getByTestId('workspace-instruction-row'));
     fireEvent.click(screen.getByTestId('row-context-menu-toggle'));
     await vi.waitFor(() => expect(call).toHaveBeenCalledWith('entity.setEnabled', { urn: 'urn:instruction:acme', enabled: false }));
   });

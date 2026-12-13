@@ -1,3 +1,4 @@
+import type { Extension } from '@codemirror/state';
 import { Box, Button } from '@mui/material';
 import { Eye, Pencil } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -44,10 +45,12 @@ interface MarkdownBodyProps {
   path?: string | undefined;
   active?: boolean | undefined;
   wordWrap?: boolean | undefined;
+  extensions?: Extension[] | undefined;
+  initialCursorLine?: number | undefined;
 }
 
 /** The document itself — its editable source (CodeMirror), or its rendered form, never both at once. */
-export function MarkdownBody({ mode, body, onChangeBody, disabled, language, path, active, wordWrap }: MarkdownBodyProps): React.ReactElement {
+export function MarkdownBody({ mode, body, onChangeBody, disabled, language, path, active, wordWrap, extensions, initialCursorLine }: MarkdownBodyProps): React.ReactElement {
   if (mode === 'preview') {
     return (
       <Box
@@ -71,6 +74,8 @@ export function MarkdownBody({ mode, body, onChangeBody, disabled, language, pat
       path={path}
       active={active}
       wordWrap={wordWrap}
+      extensions={extensions}
+      initialCursorLine={initialCursorLine}
       testId="body-editor"
     />
   );

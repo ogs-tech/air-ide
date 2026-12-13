@@ -19,7 +19,7 @@ export function seedWorkspaceInstruction(workspace: Workspace): Instruction {
     scopeId: workspace.id,
     metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
     source: WORKSPACE_SOURCE,
-    content: `# Instructions do workspace\n\nContext, conventions, and workflows specific to this workspace.\n`,
+    content: '',
   };
 }
 
@@ -32,6 +32,5 @@ export function seedFolderInstruction(workspace: Workspace, folder: string, take
     ...seedWorkspaceInstruction(workspace),
     name: folderInstructionName(workspace, folder, takenNames),
     folder,
-    content: `# Instructions da pasta\n\nContext and conventions specific to this folder. They apply on top of the workspace's and Global's.\n`,
   };
 }

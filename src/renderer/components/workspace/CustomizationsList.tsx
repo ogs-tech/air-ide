@@ -57,10 +57,8 @@ export interface CustomizationsListProps {
   mcpMatchPath?: string;
   onEditEntity: (kind: EntityKind, entity: Skill | Agent, isCreate: boolean) => void;
   onPreviewEntity: (entity: Skill | Agent | Instruction) => void;
-  onEntityProperties: (kind: EntityKind, entity: Skill | Agent) => void;
   onNewActionForEntity: (kind: EntityKind, entity: Skill | Agent) => void;
   onOpenInstruction: (entity: Instruction, isCreate: boolean) => void;
-  onInstructionProperties: (entity: Instruction) => void;
   onNewActionForInstruction: (entity: Instruction) => void;
   /** Workspace only: a fresh, unsaved instruction for "+". */
   seedWorkspaceInstruction?: () => Instruction;
@@ -90,10 +88,8 @@ export function CustomizationsList({
   mcpMatchPath,
   onEditEntity,
   onPreviewEntity,
-  onEntityProperties,
   onNewActionForEntity,
   onOpenInstruction,
-  onInstructionProperties,
   onNewActionForInstruction,
   seedWorkspaceInstruction,
   seedFolderInstruction,
@@ -162,7 +158,6 @@ export function CustomizationsList({
   const entityHandlers: EntityRowHandlers = {
     onEdit: onEditEntity,
     onPreview: onPreviewEntity,
-    onProperties: onEntityProperties,
     onNewAction: onNewActionForEntity,
   };
   const instructionNames = new Set((instructions ?? []).map((i) => i.name));
@@ -211,7 +206,6 @@ export function CustomizationsList({
         }
         seed={() => value ?? seed!()}
         onOpen={onOpenInstruction}
-        onProperties={onInstructionProperties}
         onNewAction={onNewActionForInstruction}
       />
     );

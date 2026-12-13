@@ -7,7 +7,7 @@ import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.j
 import type { DirectoryResolver } from '../ports/directory-resolver.js';
 import type { WorkspaceRegistry } from '../ports/workspace-registry.js';
 import type { ClockPort } from '../ports/clock-port.js';
-import { parseMarkdown, serializeMarkdown } from '../markdown/frontmatter.js';
+import { parseMarkdown, serializeMarkdown } from '../../../shared/frontmatter.js';
 import { DomainError } from '../../domain/errors.js';
 
 /** The v1 registry shape — read once, here, and never written again. */

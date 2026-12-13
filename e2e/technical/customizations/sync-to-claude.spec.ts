@@ -20,7 +20,7 @@ const stamp = { version: '1.0.0', createdAt: '2026-01-01T00:00:00.000Z', updated
 const skill = (name: string, scopes: string[], scopeId?: string) => ({
   skill: {
     kind: 'skill', urn: `urn:skill:${name}`, name, description: `Skill ${name}`, content: `Body of ${name}.`,
-    scopes, ...(scopeId ? { scopeId } : {}), metadata: stamp, source: { kind: 'workspace' },
+    scopes, ...(scopeId ? { scopeId } : {}), metadata: stamp, source: { kind: 'workspace' }, enabled: true,
   },
   isCreate: true,
 });

@@ -1,4 +1,4 @@
-import { parseMarkdown, serializeMarkdown } from '../markdown/frontmatter.js';
+import { parseMarkdown, serializeMarkdown } from '../../../shared/frontmatter.js';
 import { entityUrn } from '../../../shared/entity.js';
 import type {
   Agent,

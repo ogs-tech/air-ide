@@ -418,9 +418,13 @@ There is no standalone Instructions screen — instructions head the right panel
   listed beneath the row, as before.
 
 The left file tree carries no Instructions row in either context. Clicking a row opens the instruction in a
-Workbench tab (`EditorPanel`), with `scope` always hidden (personal also hides `name`/`description`/`version`
-— the singleton's identity is fixed and its sidecar isn't persisted). Elsewhere, `PropertiesForm`'s scope
-toggle for skills/agents is Personal/Workspace, with Workspace disabled at Início.
+Workbench tab (`EditorPanel` → `CustomizationPage`).
+
+The page is the file for skill, agent and instruction: `lib/customization-file/` turns an entity into the visible
+text and back (app-managed keys — `scopes`, `version`, timestamps… — are hidden and written back untouched),
+derives line-anchored problems and provides the CodeMirror extensions. The YAML codec is `src/shared/frontmatter.ts`,
+used by main and renderer alike. Scope is chosen only on a draft (skill/agent); afterwards it is shown beside the
+path.
 
 ## Multi-folder workspaces
 
@@ -473,9 +477,9 @@ chip are local state; the list is keyed by scope, so they reset on a scope switc
 also editable; see below). Each section starts with its Instructions row(s), outside any group. Collapse state is
 kept per `tree-group:<scopeId|home>:<section>:<group>`. The Explorer ends in a **Terminais** section (`TerminalsSection`) under the file tree — the one list of everything running in the workspace; its ＋▾ menu starts a shell at the root, in a folder (`FolderPickerDialog`) or a launch configuration, and a folder row's context menu offers "Abrir terminal aqui". Rows open the same editors as before (`EditorPanel` tabs, `McpEditorDialog`); `PluginTreeRow` keeps the
 "Publicar" action (`PublishPluginDialog`) in its row menu, and "Importar plugin" lives in the "+" menu. Editing a
-skill, agent or instruction's Properties (or an MCP server) shows `ChannelSyncSection`: per channel, the
-destination path and how it is delivered, or the failing check with "Abrir diagnóstico", from the same health
-report (`lib/channel-sync.ts`).
+an MCP server or a hook shows `ChannelSyncSection`: per channel, the destination path and how it is delivered,
+or the failing check with "Abrir diagnóstico"; the skill/agent/instruction page shows the same rows as one dot
+per channel (`ChannelSyncDots`), from the same health report (`lib/channel-sync.ts`).
 
 `SessionsTreeGroup` sits in the same Control Panel, above the Customizations list (the two split the panel height and each scrolls on its own), and lists the current scope's own
 conversations: the open workspace's (`HistoryScope` `workspace`), or Global's at Início (`personal` — history

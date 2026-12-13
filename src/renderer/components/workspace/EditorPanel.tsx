@@ -2,10 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Alert,
   Box,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  IconButton,
   Paper,
   Tab,
   Table,
@@ -17,81 +13,33 @@ import {
   Tabs,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import { FileX, X } from 'lucide-react';
-import { Icon } from '../ds/Icon.js';
+import { FileX } from 'lucide-react';
 import { EmptyState } from '../ds/EmptyState.js';
 import { MarkdownBody } from '../ds/MarkdownBodyView.js';
-import { PropertiesForm, type EditableEntity, type EditorHiddenField } from './PropertiesForm.js';
-import { callIpc, IpcCallError } from '../../lib/ipc.js';
 import { describeFailure } from '../../lib/operation-error.js';
 import { Toast, type ToastMessage } from '../Toast.js';
-import { SyncReportModal } from '../SyncReportModal.js';
-import { ReadOnlyNotice } from '../ReadOnlyNotice.js';
-import { entityUrn, isWorkspaceSource } from '../../../shared/entity.js';
-import type { SyncResult } from '../../../shared/sync-result.js';
 import type {
   SpreadsheetCell,
   SpreadsheetCellStyle,
   SpreadsheetMerge,
   SpreadsheetSheet,
 } from '../../../shared/file-browser.js';
-import { entityBody, withEntityBody } from '../../lib/entity-body.js';
 import { useFilePreview, useWriteFile } from '../../hooks/use-file-browser.js';
 import { useUiPreferences } from '../../hooks/use-ui-settings.js';
 import { languageForPath } from '../../lib/code-language.js';
 import { fonts } from '../../tokens.js';
+import { useRegisterSave } from '../../hooks/use-register-save.js';
+import { CustomizationPage, type CustomizationPageProps } from './customization-page/CustomizationPage.js';
+import type { EditableEntity } from '../../lib/customization-file/customization-text.js';
 
-export type { EditableEntity, EditorHiddenField };
+export type { EditableEntity };
 
 export type PreviewSource =
   | { kind: 'file'; path: string }
   | { kind: 'entity'; body: string };
 
-const SAVE_BY_KIND: Record<
-  EditableEntity['kind'],
-  { method: string; payloadKey: string; resultKey: string }
-> = {
-  skill: { method: 'skill.save', payloadKey: 'skill', resultKey: 'skill' },
-  agent: { method: 'agent.save', payloadKey: 'agent', resultKey: 'agent' },
-  instruction: { method: 'instruction.save', payloadKey: 'instruction', resultKey: 'instruction' },
-};
-
 function fileTitle(path: string): string {
   return path.split('/').pop() || path;
-}
-
-/** A small, fixed allowlist of the frontmatter fields the Properties form actually edits — deliberately not a full-entity diff, so server-touched fields (metadata.updatedAt, source, urn) never make a just-loaded tab register as dirty. */
-function propertiesSnapshot(e: EditableEntity): string {
-  return JSON.stringify({
-    name: e.name,
-    description: e.description,
-    version: e.metadata.version,
-    scopes: e.scopes,
-    scopeId: 'scopeId' in e ? e.scopeId : undefined,
-  });
-}
-
-/**
- * Hands the owner (WorkspaceScreen) a way to save this tab: the unsaved-changes
- * dialog's Salvar / Salvar tudo and the native menu's Salvar all go through it.
- * Resolves true when nothing is left unsaved (saved, or nothing to save), false
- * when the save failed. Refs keep the registration stable across renders, so the
- * owner never sees a null gap between two renders.
- */
-function useRegisterSave(
-  registerSave: ((save: (() => Promise<boolean>) | null) => void) | undefined,
-  save: () => Promise<boolean>,
-): void {
-  const latestSave = useRef(save);
-  const latestRegister = useRef(registerSave);
-  useEffect(() => {
-    latestSave.current = save;
-    latestRegister.current = registerSave;
-  });
-  useEffect(() => {
-    latestRegister.current?.(() => latestSave.current());
-    return () => latestRegister.current?.(null);
-  }, []);
 }
 
 /**
@@ -112,23 +60,7 @@ function useRefreshOnActivate(active: boolean, onActivate: () => void): void {
 }
 
 export type EditorPanelProps =
-  | {
-      subject: 'entity';
-      initial: EditableEntity;
-      isCreate: boolean;
-      /** Whether this tab is the one currently visible in the Workbench canvas — gates the Ctrl/Cmd+S listener. Defaults to `true`, so a panel rendered outside the canvas (e.g. in a test) still responds to the shortcut. */
-      active?: boolean;
-      onSaved: (saved: EditableEntity) => void | Promise<void>;
-      onDirtyChange: (dirty: boolean) => void;
-      /** See `useRegisterSave`. */
-      registerSave?: (save: (() => Promise<boolean>) | null) => void;
-      hiddenFields?: ReadonlySet<EditorHiddenField>;
-      /** Flips to `true` to open the Properties modal from outside (e.g. a tree row's right-click "Properties" action) — a one-shot signal, consumed via `onPropertiesRequestHandled`. */
-      openPropertiesRequest?: boolean;
-      onPropertiesRequestHandled?: () => void;
-      /** A Global (personal) entity edited from inside a workspace: a notice says the change reaches every workspace. */
-      fromGlobal?: boolean;
-    }
+  | ({ subject: 'entity' } & CustomizationPageProps)
   | {
       subject: 'file';
       path: string;
@@ -148,189 +80,11 @@ export type EditorPanelProps =
       source: PreviewSource;
     };
 
-/** The single Sublime-like editing surface for every Workbench tab: a plain file (raw CodeMirror text), an entity (Skill/Agent/Instruction — a "special file" with a properties form above its Markdown body), or a read-only rendered preview. */
+/** The single Sublime-like editing surface for every Workbench tab: a plain file (raw CodeMirror text), an entity (Skill/Agent/Instruction — see `CustomizationPage`), or a read-only rendered preview. */
 export function EditorPanel(props: EditorPanelProps): React.ReactElement {
-  if (props.subject === 'entity') return <EntitySubject {...props} />;
+  if (props.subject === 'entity') return <CustomizationPage {...props} />;
   if (props.subject === 'file') return <FileSubject {...props} />;
   return <PreviewSubject {...props} />;
-}
-
-type EntitySubjectProps = Extract<EditorPanelProps, { subject: 'entity' }>;
-
-function EntitySubject({
-  initial,
-  isCreate,
-  onSaved,
-  onDirtyChange,
-  registerSave,
-  hiddenFields,
-  openPropertiesRequest,
-  onPropertiesRequestHandled,
-  fromGlobal = false,
-}: EntitySubjectProps): React.ReactElement {
-  // Plugin-provided entities can't be saved (OperationNotAllowedForOriginError
-  // on the backend) — this tab becomes a read-only viewer instead of an editor.
-  const readOnly = !isWorkspaceSource(initial.source);
-  const pluginSource = initial.source.kind === 'plugin' ? initial.source : null;
-
-  const [entity, setEntity] = useState<EditableEntity>(initial);
-  const [body, setBody] = useState(entityBody(initial));
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [syncReport, setSyncReport] = useState<SyncResult[]>([]);
-  // Properties (Name/Description/Version/Scope) live in a modal now, not an
-  // inline section — a brand new entity opens straight into it (nothing to
-  // save yet without a Name), while an existing one only opens it on request
-  // (the tree row's right-click "Properties" action, via `openPropertiesRequest`
-  // — already `true` on this very first render when that request is what
-  // caused the tab to be created in the first place, not just a later change).
-  const [propertiesOpen, setPropertiesOpen] = useState(isCreate || Boolean(openPropertiesRequest));
-  // Adjusting local state from a prop change, done during render (React's
-  // sanctioned "derive state from a changed prop" pattern — same shape as
-  // FileSubject's `draft` seeding below) rather than in an effect, so this
-  // request-to-open never fights the "cascading setState in an effect" lint
-  // rule. Separately, notifying the parent that the request was consumed
-  // (`onPropertiesRequestHandled`) IS an external-system effect, so that part
-  // stays in a real `useEffect`.
-  const [prevPropertiesRequest, setPrevPropertiesRequest] = useState(openPropertiesRequest);
-  if (openPropertiesRequest !== prevPropertiesRequest) {
-    setPrevPropertiesRequest(openPropertiesRequest);
-    if (openPropertiesRequest) setPropertiesOpen(true);
-  }
-  const notifyPropertiesRequestHandled = useEffectEvent(() => {
-    onPropertiesRequestHandled?.();
-  });
-  useEffect(() => {
-    if (openPropertiesRequest) notifyPropertiesRequestHandled();
-  }, [openPropertiesRequest]);
-
-  const [baseline, setBaseline] = useState(() => ({
-    props: propertiesSnapshot(initial),
-    body: entityBody(initial),
-  }));
-  const isDirty =
-    !readOnly && (propertiesSnapshot(entity) !== baseline.props || body !== baseline.body);
-  const notifyDirtyChange = useEffectEvent((dirty: boolean) => {
-    onDirtyChange(dirty);
-  });
-  useEffect(() => {
-    notifyDirtyChange(isDirty);
-  }, [isDirty]);
-
-  const handleSave = async (): Promise<boolean> => {
-    setSaving(true);
-    try {
-      // Preserve the original URN on edit so EntityService detects a name change
-      // as a rename (old previousUrn !== new urn) instead of writing a duplicate.
-      // On create the entity carries urn '' (from blankCustomization), so derive it.
-      const urn = entity.urn || entityUrn(entity.kind, entity.name);
-      const toSave = withEntityBody({ ...entity, urn }, body);
-      const { method, payloadKey, resultKey } = SAVE_BY_KIND[toSave.kind];
-      const result = await callIpc<Record<string, unknown>>(method, {
-        [payloadKey]: toSave,
-        isCreate,
-      });
-      const saved = result[resultKey] as EditableEntity;
-      const report = (result['syncReport'] as SyncResult[] | undefined) ?? [];
-
-      setEntity(saved);
-      setBody(entityBody(saved));
-      setBaseline({ props: propertiesSnapshot(saved), body: entityBody(saved) });
-
-      setToast({ variant: 'success', message: `${saved.name} salvo` });
-      if (report.some((entry) => entry.status !== 'ok')) setSyncReport(report);
-      await onSaved(saved);
-      return true;
-    } catch (err) {
-      if (
-        err instanceof IpcCallError &&
-        err.kind === 'validation' &&
-        Array.isArray(err.details?.errors)
-      ) {
-        const errors = err.details.errors as Array<{ path: string; message: string }>;
-        const list = errors.map((e) => `${e.path}: ${e.message}`).join('\n');
-        setToast({ variant: 'error', message: `${errors.length} validation error(s)\n${list}` });
-      } else {
-        const failure = describeFailure(err, `Não foi possível salvar ${entity.name || 'a aba'}`);
-        setToast({
-          variant: 'error',
-          message: failure.message,
-          details: failure.details,
-          action: { label: 'Tentar de novo', onClick: () => void handleSave() },
-        });
-      }
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  useRegisterSave(registerSave, async () => (readOnly || saving ? true : handleSave()));
-
-  const isHidden = (field: EditorHiddenField): boolean => hiddenFields?.has(field) ?? false;
-  const showFrontmatter =
-    !isHidden('name') || !isHidden('description') || !isHidden('version') || !isHidden('scope');
-
-  return (
-    <Box
-      data-testid="editor-panel"
-      sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto' }}
-    >
-      {readOnly && pluginSource && (
-        <Box sx={{ px: 2, pt: 2, flexShrink: 0 }}>
-          <ReadOnlyNotice pluginId={pluginSource.pluginId} />
-        </Box>
-      )}
-      {fromGlobal && !pluginSource && (
-        <Box sx={{ px: 2, pt: 2, flexShrink: 0 }}>
-          <Alert severity="info" data-testid="global-notice">
-            Global — alterações valem para todos os workspaces.
-          </Alert>
-        </Box>
-      )}
-
-      <Box sx={{ px: 2, py: 2 }}>
-        <MarkdownBody
-          mode={readOnly ? 'preview' : 'edit'}
-          body={body}
-          onChangeBody={setBody}
-          disabled={readOnly}
-          language="markdown"
-        />
-      </Box>
-
-      {showFrontmatter && (
-        <Dialog
-          open={propertiesOpen}
-          onClose={() => setPropertiesOpen(false)}
-          maxWidth="sm"
-          fullWidth
-          data-testid="properties-modal"
-        >
-          <DialogTitle
-            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
-          >
-            Properties
-            <IconButton size="small" aria-label="Fechar" onClick={() => setPropertiesOpen(false)}>
-              <Icon glyph={X} size={16} />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent>
-            <PropertiesForm
-              entity={entity}
-              onChange={setEntity}
-              {...(hiddenFields ? { hiddenFields } : {})}
-              readOnly={readOnly}
-              {...(isCreate ? {} : { syncUrn: entityUrn(initial.kind, initial.name) })}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
-      <SyncReportModal report={syncReport} onClose={() => setSyncReport([])} />
-    </Box>
-  );
 }
 
 type FileSubjectProps = Extract<EditorPanelProps, { subject: 'file' }>;

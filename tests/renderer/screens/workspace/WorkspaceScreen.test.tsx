@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EditorView } from '@codemirror/view';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { queryClient } from '../../../../src/renderer/lib/query-client.js';
@@ -61,7 +62,8 @@ const openNewMenu = async (user: ReturnType<typeof userEvent.setup>): Promise<vo
   // The list remounts once the workspace's scope resolves, so a click that lands before then is lost — retry until the menu is open.
   await waitFor(async () => {
     await user.click(screen.getByTestId('control-panel-new'));
-    expect(screen.getByRole('menu')).toBeInTheDocument();
+    // By test id: a role query walks the whole screen's accessibility tree and times out under a loaded suite.
+    expect(screen.getByTestId('control-panel-new-skill')).toBeInTheDocument();
   }, { timeout: 5000 });
 };
 
@@ -1047,9 +1049,9 @@ describe('WorkspaceScreen', () => {
       expect(await screen.findByTestId('tree-row-global::urn:skill:global')).toBeVisible();
       await user.click(screen.getByTestId('tree-row-global::urn:skill:global'));
 
-      // Opens editable right here, saying the change reaches every workspace.
+      // Opens editable right here, its path line saying it is Global's file.
       expect(await screen.findByTestId('workbench-tab-entity:urn:skill:global')).toBeInTheDocument();
-      expect(screen.getByTestId('global-notice')).toBeInTheDocument();
+      expect(within(screen.getByTestId('editor-panel')).getByText('Global')).toBeInTheDocument();
       expect(screen.getByTestId('body-editor')).toBeInTheDocument();
     });
   });
@@ -1414,8 +1416,8 @@ describe('WorkspaceScreen', () => {
     });
   });
 
-  describe('Properties via right-click', () => {
-    it('right-clicking a skill row → Editar opens (or focuses) its editing tab and shows the Properties modal', async () => {
+  describe('Editar via right-click', () => {
+    it('right-clicking a skill row → Editar opens (or focuses) its page, with no modal', async () => {
       const user = userEvent.setup();
       const acmeSkill = {
         urn: 'urn:skill:acme', kind: 'skill' as const, name: 'acme', description: '',
@@ -1433,11 +1435,11 @@ describe('WorkspaceScreen', () => {
       await user.click(await screen.findByTestId('row-context-menu-edit'));
 
       expect(await screen.findByTestId('workbench-tab-entity:urn:skill:acme')).toBeInTheDocument();
-      expect(screen.getByTestId('properties-modal')).toBeInTheDocument();
-      expect(screen.getByLabelText('Name')).toHaveValue('acme');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('page-title')).toHaveTextContent('acme');
     });
 
-    it('right-clicking a configured workspace INSTRUCTIONS row → Editar opens its editing tab and shows the Properties modal', async () => {
+    it('right-clicking a configured workspace INSTRUCTIONS row → Editar opens its page', async () => {
       const user = userEvent.setup();
       const workspaceInstruction = {
         urn: 'urn:instruction:w1', kind: 'instruction' as const, name: 'Acme',
@@ -1456,29 +1458,8 @@ describe('WorkspaceScreen', () => {
       await user.click(await screen.findByTestId('row-context-menu-edit'));
 
       expect(await screen.findByTestId('workbench-tab-entity:urn:instruction:w1')).toBeInTheDocument();
-      expect(screen.getByTestId('properties-modal')).toBeInTheDocument();
-    });
-
-    it('never offers Properties on the Personal Instruction row — every field is fixed there', async () => {
-      const personal = {
-        urn: 'urn:instruction:default', kind: 'instruction' as const, name: 'default',
-        description: '', scopes: ['personal' as const], metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
-        source: { kind: 'workspace' as const }, content: '# Personal',
-      };
-      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
-        if (method === 'workspace.getActive') return null;
-        if (method === 'workspace.list') return [];
-        if (method === 'instruction.list') return [personal];
-        if (method === 'instruction.get') return personal;
-        return undefined;
-      });
-      renderScreen();
-      // The row renders before the instruction loads; it only offers a menu once it has one.
-      await waitFor(() => {
-        fireEvent.contextMenu(screen.getByTestId('personal-instruction-row'));
-        expect(screen.getByTestId('row-context-menu-open')).toBeInTheDocument();
-      });
-      expect(screen.queryByTestId('row-context-menu-properties')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Descrição')).toBeInTheDocument();
     });
   });
 
@@ -1653,9 +1634,6 @@ describe('WorkspaceScreen', () => {
       await openNewMenu(user);
       await user.click(await screen.findByTestId('control-panel-new-skill'));
       await screen.findByTestId('editor-panel');
-      // A brand new entity opens straight into its Properties modal (Name is
-      // required before it can be saved) — close it to reach the body editor.
-      await user.click(screen.getByLabelText('Fechar'));
       const editor = document.querySelector('[data-testid="body-editor"] .cm-content') as HTMLElement;
       editor.focus();
       await user.type(editor, 'x', { skipClick: true });
@@ -1687,10 +1665,8 @@ describe('WorkspaceScreen', () => {
       await openNewMenu(user);
       await user.click(await screen.findByTestId('control-panel-new-skill'));
       await screen.findByTestId('editor-panel');
-      await user.click(screen.getByLabelText('Fechar'));
-      const editor = document.querySelector('[data-testid="body-editor"] .cm-content') as HTMLElement;
-      editor.focus();
-      await user.type(editor, 'x', { skipClick: true });
+      const view = EditorView.findFromDOM(document.querySelector('[data-testid="body-editor"] .cm-editor') as HTMLElement) as EditorView;
+      act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '---\nname: novo\ndescription: d\n---\n\nx\n' } }));
       await waitFor(() => expect(screen.getByTestId('workbench-tab-dirty-entity-new:skill:1')).toBeInTheDocument());
       act(() => dispatchMenuCommand('save'));
       await waitFor(() => expect(document.querySelector('[data-testid^="workbench-tab-dirty-"]')).toBeNull());
