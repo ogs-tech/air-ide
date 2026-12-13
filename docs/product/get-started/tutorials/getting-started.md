@@ -31,25 +31,8 @@ npm run dev
 
 `electron-vite` boots the main and preload bundles, starts Vite for the renderer, and opens an Electron window.
 
-### Launch without `cd` into the repo
-
-From the repo root, install the Mac dev shortcut once:
-
-```bash
-npm run install:dev-shortcut
-```
-
-This registers the global CLI **`air-ide-dev`** and installs **`/Applications/AIR IDE Dev.app`** (or `~/Applications/` if `/Applications` is not writable). Finder opens on the app after install — drag it to the Dock.
-
-Clicking the Dock icon while dev is already running focuses the open window. Dev starts in the background (no Terminal window). **Right-click** the Dock icon → **Open Terminal** to stream logs — closing that Terminal does **not** stop dev. Use **Quit AIR IDE Dev** (Dock menu or ⌘Q on the launcher) to stop the project.
-
-If you installed the shortcut before this behavior existed, rerun `npm run install:dev-shortcut` once to refresh the launcher.
-
-Then from anywhere in Terminal:
-
-```bash
-air-ide-dev
-```
+To open the app with a double click instead, see
+[Create a shortcut for the app](../how-to/create-app-shortcut.md).
 
 ## 3. First launch
 

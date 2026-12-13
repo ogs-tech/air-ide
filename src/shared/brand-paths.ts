@@ -12,10 +12,6 @@ export function projectWorkspacePath(cwd: string): string {
   return `${cwd}/${brand.workspaceDirName}`;
 }
 
-export function devLockPath(home: string): string {
-  return `${workspacePath(home)}/dev.lock`;
-}
-
 export function cursorPluginPath(home: string): string {
   return `${home}/.cursor/plugins/${brand.cursorPluginId}`;
 }

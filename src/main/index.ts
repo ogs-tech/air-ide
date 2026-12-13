@@ -2,15 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { createDesktopShell } from './desktop-shell.js';
 import { FileLogger } from './infrastructure/logging/file-logger.js';
 import { FsWindowStateStore } from './infrastructure/window/fs-window-state-store.js';
-import { createServer, type Server } from 'node:http';
-import { unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { homedir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { delimiter, dirname, join } from 'node:path';
 import { IPC_CHANNEL } from '../shared/ipc-contract.js';
 import { brand, brandEnv } from '../shared/brand.js';
-import { devLockPath, workspaceHomePath, workspacePath as workspaceDataDir } from '../shared/brand-paths.js';
+import { workspaceHomePath, workspacePath as workspaceDataDir } from '../shared/brand-paths.js';
 import type { Workspace } from '../shared/workspace.js';
 import { workspaceFolders } from '../shared/workspace.js';
 import { SettingsService } from './application/services/settings-service.js';
@@ -127,16 +125,12 @@ const isDev = process.env['NODE_ENV'] === 'development';
 // Before anything spawns `git` or `claude` — see augment-path.ts.
 const augmentedPath = augmentPath(process.env['PATH'], process.platform);
 if (augmentedPath !== undefined) process.env['PATH'] = augmentedPath;
-const devLockPathValue = devLockPath(homedir());
-/** Localhost-only — Dock launcher hits GET /focus (see scripts/focus-dev.sh). */
-const DEV_FOCUS_PORT = 47174;
 /**
  * Localhost-only CDP endpoint for every session's embedded browser tool.
  * Fixed rather than dynamically probed for a free port, so it can be set via
  * `appendSwitch` synchronously before `app.whenReady()` (Electron requires
- * this switch as early as possible, ideally before any other `app` call) —
- * matches `DEV_FOCUS_PORT` above, a similar localhost-only fixed port. Chosen
- * to avoid colliding with Chrome's own common `--remote-debugging-port`
+ * this switch as early as possible, ideally before any other `app` call).
+ * Chosen to avoid colliding with Chrome's own common `--remote-debugging-port`
  * default (9222) in case the user also runs Chrome with that enabled.
  * Accepted trade-off (see docs/superpowers/specs/2026-09-19-embedded-session-browser-design.md#2):
  * this exposes every window in the app over CDP while any session's browser
@@ -155,55 +149,8 @@ const desktopShell = createDesktopShell({
   isDev,
   getMainWindow: () => mainWindow,
 });
-let devFocusServer: Server | null = null;
 /** Set once `wireIpc` constructs the real adapter — read by `createWindow`'s reload listener, see `hideAll`. */
 let embeddedBrowserPortForReload: EmbeddedBrowserPort | null = null;
-
-function writeDevLock(): void {
-  if (!isDev) return;
-  try {
-    writeFileSync(devLockPathValue, String(process.pid), 'utf8');
-  } catch {
-    // Non-fatal — focus-dev.sh falls back to port check.
-  }
-}
-
-function removeDevLock(): void {
-  if (!isDev) return;
-  try {
-    unlinkSync(devLockPathValue);
-  } catch {
-    // Already removed or never written.
-  }
-}
-
-function startDevFocusServer(): void {
-  if (!isDev || devFocusServer !== null) return;
-
-  devFocusServer = createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/focus') {
-      focusMainWindow();
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('ok');
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-
-  devFocusServer.listen(DEV_FOCUS_PORT, '127.0.0.1', () => {
-    writeDevLock();
-  });
-
-  devFocusServer.on('error', (error) => {
-    console.warn('[dev] focus server unavailable:', error.message);
-  });
-}
-
-function stopDevFocusServer(): void {
-  devFocusServer?.close();
-  devFocusServer = null;
-}
 
 interface IpcCallPayload {
   method: string;
@@ -1031,11 +978,6 @@ if (!gotSingleInstanceLock) {
     focusMainWindow();
   });
 
-  app.on('will-quit', () => {
-    stopDevFocusServer();
-    removeDevLock();
-  });
-
   app.on('window-all-closed', () => {
     // Dev: quit when the window closes so `npm run dev` restarts cleanly on macOS.
     // Prod macOS: keep the Dock icon alive until explicit Quit (platform convention).
@@ -1055,7 +997,6 @@ if (!gotSingleInstanceLock) {
     configureDevDock();
     applyDockIcon(app.dock, dockIconPath);
     createWindow();
-    startDevFocusServer();
 
     app.on('activate', () => {
       focusMainWindow();
