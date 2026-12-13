@@ -1,16 +1,14 @@
-import { useState, useSyncExternalStore } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Box, Popover, Tooltip, Typography } from '@mui/material';
 import { CircleAlert, GitBranch } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 import { AheadBehind, ChangesPill } from '../workspace/git/RepoMeta.js';
 import { RepoSyncControl, revealOnHover } from '../workspace/git/RepoSyncControl.js';
-import { gitStatusOptions } from '../../hooks/use-git.js';
 import { useFolderRouting } from '../../hooks/use-folder-routing.js';
-import { requestGitRepoFocus } from '../../lib/git-focus-store.js';
+import { useRepoFocus } from '../../hooks/use-repo-focus.js';
+import { useActiveWorkspace } from '../../hooks/use-workspaces.js';
 import { dispatchMenuCommand } from '../../lib/menu-commands.js';
-import { pickFocusRepo, sortDirtyFirst } from '../../lib/repo-focus.js';
-import { getShellStatus, subscribeShellStatus } from '../../lib/shell-status-store.js';
+import { sortDirtyFirst } from '../../lib/repo-focus.js';
 import type { GitStatus } from '../../../shared/git.js';
 
 type RepoStatus = Extract<GitStatus, { isRepo: true }>;
@@ -25,19 +23,15 @@ const compactAheadBehind = (head: RepoStatus['head']): string =>
   [head.ahead > 0 ? `↑${head.ahead}` : '', head.behind > 0 ? `↓${head.behind}` : ''].filter(Boolean).join(' ');
 
 /**
- * The footer's git state: the repo in focus (the active file's, else the first dirty one) and, on click, a popover
- * with every repo and its sync button. Same query keys as the Git view, so it adds no requests.
+ * The footer's git state: the repo in focus (the one pinned in the Git view, else the first dirty one) and, on click,
+ * a popover with every repo and its sync button. Same query keys and focus as the Git view, so it adds no requests.
  */
 export function GitFooterChip(): React.ReactElement | null {
   const routing = useFolderRouting();
-  const { activePath } = useSyncExternalStore(subscribeShellStatus, getShellStatus);
+  const { data: workspace } = useActiveWorkspace();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-
-  // A single-folder workspace queries the primary folder (`folder` omitted), like the Git view does.
-  const queries = useQueries({ queries: routing.folders.map((f) => gitStatusOptions(routing.multi ? f : undefined, false)) });
+  const { queries, focus, extraDirty, setFocus } = useRepoFocus({ workspaceId: workspace?.id, routing, gitPolling: false });
   const statuses = queries.map((q) => q.data);
-  const activeFolder = routing.multi ? (activePath === null ? undefined : routing.split(activePath).folder) : routing.folders[0];
-  const { focus, extraDirty } = pickFocusRepo({ folders: routing.folders, statuses, activeFolder });
 
   if (routing.folders.length === 0) return null;
 
@@ -57,7 +51,7 @@ export function GitFooterChip(): React.ReactElement | null {
   const close = (): void => setAnchor(null);
   const openRepo = (folder: string): void => {
     close();
-    requestGitRepoFocus(folder);
+    setFocus(folder);
     dispatchMenuCommand('view-git');
   };
 
@@ -84,6 +78,11 @@ export function GitFooterChip(): React.ReactElement | null {
           '&:hover': { bgcolor: 'action.hover' },
         }}
       >
+        {routing.multi && (
+          <Box component="span" data-testid="status-git-repo" sx={{ fontWeight: 600 }}>
+            {routing.aliases[focus] ?? focus}
+          </Box>
+        )}
         <Box component="span" data-testid="status-branch" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
           <Icon glyph={GitBranch} size={12} />
           {focusStatus.head.name ?? 'HEAD'}
@@ -165,7 +164,7 @@ export function GitFooterChip(): React.ReactElement | null {
           );
         })}
         <Box sx={{ borderTop: 1, borderColor: 'divider', mt: 0.5, px: 1.5, pt: 0.75, pb: 0.5, fontSize: '0.65rem', color: 'text.secondary' }}>
-          Clique numa linha para abrir na aba Git · ⟳ faz push/pull/publicar
+          Clique numa linha para focá-la na aba Git · ⟳ faz push/pull/publicar
         </Box>
       </Popover>
     </>

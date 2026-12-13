@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GitFooterChip } from '../../../../src/renderer/components/shell/GitFooterChip.js';
-import { getGitFocusRequest, resetGitFocusRequest } from '../../../../src/renderer/lib/git-focus-store.js';
+import { getFocusedRepo, resetFocusedRepo, setFocusedRepo } from '../../../../src/renderer/lib/repo-focus-store.js';
 import { onMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { publishShellStatus, resetShellStatus } from '../../../../src/renderer/lib/shell-status-store.js';
 import type { GitStatus } from '../../../../src/shared/git.js';
@@ -45,26 +45,28 @@ const render = () => renderWithShell(<GitFooterChip />);
 
 beforeEach(() => {
   call = mockApi();
-  resetGitFocusRequest();
+  resetFocusedRepo();
 });
 afterEach(() => {
   resetShellStatus();
-  resetGitFocusRequest();
+  resetFocusedRepo();
 });
 
 describe('GitFooterChip', () => {
-  it("shows the active file's repo with ahead and a dirty dot", async () => {
+  it('shows the pinned repo by name with ahead, a dirty dot and the other dirty repos', async () => {
+    setFocusedRepo('w1', B);
     setup([A, B], { [A]: repo({ name: 'main', dirty: 1 }), [B]: repo({ name: 'develop', ahead: 2, dirty: 1 }) });
-    publishShellStatus({ activePath: 'beta/src/x.ts' });
     render();
     await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent('develop'));
+    expect(screen.getByTestId('status-git-repo')).toHaveTextContent('beta');
     expect(screen.getByTestId('status-git-ahead')).toHaveTextContent('↑2');
     expect(screen.getByTestId('status-git-dirty')).toBeInTheDocument();
+    expect(screen.getByTestId('status-git-more')).toHaveTextContent('+1 repo');
   });
 
   it('shows only the branch name when clean and in sync', async () => {
+    setFocusedRepo('w1', B);
     setup([A, B], { [A]: repo(), [B]: repo({ name: 'develop' }) });
-    publishShellStatus({ activePath: 'beta/x.ts' });
     render();
     await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent(/^develop$/));
     expect(screen.queryByTestId('status-git-ahead')).not.toBeInTheDocument();
@@ -78,11 +80,12 @@ describe('GitFooterChip', () => {
     expect(screen.getByTestId('status-git-more')).toHaveTextContent('+1 repo');
   });
 
-  it('falls back to the first dirty repo when the active file belongs to no repo', async () => {
+  it('does not follow the active file: the focus stays where it was', async () => {
     setup([A, B], { [A]: repo(), [B]: repo({ name: 'develop', dirty: 1 }) });
-    publishShellStatus({ activePath: 'README.md' });
+    publishShellStatus({ activePath: 'alpha/x.ts' });
     render();
     await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent('develop'));
+    expect(screen.getByTestId('status-git-repo')).toHaveTextContent('beta');
   });
 
   it('shows the repo when the other folder has no git, and says so when none has', async () => {
@@ -127,7 +130,7 @@ describe('GitFooterChip', () => {
     expect(rows).toEqual(['git-popover-row-beta', 'git-popover-row-alpha']);
   });
 
-  it('opens the Git view on that repo when a row is clicked', async () => {
+  it('focuses that repo and opens the Git view when a row is clicked', async () => {
     setup([A, B], { [A]: repo(), [B]: repo({ dirty: 1 }) });
     const onView = vi.fn();
     const off = onMenuCommand('view-git', onView);
@@ -136,8 +139,9 @@ describe('GitFooterChip', () => {
     await userEvent.click(screen.getByTestId('status-git'));
     await userEvent.click(await screen.findByTestId('git-popover-row-alpha'));
     expect(onView).toHaveBeenCalledTimes(1);
-    expect(getGitFocusRequest()?.folder).toBe(A);
+    expect(getFocusedRepo('w1')).toBe(A);
     await waitFor(() => expect(screen.queryByTestId('git-popover')).not.toBeInTheDocument());
+    expect(screen.getByTestId('status-git-repo')).toHaveTextContent('alpha');
     off();
   });
 
@@ -175,14 +179,15 @@ describe('GitFooterChip', () => {
     setup([A], { [A]: repo({ name: 'main', dirty: 1 }) });
     render();
     await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent('main'));
+    expect(screen.queryByTestId('status-git-repo')).not.toBeInTheDocument();
     expect(call).toHaveBeenCalledWith('git.status', {});
     await userEvent.click(screen.getByTestId('status-git'));
     expect(await screen.findByTestId('git-popover')).toHaveTextContent('Repositórios · 1');
   });
 
   it('popover rows are never dimmed or marked: no "limpo", no dash, no side bar on the repo in focus', async () => {
+    setFocusedRepo('w1', B);
     setup([A, B], { [A]: repo({ dirty: 1 }), [B]: repo({ name: 'develop' }) });
-    publishShellStatus({ activePath: 'beta/x.ts' });
     render();
     await waitFor(() => expect(screen.getByTestId('status-branch')).toHaveTextContent('develop'));
     await userEvent.click(screen.getByTestId('status-git'));

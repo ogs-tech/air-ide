@@ -12,13 +12,22 @@ import type { GitStatus } from '../../../shared/git.js';
 interface ExplorerToolbarProps {
   status: { isPending: boolean; error: Error | null; data: GitStatus | undefined };
   actions: GitActions;
+  /** Before the branch: the repo selector in a multi-folder workspace. */
+  leading?: React.ReactNode;
+  /** The repo this toolbar acts on; omitted = the primary folder. */
+  folder?: string;
+  /** Names the repo in the branch picker's title when the workspace has several. */
+  folderLabel?: string;
 }
 
 export const GIT_NOT_FOUND_MESSAGE =
   'O git não foi encontrado no PATH. Instale o git (ex.: xcode-select --install ou Homebrew) e reabra o app.';
 
-/** The Git view's header: the branch on the left, sync (⟳ and its ⋯ menu) on the right. Staging and committing live in the sections below. */
-export function ExplorerToolbar({ status, actions }: ExplorerToolbarProps): React.ReactElement {
+/**
+ * The Git view's header: the repo selector (multi-folder) and the branch on the left, sync (⟳ and its ⋯ menu) on the
+ * right. Staging and committing live in the sections below.
+ */
+export function ExplorerToolbar({ status, actions, leading, folder, folderLabel }: ExplorerToolbarProps): React.ReactElement {
   const data = status.data;
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
 
@@ -60,6 +69,8 @@ export function ExplorerToolbar({ status, actions }: ExplorerToolbarProps): Reac
           open={branchAnchor !== null}
           onClose={() => setBranchAnchor(null)}
           head={data.head}
+          {...(folder !== undefined ? { folder } : {})}
+          {...(folderLabel !== undefined ? { folderLabel } : {})}
           actions={actions}
         />
       </>
@@ -71,6 +82,7 @@ export function ExplorerToolbar({ status, actions }: ExplorerToolbarProps): Reac
       data-testid="explorer-toolbar"
       sx={{ flexShrink: 0, height: PANEL_HEADER_HEIGHT, boxSizing: 'border-box', px: 1.25, borderBottom: 1, borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 0.5 }}
     >
+      {leading}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>{left}</Box>
       {data?.isRepo && <GitSyncButton status={data} actions={actions} />}
     </Box>

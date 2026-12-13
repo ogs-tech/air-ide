@@ -16,28 +16,32 @@ const dirty: GitStatus = {
 const noRepo: GitStatus = { isRepo: false };
 
 describe('pickFocusRepo', () => {
-  it('prefers the active folder when it is a repo, ignoring other dirty repos', () => {
-    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [dirty, clean], activeFolder: '/b' });
+  it('keeps the pinned folder even when another repo is dirty, and counts the dirty ones', () => {
+    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [dirty, clean], pinned: '/b' });
+    expect(r).toEqual({ focus: '/b', extraDirty: 1 });
+  });
+  it('keeps a pinned folder that has no git, so the view can offer to init it', () => {
+    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [clean, noRepo], pinned: '/b' });
     expect(r).toEqual({ focus: '/b', extraDirty: 0 });
   });
   it('falls to the first dirty repo and counts the other dirty ones', () => {
-    const r = pickFocusRepo({ folders: ['/a', '/b', '/c'], statuses: [clean, dirty, dirty], activeFolder: undefined });
+    const r = pickFocusRepo({ folders: ['/a', '/b', '/c'], statuses: [clean, dirty, dirty], pinned: null });
     expect(r).toEqual({ focus: '/b', extraDirty: 1 });
   });
   it('falls to the first repo when all are clean', () => {
-    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [clean, clean], activeFolder: undefined });
+    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [clean, clean], pinned: null });
     expect(r).toEqual({ focus: '/a', extraDirty: 0 });
   });
-  it('ignores an active folder that is not among the folders', () => {
-    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [clean, dirty], activeFolder: '/zzz' });
+  it('ignores a pin on a folder that left the workspace', () => {
+    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [clean, dirty], pinned: '/zzz' });
     expect(r).toEqual({ focus: '/b', extraDirty: 0 });
   });
   it('skips a non-repo first folder', () => {
-    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [noRepo, clean], activeFolder: undefined });
+    const r = pickFocusRepo({ folders: ['/a', '/b'], statuses: [noRepo, clean], pinned: null });
     expect(r).toEqual({ focus: '/b', extraDirty: 0 });
   });
-  it('returns null when nothing is a repo or statuses are pending', () => {
-    expect(pickFocusRepo({ folders: ['/a', '/b'], statuses: [noRepo, undefined], activeFolder: '/a' })).toEqual({ focus: null, extraDirty: 0 });
+  it('returns null when nothing is pinned and nothing is a repo or statuses are pending', () => {
+    expect(pickFocusRepo({ folders: ['/a', '/b'], statuses: [noRepo, undefined], pinned: null })).toEqual({ focus: null, extraDirty: 0 });
   });
 });
 

@@ -3,6 +3,7 @@ import { Folder } from 'lucide-react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExplorerPanelContent } from '../../../../src/renderer/components/workspace/ExplorerPanelContent.js';
+import { resetFocusedRepo } from '../../../../src/renderer/lib/repo-focus-store.js';
 import { fail, mockApi, ok, renderWithQuery, type CallSpy } from '../../test-utils.js';
 import type { GitFileChange, GitStatus } from '../../../../src/shared/git.js';
 import type { Workspace } from '../../../../src/shared/workspace.js';
@@ -79,6 +80,7 @@ function renderPanel(isHome = false, view: 'files' | 'git' | 'terminals' = 'file
 }
 
 beforeEach(() => {
+  resetFocusedRepo();
   call = mockApi();
   window.localStorage.clear();
   route();
@@ -701,77 +703,43 @@ describe('Multi-folder workspace', () => {
     expect(screen.getByTestId('folder-group-header')).toHaveTextContent('main');
   });
 
-  it('lists repositories: dirty folders open, clean ones collapsed, no-git as one line', async () => {
+  it('shows the repo in focus only, with one primary commit, and switches from the selector', async () => {
     routeMulti(statuses);
     renderMulti('git');
-    expect(await screen.findByTestId('git-repositories-header')).toHaveTextContent('Repositórios');
+    // web is the first dirty folder.
     await screen.findByTestId('git-change-changes-index.ts');
-    expect(within(screen.getByTestId('folder-git-web')).getByTestId('git-change-changes-App.tsx')).toBeInTheDocument();
-    expect(within(screen.getByTestId('folder-git-api')).getByTestId('git-change-staged-x.ts')).toBeInTheDocument();
-    // A clean folder stays collapsed until opened.
-    const infra = screen.getByTestId('folder-git-infra');
-    expect(infra).not.toHaveTextContent('limpo');
-    expect(within(infra).queryByTestId('git-clean')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByTestId('folder-git-infra-header'));
-    expect(within(infra).getByTestId('git-clean')).toBeInTheDocument();
-    // No init card in a multi-folder workspace.
-    expect(screen.queryByTestId('git-init-card')).not.toBeInTheDocument();
+    expect(screen.getByTestId('git-repo-selector-name')).toHaveTextContent('web');
+    expect(screen.getByTestId('git-repo-selector-more')).toHaveTextContent('+1');
+    expect(screen.queryByTestId('git-change-staged-x.ts')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('git-commit-open')).toHaveLength(1);
+    expect(screen.getByTestId('git-commit-open')).toHaveTextContent('Commit (0)');
+
+    await userEvent.click(screen.getByTestId('git-repo-selector'));
+    await userEvent.click(await screen.findByTestId('git-repo-option-api'));
+    expect(await screen.findByTestId('git-change-staged-x.ts')).toBeInTheDocument();
+    expect(screen.queryByTestId('git-change-changes-index.ts')).not.toBeInTheDocument();
+    expect(screen.getByTestId('git-commit-open')).toHaveTextContent('Commit (1)');
+    expect(screen.getByTestId('git-commit-open')).toBeEnabled();
   });
 
-  it('repo rows are never dimmed: a missing pill is what says clean', async () => {
-    routeMulti(statuses);
-    renderMulti('git');
-    await screen.findByTestId('git-change-changes-index.ts');
-    expect(screen.getByTestId('folder-git-infra-header')).not.toHaveStyle({ opacity: '0.6' });
-    expect(screen.getByTestId('folder-git-notes')).not.toHaveStyle({ opacity: '0.6' });
-    expect(screen.getByTestId('folder-git-notes')).toHaveTextContent('sem git · iniciar');
-    expect(screen.getByTestId('folder-git-infra')).not.toHaveTextContent(/M \d/);
-  });
-
-  it('highlights an expanded repo header and indents its content, only while expanded', async () => {
+  it('a clean repo in focus says so', async () => {
     routeMulti(statuses);
     renderMulti('git');
     await screen.findByTestId('git-change-changes-index.ts');
-    const header = screen.getByTestId('folder-git-infra-header');
-    const background = () => getComputedStyle(header).backgroundColor;
-    // jsdom keeps the last clicked element in :hover; clicking elsewhere leaves only the resting style.
-    const toggle = () => {
-      fireEvent.click(header);
-      fireEvent.click(document.body);
-      expect(header.matches(':hover')).toBe(false);
-    };
-    const collapsed = background();
-    toggle();
-    expect(background()).not.toBe(collapsed);
-    expect(screen.getByTestId('folder-git-infra-body')).toHaveStyle({ paddingLeft: '16px' });
-    toggle();
-    expect(background()).toBe(collapsed);
+    await userEvent.click(screen.getByTestId('git-repo-selector'));
+    await userEvent.click(await screen.findByTestId('git-repo-option-infra'));
+    expect(await screen.findByTestId('git-clean')).toBeInTheDocument();
   });
 
-  it('the repo name keeps its width over the branch', async () => {
+  it('initialises a folder without git once it is in focus', async () => {
     routeMulti(statuses);
     renderMulti('git');
     await screen.findByTestId('git-change-changes-index.ts');
-    expect(within(screen.getByTestId('folder-git-api-header')).getByTitle('/r/api')).toHaveStyle({ flexShrink: '0', maxWidth: '60%' });
-  });
-
-  it('commits per folder: "Commit (folder)…" is enabled only where something is staged', async () => {
-    routeMulti(statuses);
-    renderMulti('git');
-    await screen.findByTestId('git-change-changes-index.ts');
-    const web = within(screen.getByTestId('folder-git-web')).getByTestId('git-commit-open');
-    const api = within(screen.getByTestId('folder-git-api')).getByTestId('git-commit-open');
-    expect(web).toHaveTextContent('Commit (web)…');
-    expect(web).toBeDisabled();
-    expect(api).toHaveTextContent('Commit (api)…');
-    expect(api).toBeEnabled();
-  });
-
-  it('initialises a folder without git from its muted line', async () => {
-    routeMulti(statuses);
-    renderMulti('git');
-    await waitFor(() => expect(screen.getByTestId('folder-git-notes')).toHaveTextContent('sem git · iniciar'));
-    await userEvent.click(screen.getByTestId('folder-git-notes'));
+    await userEvent.click(screen.getByTestId('git-repo-selector'));
+    const notes = await screen.findByTestId('git-repo-option-notes');
+    expect(notes).toHaveTextContent('sem git');
+    await userEvent.click(notes);
+    await userEvent.click(await screen.findByTestId('git-init-card-btn'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('git.init', { folder: '/r/notes' }));
   });
 });

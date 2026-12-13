@@ -1,24 +1,15 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, Box, Skeleton, Tooltip, Typography } from '@mui/material';
-import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, CircleAlert, Folder, RefreshCw } from 'lucide-react';
-import { Icon } from '../../ds/Icon.js';
-import { SectionAction, SectionHeader } from '../../ds/ContainerChrome.js';
-import { ExplorerToolbar, GIT_NOT_FOUND_MESSAGE } from '../ExplorerToolbar.js';
-import { BranchPicker } from './BranchPicker.js';
-import { branchDisabledReason } from './GitBranchChip.js';
+import { Alert, Box, Typography } from '@mui/material';
+import { ExplorerToolbar } from '../ExplorerToolbar.js';
 import { CommitBar } from './CommitBar.js';
 import { DiscardConfirmDialog } from './DiscardConfirmDialog.js';
 import { GitChangesList } from './GitChangesList.js';
 import { GitErrorAlert } from './GitErrorAlert.js';
 import { GitInitCard } from './GitInit.js';
-import { RepoMeta } from './RepoMeta.js';
-import { RepoSyncControl, revealOnHover } from './RepoSyncControl.js';
+import { RepoSelector } from './RepoSelector.js';
 import { groupChanges } from './git-decorations.js';
 import { useGitActions } from './use-git-actions.js';
-import { gitStatusOptions, useGitStatus } from '../../../hooks/use-git.js';
-import { getGitFocusRequest, subscribeGitFocusRequest } from '../../../lib/git-focus-store.js';
-import { sortDirtyFirst } from '../../../lib/repo-focus.js';
+import { useGitStatus } from '../../../hooks/use-git.js';
+import { useRepoFocus } from '../../../hooks/use-repo-focus.js';
 import type { FolderRouting } from '../../../hooks/use-folder-routing.js';
 import type { GitDiffSource } from '../../../../shared/git.js';
 
@@ -27,21 +18,39 @@ interface GitViewProps {
   onOpenGitDiff: (args: { path: string; source: GitDiffSource }) => void;
 }
 
+interface RepoGitViewProps extends GitViewProps {
+  /** The repository shown; omitted = the primary folder (single-folder workspace). */
+  folder?: string;
+  /** Names the repo in the branch picker of a multi-folder workspace. */
+  folderLabel?: string;
+  /** Scopes the init card's dismissal. */
+  dismissKey: string | undefined;
+  /** Folder-relative path → workspace-relative, the form diff tabs use. */
+  toWorkspacePath: (path: string) => string;
+  /** The repo selector, in a multi-folder workspace. */
+  leading?: React.ReactNode;
+}
+
 /**
- * The Git view of a single-folder workspace: header (branch, sync), the
- * Staged and Changes sections, and one primary "Commit (n)" pinned at the
- * bottom. `workspaceId` is only for the init card's dismissal.
+ * One repository's Git view: header (repo selector, branch, sync), the Staged and Changes sections, and one primary
+ * "Commit (n)" pinned at the bottom.
  */
-export function SingleRepoGitView({ workspaceId, gitPolling, onOpenGitDiff }: GitViewProps & { workspaceId: string | undefined }): React.ReactElement {
-  const status = useGitStatus({ visible: gitPolling });
-  const actions = useGitActions();
+function RepoGitView({ folder, folderLabel, dismissKey, toWorkspacePath, leading, gitPolling, onOpenGitDiff }: RepoGitViewProps): React.ReactElement {
+  const status = useGitStatus({ visible: gitPolling, ...(folder !== undefined ? { folder } : {}) });
+  const actions = useGitActions(folder);
   const data = status.data;
   const repo = data?.isRepo ? data : null;
   const staged = repo ? groupChanges(repo.files).staged : [];
 
   return (
     <>
-      <ExplorerToolbar status={{ isPending: status.isPending, error: status.error, data }} actions={actions} />
+      <ExplorerToolbar
+        status={{ isPending: status.isPending, error: status.error, data }}
+        actions={actions}
+        leading={leading}
+        {...(folder !== undefined ? { folder } : {})}
+        {...(folderLabel !== undefined ? { folderLabel } : {})}
+      />
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {actions.error && <GitErrorAlert report={actions.error} onClose={actions.clearError} onPullAndRetry={actions.sync} />}
         {repo && repo.state !== 'clean' && (
@@ -53,10 +62,10 @@ export function SingleRepoGitView({ workspaceId, gitPolling, onOpenGitDiff }: Gi
           <GitChangesList
             files={repo.files}
             busy={actions.busy}
-            onStage={actions.stage}
-            onUnstage={actions.unstage}
-            onDiscard={actions.requestDiscard}
-            onOpenDiff={(path, source) => onOpenGitDiff({ path, source })}
+            onStage={(paths) => actions.stage(paths)}
+            onUnstage={(paths) => actions.unstage(paths)}
+            onDiscard={(files) => actions.requestDiscard(files)}
+            onOpenDiff={(path, source) => onOpenGitDiff({ path: toWorkspacePath(path), source })}
           />
         )}
         {repo?.truncated && (
@@ -64,194 +73,39 @@ export function SingleRepoGitView({ workspaceId, gitPolling, onOpenGitDiff }: Gi
             Mostrando os primeiros {repo.files.length} arquivos.
           </Typography>
         )}
-        {data && !data.isRepo && workspaceId !== undefined && <GitInitCard workspaceId={workspaceId} busy={actions.busy} onInit={actions.init} />}
+        {data && !data.isRepo && dismissKey !== undefined && <GitInitCard workspaceId={dismissKey} busy={actions.busy} onInit={actions.init} />}
       </Box>
-      {repo && <CommitBar variant="primary" stagedCount={staged.length} actions={actions} />}
+      {repo && <CommitBar stagedCount={staged.length} actions={actions} />}
       <DiscardConfirmDialog files={actions.pendingDiscard} onCancel={actions.cancelDiscard} onConfirm={actions.confirmDiscard} />
     </>
   );
 }
 
-interface RepoRowProps extends GitViewProps {
-  folder: string;
-  alias: string;
-  /** Folder-relative path → workspace-relative, the form diff tabs use. */
-  toWorkspacePath: (path: string) => string;
+/** The Git view of a single-folder workspace. `workspaceId` is only for the init card's dismissal. */
+export function SingleRepoGitView({ workspaceId, gitPolling, onOpenGitDiff }: GitViewProps & { workspaceId: string | undefined }): React.ReactElement {
+  return <RepoGitView dismissKey={workspaceId} toWorkspacePath={(path) => path} gitPolling={gitPolling} onOpenGitDiff={onOpenGitDiff} />;
 }
 
 /**
- * One folder of a multi-folder workspace. Dirty folders open with their
- * files; clean ones stay collapsed; a folder without git is a single
- * line that initialises it on click.
+ * The Git view of a multi-folder workspace: the same view as a single folder, for the repo in focus. The selector in
+ * the header switches repos and pins the choice for the workspace; the footer chip reads the same focus.
  */
-function RepoRow({ folder, alias, gitPolling, toWorkspacePath, onOpenGitDiff }: RepoRowProps): React.ReactElement {
-  const status = useGitStatus({ visible: gitPolling, folder });
-  const actions = useGitActions(folder);
-  // `null` follows the folder's state (dirty = open); a click pins the choice for this view.
-  const [override, setOverride] = useState<boolean | null>(null);
-  const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
-  const data = status.data;
-  const repo = data?.isRepo ? data : null;
-  const dirty = repo !== null && repo.files.length > 0;
-  const expanded = override ?? dirty;
-  const testId = `folder-git-${alias}`;
-  const rowRef = useRef<HTMLDivElement>(null);
-
-  // The footer popover asks for one repo to be opened (and brought into view).
-  const focusRequest = useSyncExternalStore(subscribeGitFocusRequest, getGitFocusRequest);
-  const requestedNonce = focusRequest?.folder === folder ? focusRequest.nonce : null;
-  const [handledNonce, setHandledNonce] = useState<number | null>(null);
-  if (requestedNonce !== null && requestedNonce !== handledNonce) {
-    setHandledNonce(requestedNonce);
-    setOverride(true);
-  }
-  useEffect(() => {
-    if (requestedNonce !== null) rowRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [requestedNonce]);
-
-  if (status.error) {
-    const message = status.error.message === 'GitNotFound' ? GIT_NOT_FOUND_MESSAGE : `Não foi possível ler o status: ${status.error.message}`;
-    return (
-      <Box data-testid={testId} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 1, py: 0.5 }}>
-        <Icon glyph={Folder} size={14} />
-        <Typography component="span" noWrap sx={{ fontSize: '0.8rem', flex: 1 }}>{alias}</Typography>
-        <Tooltip title={message}>
-          <Box component="span" role="img" aria-label={message} data-testid={`folder-git-error-${alias}`} sx={{ display: 'inline-flex', color: 'warning.main' }}>
-            <Icon glyph={CircleAlert} size={14} />
-          </Box>
-        </Tooltip>
-      </Box>
-    );
-  }
-  if (status.isPending || !data) {
-    return (
-      <Box data-testid={testId} sx={{ pl: 1.5, pr: 1, py: 0.75 }}>
-        <Skeleton variant="rounded" height={18} />
-      </Box>
-    );
-  }
-  if (!data.isRepo) {
-    return (
-      <Box
-        data-testid={testId}
-        role="button"
-        tabIndex={0}
-        aria-label={`Iniciar git em ${alias}`}
-        onClick={() => actions.init()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            actions.init();
-          }
-        }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 1, py: 0.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
-      >
-        <Icon glyph={Folder} size={14} />
-        <Typography component="span" noWrap sx={{ fontSize: '0.8rem' }}>{alias}</Typography>
-        <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary', ml: 'auto', flexShrink: 0 }}>sem git · iniciar</Typography>
-      </Box>
-    );
-  }
-
-  const staged = groupChanges(repo?.files ?? []).staged;
+export function RepositoriesView({ workspaceId, routing, gitPolling, onOpenGitDiff }: GitViewProps & { workspaceId: string | undefined; routing: FolderRouting }): React.ReactElement {
+  const { queries, focus, extraDirty, setFocus } = useRepoFocus({ workspaceId, routing, gitPolling });
+  // Until a status says which folder is a repo, show the first folder rather than an empty view.
+  const folder = focus ?? routing.folders[0] as string;
+  const alias = routing.aliases[folder] ?? folder;
   return (
-    <Box data-testid={testId} ref={rowRef}>
-      <Box
-        data-testid={`${testId}-header`}
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        onClick={() => setOverride(!expanded)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOverride(!expanded);
-          }
-        }}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, pl: 1, pr: 1, py: 0.5, cursor: 'pointer', bgcolor: expanded ? 'action.selected' : undefined, '&:hover': { bgcolor: expanded ? 'action.selected' : 'action.hover' }, ...revealOnHover }}
-      >
-        <Icon glyph={expanded ? ChevronDown : ChevronRight} size={14} />
-        <Icon glyph={Folder} size={14} />
-        <Typography component="span" noWrap sx={{ fontSize: '0.8rem', flexShrink: 0, maxWidth: '60%' }} title={folder}>{alias}</Typography>
-        <RepoMeta
-          status={data}
-          testId={`${testId}-meta`}
-          {...(branchDisabledReason(data.state, data.head) === undefined ? { onBranchClick: setBranchAnchor } : {})}
-        />
-        <RepoSyncControl folder={folder} status={data} />
-      </Box>
-      {/* Sibling of the header, not a child: portal events would bubble into its click-to-toggle. */}
-      <BranchPicker
-        anchorEl={branchAnchor}
-        open={branchAnchor !== null}
-        onClose={() => setBranchAnchor(null)}
-        head={data.head}
-        folder={folder}
-        folderLabel={alias}
-        actions={actions}
-      />
-      {expanded && repo && (
-        <Box data-testid={`${testId}-body`} sx={{ pl: 2 }}>
-          {actions.error && <GitErrorAlert report={actions.error} onClose={actions.clearError} onPullAndRetry={actions.sync} />}
-          {repo.state !== 'clean' && (
-            <Alert severity="warning" sx={{ mx: 1.5, mt: 1, mb: 1 }}>
-              {alias}: operação em andamento ({repo.state}). Resolva ou aborte pelo terminal.
-            </Alert>
-          )}
-          <GitChangesList
-            files={repo.files}
-            busy={actions.busy}
-            onStage={(paths) => actions.stage(paths)}
-            onUnstage={(paths) => actions.unstage(paths)}
-            onDiscard={(files) => actions.requestDiscard(files)}
-            onOpenDiff={(path, source) => onOpenGitDiff({ path: toWorkspacePath(path), source })}
-          />
-          {repo.truncated && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 1.5, py: 0.5 }}>
-              {alias}: mostrando os primeiros {repo.files.length} arquivos.
-            </Typography>
-          )}
-          {dirty && <CommitBar variant="link" stagedCount={staged.length} actions={actions} folderLabel={alias} />}
-        </Box>
-      )}
-      <DiscardConfirmDialog files={actions.pendingDiscard} onCancel={actions.cancelDiscard} onConfirm={actions.confirmDiscard} />
-    </Box>
-  );
-}
-
-/** The Git view of a multi-folder workspace: one list of repositories. Each folder is its own repository, so commit stays per folder. */
-export function RepositoriesView({ routing, gitPolling, onOpenGitDiff }: GitViewProps & { routing: FolderRouting }): React.ReactElement {
-  const queryClient = useQueryClient();
-  // Same query keys as each RepoRow's `useGitStatus`, so this adds no requests.
-  const statuses = useQueries({ queries: routing.folders.map((f) => gitStatusOptions(f, gitPolling)) });
-  const ordered = sortDirtyFirst(routing.folders, statuses.map((q) => q.data));
-  return (
-    <>
-      <SectionHeader
-        title="Repositórios"
-        level="view"
-        testId="git-repositories-header"
-        actions={
-          <SectionAction
-            label="Atualizar repositórios"
-            testId="git-repositories-refresh"
-            glyph={RefreshCw}
-            onClick={() => void queryClient.invalidateQueries({ queryKey: ['git'] })}
-          />
-        }
-      />
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {ordered.map((folder) => (
-          <RepoRow
-            key={folder}
-            folder={folder}
-            alias={routing.aliases[folder] as string}
-            gitPolling={gitPolling}
-            toWorkspacePath={(path) => routing.join(folder, path)}
-            onOpenGitDiff={onOpenGitDiff}
-          />
-        ))}
-      </Box>
-    </>
+    // `key`: switching repos remounts the body, so one repo's error, busy flag or discard dialog never shows on another.
+    <RepoGitView
+      key={folder}
+      folder={folder}
+      folderLabel={alias}
+      dismissKey={workspaceId === undefined ? undefined : `${workspaceId}:${folder}`}
+      toWorkspacePath={(path) => routing.join(folder, path)}
+      leading={<RepoSelector routing={routing} queries={queries} focus={folder} extraDirty={extraDirty} onSelect={setFocus} />}
+      gitPolling={gitPolling}
+      onOpenGitDiff={onOpenGitDiff}
+    />
   );
 }

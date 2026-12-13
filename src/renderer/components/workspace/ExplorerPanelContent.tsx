@@ -318,7 +318,7 @@ function WorkspaceExplorer({
       {view === 'search' && searchSection}
       {view === 'git' &&
         (multi ? (
-          <RepositoriesView routing={routing} gitPolling={gitPolling} onOpenGitDiff={onOpenGitDiff} />
+          <RepositoriesView workspaceId={workspace?.id} routing={routing} gitPolling={gitPolling} onOpenGitDiff={onOpenGitDiff} />
         ) : (
           <SingleRepoGitView workspaceId={workspace?.id} gitPolling={gitPolling} onOpenGitDiff={onOpenGitDiff} />
         ))}

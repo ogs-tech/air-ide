@@ -1,9 +1,9 @@
 import type { GitStatus } from '../../shared/git.js';
 
 export interface RepoFocus {
-  /** Folder of the repo the footer shows, or null when no folder is a repo. */
+  /** Folder of the repo in focus, or null when nothing is pinned and no folder is (yet) a repo. */
   focus: string | null;
-  /** Dirty repos beyond `focus`; only counted when the active file did not decide the focus. */
+  /** Repos with local changes other than `focus`. */
   extraDirty: number;
 }
 
@@ -12,24 +12,23 @@ type RepoStatus = Extract<GitStatus, { isRepo: true }>;
 const asRepo = (s: GitStatus | undefined): RepoStatus | undefined => (s?.isRepo === true ? s : undefined);
 const isDirty = (s: RepoStatus): boolean => s.files.length > 0;
 
-/** Decides which repo the footer shows: the active file's repo, else the first dirty one, else the first repo. `statuses[i]` belongs to `folders[i]`. */
+/**
+ * Decides which repo the Git view and the footer show: the folder the user pinned, else the first dirty repo,
+ * else the first repo. A pin on a folder that left the workspace is ignored. `statuses[i]` belongs to `folders[i]`.
+ */
 export function pickFocusRepo(input: {
   folders: string[];
   statuses: Array<GitStatus | undefined>;
-  activeFolder: string | undefined;
+  pinned: string | null;
 }): RepoFocus {
-  const { folders, statuses, activeFolder } = input;
+  const { folders, statuses, pinned } = input;
   const repos = folders.flatMap((folder, i) => {
     const status = asRepo(statuses[i]);
     return status === undefined ? [] : [{ folder, dirty: isDirty(status) }];
   });
-  if (activeFolder !== undefined && repos.some((r) => r.folder === activeFolder)) {
-    return { focus: activeFolder, extraDirty: 0 };
-  }
   const dirty = repos.filter((r) => r.dirty);
-  const first = dirty[0] ?? repos[0];
-  if (first === undefined) return { focus: null, extraDirty: 0 };
-  return { focus: first.folder, extraDirty: Math.max(0, dirty.length - (first.dirty ? 1 : 0)) };
+  const focus = pinned !== null && folders.includes(pinned) ? pinned : (dirty[0] ?? repos[0])?.folder ?? null;
+  return { focus, extraDirty: dirty.filter((r) => r.folder !== focus).length };
 }
 
 /** Stable: dirty repos first; everything else (clean, non-repo, pending) keeps its original order. */

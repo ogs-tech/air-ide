@@ -19,23 +19,23 @@ refresh button. **Ver alterações** on the overview just expands the Explorer i
 ![The Explorer's Git toolbar with staged changes](../../../assets/screenshots/use-the-git-panel/03-toolbar-staged.png)
 
 The workspace root must itself be the repository root. In a workspace with several folders, each folder is its
-own repository and git actions apply to the folder of the file or item you act on. In the Git view of such a workspace each repository is a row with its branch, `↑ahead ↓behind`, the `M n` changes pill and a sync button; **dirty repositories come first**, clean ones stay collapsed. For a folder that really has no repository, the
+own repository and git actions apply to the folder of the file or item you act on. The Git view of such a workspace shows **one repository at a time**, the one in focus, with the same sections and single **Commit** as a one-folder workspace. A selector at the start of its header names that repository and, when other repositories have changes, adds `+n`; open it to pick another (every folder is listed, dirty first, with its branch, `M n` changes pill or `sem git`). The pick is remembered per workspace and survives a restart. With nothing picked yet, the focus is the first repository with changes, else the first repository. For a folder that really has no repository, the
 toolbar shows a ⎇ icon whose popover offers **Inicializar** (`git init`), and a dismissible card at the
-bottom of the panel does the same. Dismissing the card is remembered per workspace.
+bottom of the panel does the same. Dismissing the card is remembered per workspace (per folder, in a multi-folder workspace).
 
 ## The footer: which repository am I on?
 
-The status bar's git chip shows the repository **in focus**: the one that owns the file (or diff) in front of you; with no file, or one outside every repository, the first repository with changes; with nothing dirty, the first repository.
+The status bar's git chip shows the repository **in focus** — the same one as the Git view's selector. Opening a file from another folder does not move it; only picking a repository (in the selector or in the popover below) does. In a multi-folder workspace the chip starts with the repository's name.
 
 | Chip | Meaning |
 |---|---|
 | `⎇ main` | Clean and in sync. |
 | `⎇ develop ↑2 ●` | Two commits to push (`↓n` for commits to pull) and local changes (the dot). |
-| `⎇ develop ● +1 repo` | No file decides the focus and another repository also has changes (`+2 repos`, …). |
+| `⎇ api develop ● +1 repo` | Multi-folder: `api` is in focus and one other repository also has changes (`+2 repos`, …). |
 | `HEAD` | Detached HEAD — no sync button. |
 | `Sem repositório git` | None of the workspace's folders is a repository. |
 
-Click the chip (or press Enter / Space on it) to open a popover with **every** repository, dirty first: branch, `↑↓` when it diverged from upstream, `M n` when there are changes (a row without it is clean) and, for a folder without git, `sem git`. A repository whose status could not be read shows a warning icon; the others still render. Clicking a row opens the Git view with that repository expanded. Hovering or focusing a row reveals a **⟳** that runs the repo's sync action (below) without leaving the popover; a failed sync leaves a warning icon with the message, and the button is disabled mid-merge/rebase. The chip does not appear at Início.
+Click the chip (or press Enter / Space on it) to open a popover with **every** repository, dirty first: branch, `↑↓` when it diverged from upstream, `M n` when there are changes (a row without it is clean) and, for a folder without git, `sem git`. A repository whose status could not be read shows a warning icon; the others still render. Clicking a row puts that repository in focus and opens the Git view on it. Hovering or focusing a row reveals a **⟳** that runs the repo's sync action (below) without leaving the popover; a failed sync leaves a warning icon with the message, and the button is disabled mid-merge/rebase. The chip does not appear at Início.
 
 ## Review changes
 
