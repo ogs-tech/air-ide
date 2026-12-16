@@ -45,6 +45,7 @@ const workspaceProps = (): CustomizationsListProps => ({
   onNewActionForEntity: vi.fn(),
   onOpenInstruction: vi.fn(),
   onNewActionForInstruction: vi.fn(),
+  onOpenPart: vi.fn(),
 });
 const homeProps = (): CustomizationsListProps => ({ ...workspaceProps(), isHome: true, localScope: undefined as never });
 const follows = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -378,5 +379,193 @@ describe('CustomizationsList — workspace plugins', () => {
     await user.click(pluginRow);
     await user.click(screen.getByTestId('tree-plugin-kind-demo-plugin-skill'));
     expect(await screen.findByTestId(row('local', 'demo-plugin:urn:skill:greet'))).toBeInTheDocument();
+  });
+});
+
+describe('CustomizationsList instruction parts', () => {
+  const part = (name: string, extra: Record<string, unknown> = {}) => ({
+    id: `personal:${name}`,
+    level: { scope: 'personal' },
+    name,
+    content: '',
+    absPath: `/x/${name}.md`,
+    target: `~/.air-ide/instructions/${name}.md`,
+    ownerUrn: 'urn:instruction:default',
+    order: 0,
+    usedByOthers: 0,
+    ...extra,
+  });
+  const parts = [part('tone'), part('commits', { usedByOthers: 2 }), part('old', { order: null })];
+  const chevron = (): HTMLElement => within(screen.getByTestId('personal-instruction-row')).getByRole('button', { name: /partes/i });
+
+  it('an instruction without parts renders no chevron', async () => {
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    const instructionRow = await screen.findByTestId('personal-instruction-row');
+    expect(within(instructionRow).queryByRole('button', { name: /partes/i })).not.toBeInTheDocument();
+  });
+
+  it('lists parts under the instruction and opens one', async () => {
+    respond({ 'instructionPart.list': parts });
+    const user = userEvent.setup();
+    const props = homeProps();
+    renderWithShell(<CustomizationsList {...props} />);
+    await user.click(await screen.findByTestId('instruction-part-row-personal:tone'));
+    expect(props.onOpenPart).toHaveBeenCalledWith(parts[0]);
+  });
+
+  it('the chevron collapses without opening; the name opens', async () => {
+    respond({ 'instructionPart.list': parts });
+    const user = userEvent.setup();
+    const props = homeProps();
+    renderWithShell(<CustomizationsList {...props} />);
+    await screen.findByTestId('instruction-part-row-personal:tone');
+    await user.click(chevron());
+    await waitFor(() => expect(screen.queryByTestId('instruction-part-row-personal:tone')).not.toBeInTheDocument());
+    expect(props.onOpenInstruction).not.toHaveBeenCalled();
+    await user.click(screen.getByText('Instruções globais'));
+    expect(props.onOpenInstruction).toHaveBeenCalled();
+  });
+
+  it.each([
+    [3, '3 partes'],
+    [1, '1 parte'],
+  ])('collapsed with %i, the row reads "%s"', async (count, text) => {
+    respond({ 'instructionPart.list': parts.slice(0, count) });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await screen.findByTestId('instruction-part-row-personal:tone');
+    expect(screen.getByTestId('personal-instruction-row')).not.toHaveTextContent(text);
+    await user.click(chevron());
+    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent(text);
+  });
+
+  it('an unmentioned, unlinked part reads "sem uso"', async () => {
+    respond({ 'instructionPart.list': parts });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    expect(await screen.findByTestId('instruction-part-row-personal:old')).toHaveTextContent('sem uso');
+    expect(screen.getByTestId('instruction-part-row-personal:tone')).not.toHaveTextContent('sem uso');
+  });
+
+  it('a linked part shows the count of other users', async () => {
+    respond({ 'instructionPart.list': parts });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    const linked = await screen.findByTestId('instruction-part-row-personal:commits');
+    expect(within(linked).getByRole('img', { name: 'Usada em 2 outras instruções' })).toHaveTextContent('2');
+  });
+
+  it('a broken reference shows "1 referência" on the instruction row', async () => {
+    respond({
+      'customization.status': {
+        items: { 'urn:instruction:default': { status: 'error', channels: {}, brokenParts: ['gone'] } },
+      },
+    });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await waitFor(() => expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('1 referência'));
+  });
+});
+
+describe('CustomizationsList part menu', () => {
+  const tone = {
+    id: 'personal:tone',
+    level: { scope: 'personal' },
+    name: 'tone',
+    content: '',
+    absPath: '/x/tone.md',
+    target: '~/.air-ide/instructions/tone.md',
+    ownerUrn: 'urn:instruction:default',
+    order: 0,
+    usedByOthers: 0,
+  };
+  const style = { ...tone, id: 'personal:style', name: 'style' };
+  const voice = { ...tone, id: 'personal:voice', name: 'voice', target: '~/.air-ide/instructions/voice.md' };
+  const users = [{ label: 'Instruções', place: 'Global' }];
+  const renameCalls = () => call.mock.calls.filter(([method]) => method === 'instructionPart.rename').map(([, params]) => params);
+
+  const startRename = async (user: ReturnType<typeof userEvent.setup>, typed: string): Promise<void> => {
+    await user.click(await screen.findByTestId('row-actions-instruction-part-row-personal:tone-btn'));
+    await user.click(screen.getByRole('menuitem', { name: 'Renomear' }));
+    const field = await screen.findByRole('textbox', { name: 'Novo nome da parte' });
+    await user.clear(field);
+    await user.type(field, `${typed}{Enter}`);
+  };
+  const setup = (usage: { users: unknown[]; unreachable: string[] }): void =>
+    respond({
+      'instructionPart.list': [tone, style],
+      'instructionPart.usage': usage,
+      'instructionPart.rename': { part: voice, updated: usage.users.length * 2, unreachable: [] },
+    });
+
+  it('the row menu offers Editar, Renomear and Excluir', async () => {
+    setup({ users: [], unreachable: [] });
+    const user = userEvent.setup();
+    const props = homeProps();
+    renderWithShell(<CustomizationsList {...props} />);
+    await user.click(await screen.findByTestId('row-actions-instruction-part-row-personal:tone-btn'));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Editar', 'Renomear', 'Excluir']);
+    await user.click(screen.getByRole('menuitem', { name: 'Editar' }));
+    expect(props.onOpenPart).toHaveBeenCalledWith(tone);
+  });
+
+  it('renaming an unused part renames without a dialog, slugging what was typed', async () => {
+    setup({ users: [], unreachable: [] });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await startRename(user, 'Vóice');
+    await waitFor(() =>
+      expect(renameCalls()).toEqual([{ level: tone.level, name: 'tone', newName: 'voice', updateLinks: true }]),
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Parte renomeada')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['style', 'Já existe uma parte com esse nome'],
+    ['***', 'Dê um nome à parte'],
+  ])('a name of "%s" shows its error and renames nothing', async (typed, message) => {
+    setup({ users: [], unreachable: [] });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await startRename(user, typed);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(renameCalls()).toEqual([]);
+  });
+
+  it('renaming a used part lists its users and changes nothing until confirmed', async () => {
+    setup({ users, unreachable: [] });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await startRename(user, 'voice');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('1 instrução aponta para tone.md.');
+    expect(renameCalls()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Renomear e atualizar links' }));
+    await waitFor(() =>
+      expect(renameCalls()).toEqual([{ level: tone.level, name: 'tone', newName: 'voice', updateLinks: true }]),
+    );
+    expect(await screen.findByText('Parte renomeada, 2 links atualizados')).toBeInTheDocument();
+  });
+
+  it('"Só renomear" leaves the links and "Cancelar" calls nothing', async () => {
+    setup({ users, unreachable: [] });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await startRename(user, 'voice');
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(renameCalls()).toEqual([]);
+    await startRename(user, 'voice');
+    await user.click(await screen.findByRole('button', { name: 'Só renomear' }));
+    await waitFor(() => expect(renameCalls()).toEqual([expect.objectContaining({ updateLinks: false })]));
+  });
+
+  it('Excluir hides the row at once and Desfazer restores it', async () => {
+    setup({ users: [], unreachable: [] });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await user.click(await screen.findByTestId('row-actions-instruction-part-row-personal:tone-btn'));
+    await user.click(screen.getByRole('menuitem', { name: 'Excluir' }));
+    expect(screen.queryByTestId('instruction-part-row-personal:tone')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+    expect(screen.getByTestId('instruction-part-row-personal:tone')).toBeInTheDocument();
+    expect(call.mock.calls.some(([method]) => method === 'instructionPart.delete')).toBe(false);
   });
 });

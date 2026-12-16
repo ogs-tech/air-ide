@@ -39,6 +39,8 @@ function parseTab(raw: unknown): PersistedTab | null {
       return isNonEmptyString(raw['path']) && hasKindIn(raw['source'], DIFF_SOURCE_KINDS)
         ? { id, kind: 'git-diff', path: raw['path'], source: raw['source'] as never }
         : null;
+    case 'part':
+      return isNonEmptyString(raw['partId']) ? { id, kind: 'part', partId: raw['partId'] } : null;
     case 'history':
       return { id, kind: 'history' };
     case 'config':

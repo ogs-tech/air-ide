@@ -1,8 +1,9 @@
 import { relative, sep } from 'node:path';
 import type { EntityKind } from '../../../shared/entity.js';
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
 
 export interface WatchedEntityTarget {
-  kind: EntityKind;
+  kind: EntityKind | 'instruction-part';
   name: string;
 }
 
@@ -10,7 +11,7 @@ export interface WatchedEntityTarget {
  * Reverse of `FsEntityRepository`'s private `fileFor`/instruction path
  * conventions — maps an absolute path a file watcher reports back under
  * `dataDir` to the entity it belongs to, or `null` for any path that isn't
- * one of the four canonical entity source files (a `meta.json` sidecar, an
+ * a canonical entity source file or an instruction part (a `meta.json` sidecar, an
  * unrelated file inside a skill's own directory, etc.).
  */
 export function mapFilePathToEntity(dataDir: string, absolutePath: string): WatchedEntityTarget | null {
@@ -27,11 +28,10 @@ export function mapFilePathToEntity(dataDir: string, absolutePath: string): Watc
   if (parts.length === 2 && (parts[0] === 'mcps' || parts[0] === 'hooks') && parts[1]!.endsWith('.json')) {
     return { kind: parts[0] === 'mcps' ? 'mcp' : 'hook', name: parts[1]!.slice(0, -'.json'.length) };
   }
-  if (parts.length === 2 && parts[0] === 'instructions' && parts[1] === 'default.md') {
-    return { kind: 'instruction', name: 'default' };
-  }
-  if (parts.length === 4 && parts[0] === 'instructions' && parts[1] === 'project' && parts[3] === 'INSTRUCTION.md') {
-    return { kind: 'instruction', name: parts[2]! };
+  if (parts.length === 2 && parts[0] === 'instructions' && parts[1]!.endsWith('.md') && !parts[1]!.startsWith('.')) {
+    // The main file's name lives in meta.json, not in its path.
+    if (parts[1] === MAIN_INSTRUCTION_FILE) return { kind: 'instruction', name: '' };
+    return { kind: 'instruction-part', name: parts[1]!.slice(0, -'.md'.length) };
   }
   return null;
 }

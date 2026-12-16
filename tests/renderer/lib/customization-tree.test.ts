@@ -15,6 +15,7 @@ import type { McpServer } from '../../../src/shared/mcp.js';
 import type { Hook } from '../../../src/renderer/hooks/use-hooks.js';
 import type { PluginListItemIpc } from '../../../src/shared/plugin-ipc-types.js';
 import type { DetectedEntity } from '../../../src/shared/detected.js';
+import { partId, type InstructionPart, type PartLevel } from '../../../src/shared/instruction-parts.js';
 
 const META = { version: '1.0.0', createdAt: '2026-01-01', updatedAt: '2026-01-01' };
 
@@ -146,6 +147,7 @@ function input(partial: Partial<TreeInput> = {}): TreeInput {
     hooks: [],
     plugins: [],
     detected: [],
+    parts: [],
     status: NONE,
     ...partial,
   };
@@ -753,5 +755,88 @@ describe('rowBadge', () => {
     };
     expect(channelsWith(item({ status }), 'error')).toEqual(['claude', 'cursor']);
     expect(channelsWith(item({ status }), 'draft')).toEqual([]);
+  });
+});
+
+const part = (name: string, level: PartLevel = { scope: 'workspace' }): InstructionPart => ({
+  id: partId(level, name),
+  level,
+  name,
+  content: '',
+  absPath: `/x/${name}.md`,
+  target: `.air-ide/instructions/${name}.md`,
+  ownerUrn: null,
+  order: null,
+  usedByOthers: 0,
+});
+
+const partsUnder = (tree: Tree, sectionId: 'local' | 'global' = 'local') =>
+  group(tree, 'instruction', sectionId)?.items.map((i) => [
+    i.name,
+    i.entity.kind === 'instruction' ? i.entity.parts.map((p) => p.name) : [],
+  ]);
+
+describe('buildCustomizationTree instruction parts', () => {
+  const MULTI: TreeOptions = { ...WS, multi: true, folders: ['/r/api'], aliases: { '/r/api': 'api' } };
+  const parts = [
+    part('shared'),
+    part('api-tests', { scope: 'workspace', folder: '/r/api' }),
+    part('tone', { scope: 'personal' }),
+  ];
+  const all = input({
+    instructions: [instruction('ws', { ws: 'ws1' })],
+    personalInstruction: instruction('default'),
+    parts,
+  });
+
+  it('nests parts under the instruction of their own level', () => {
+    const tree = buildCustomizationTree(all, MULTI);
+    expect(partsUnder(tree)).toEqual([
+      ['Instruções do workspace', ['shared']],
+      ['api', ['api-tests']],
+    ]);
+    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
+  });
+
+  it('lists a Global part even before Global has an instruction', () => {
+    const tree = buildCustomizationTree(input({ parts: [part('tone', { scope: 'personal' })] }), WS);
+    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
+  });
+
+  it('parts count in grandTotal and shown', () => {
+    const tree = buildCustomizationTree(all, MULTI);
+    // Two saved instructions plus three parts.
+    expect(tree.grandTotal).toBe(5);
+    expect(tree.shown).toBe(5);
+    expect(tree.totals.all).toBe(5);
+    expect(tree.totals.global).toBe(2);
+    expect(section(tree, 'global')?.count).toBe(2);
+  });
+
+  it('search matches a part and keeps its instruction as context', () => {
+    const tree = buildCustomizationTree(all, { ...MULTI, query: 'api-tests' });
+    expect(partsUnder(tree)).toEqual([['api', ['api-tests']]]);
+    expect(tree.shown).toBe(1);
+    expect(tree.totals.all).toBe(1);
+    expect(tree.matched).toBeGreaterThan(0);
+  });
+
+  it('a matching instruction brings all its parts', () => {
+    const tree = buildCustomizationTree(all, { ...MULTI, query: 'default' });
+    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
+  });
+
+  it('lists no part under a status filter', () => {
+    const tree = buildCustomizationTree(
+      { ...all, status: { 'urn:instruction:ws': err('claude') } },
+      { ...MULTI, filter: 'error' },
+    );
+    expect(partsUnder(tree)).toEqual([['Instruções do workspace', []]]);
+    expect(tree.shown).toBe(1);
+  });
+
+  it('parts keep the order they arrive in, not the alphabet', () => {
+    const tree = buildCustomizationTree(input({ parts: [part('zeta'), part('alpha')] }), WS);
+    expect(partsUnder(tree)).toEqual([['Instruções', ['zeta', 'alpha']]]);
   });
 });

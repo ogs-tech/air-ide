@@ -52,9 +52,9 @@ open.
 | `index.md` | `WorkspaceBootstrapService` | Static "this folder is managed by AIR IDE" marker. |
 | `skills/<name>/SKILL.md` | `FsEntityRepository` | Skill — YAML frontmatter + Markdown body. The whole `<name>/` dir is what gets symlinked. |
 | `agents/<name>.md` | `FsEntityRepository` | Agent — YAML frontmatter + system prompt. |
-| `instructions/default.md` | `FsEntityRepository` | The personal instruction (Global only). Frontmatter-free: the file *is* the body. |
-| `instructions/project/<slug>/INSTRUCTION.md` | `FsEntityRepository` | A workspace instruction body (frontmatter-free; workspace data dirs only — `project/` is a legacy dir name). |
-| `instructions/project/<slug>/meta.json` | `FsEntityRepository` | Its sidecar: description, version, timestamps, `scope: 'workspace'`, `scopeId`. |
+| `instructions/instructions.md` | `FsEntityRepository` | The instruction of this data dir (Global: the personal one). Frontmatter-free: the file *is* the body. |
+| `instructions/meta.json` | `FsEntityRepository` | Its sidecar: name, description, version, timestamps, `scope: 'workspace'`, `scopeId`. In Global it exists only while the instruction is turned off. |
+| `instructions/<part>.md` | `FsInstructionPartStore` | An instruction part: plain Markdown, reached through links, never synced. |
 | `open-editors.json` | `OpenEditorsService` | The Workbench tabs that were open in this data dir — references only (`PersistedTab`), rebuilt from disk on reload. A workspace's own file while it is open, Global's at Início. Hand-editable; malformed tabs are dropped on read. |
 | `attachments/` | `SessionService` | Images pasted into a session terminal, staged so the CLI can read them by path — in the open workspace's data dir, or Global's at Início. |
 

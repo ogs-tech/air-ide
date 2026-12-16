@@ -61,8 +61,10 @@ Where an entity's files live depends on its scope: a `personal` entity is stored
 
 `instruction` is stored **frontmatter-free**: the file is the body (`content`) verbatim so the assistant-facing target (`AGENTS.md`, `CLAUDE.md`) never has to strip YAML. The storage layout differs by scope:
 
-- **Personal** singleton (Global) → `instructions/default.md` (body only). Metadata (`description`, `metadata.*`) is defaulted on read; the legacy fallback `global-instructions/default.md` is still tolerated for backwards compatibility on `get`/`exists`.
-- **Workspace** (the workspace's data dir) → `instructions/project/<slug>/INSTRUCTION.md` for the body, `instructions/project/<slug>/meta.json` for the sidecar (`InstructionSidecar`: `description`, `version`, `createdAt`, `updatedAt`, `tags?`, `scope: 'workspace'`, `scopeId`). The `project/` directory name is legacy, kept to avoid churn. A sidecar without `scopeId` fails to parse — the old `repoPath`-only shape was rescoped once by the boot migration. Both files are written atomically; a slug dir with a body but no `meta.json` is treated as "not found" so partial writes don't poison the list.
+- One data dir holds **one instruction**: its body at `instructions/instructions.md`, plus one `.md` per [part](#instruction-parts) beside it.
+- **Personal** singleton (Global): metadata is defaulted on read; `instructions/meta.json` exists only while it is turned off (`{ "enabled": false }`).
+- **Workspace** (the workspace's data dir): `instructions/meta.json` is the sidecar (`InstructionSidecar`: `name`, `description`, `version`, `createdAt`, `updatedAt`, `tags?`, `scope: 'workspace'`, `scopeId`). A body written by hand, with no sidecar, is named after its folder. Both files are written atomically. Saving a second instruction into the same data dir is a `validation` error.
+- The former layouts (`instructions/default.md`, `instructions/project/<slug>/`, `global-instructions/default.md`) are moved once by `InstructionLayoutMigration`, with a backup under `~/.air-ide/_backups/`.
 
 The old dead fields (`activation`, `globs`) were removed; the on-disk model is exactly what's described above.
 
@@ -83,7 +85,7 @@ All three kinds share these fields (defined once in `entity-schema.ts`'s `entity
 | `metadata.createdAt` | string | yes | ISO 8601 datetime (e.g. `2026-05-04T12:00:00.000Z`). |
 | `metadata.updatedAt` | string | yes | ISO 8601 datetime. |
 | `metadata.tags` | array | no | Optional. Each tag must match `^[a-z0-9-]+$`. |
-| `enabled` | boolean | yes | `false` keeps the canonical copy but writes it to no channel (every destination removed); `true` syncs it. Written to disk **only when `false`** — absent = `true`, so existing files need no migration. Storage per kind: `skill`/`agent` frontmatter key `enabled: false`; workspace instruction `"enabled": false` in its `meta.json`; personal instruction a sidecar `instructions/default.meta.json` holding `{ "enabled": false }` (deleted when re-enabled, so `default.md` stays a clean body); `mcp`/`hook` the `enabled` JSON field. A disabled entity has no destinations, so the key never reaches a channel. Toggled by `entity.setEnabled`. |
+| `enabled` | boolean | yes | `false` keeps the canonical copy but writes it to no channel (every destination removed); `true` syncs it. Written to disk **only when `false`** — absent = `true`, so existing files need no migration. Storage per kind: `skill`/`agent` frontmatter key `enabled: false`; workspace instruction `"enabled": false` in its `meta.json`; personal instruction the sidecar `instructions/meta.json` holding `{ "enabled": false }` (deleted when re-enabled, so the body stays clean); `mcp`/`hook` the `enabled` JSON field. A disabled entity has no destinations, so the key never reaches a channel. Toggled by `entity.setEnabled`. |
 | `source` | object | yes | `{ kind: 'workspace' }` or `{ kind: 'plugin'; pluginId; provenance }`. Plugin-sourced entities reject `save`/`delete` (`OperationNotAllowedForOriginError`). |
 
 > Every kind's Zod schema uses `.passthrough()`, so unknown frontmatter keys are kept on `entity.ext` rather than rejected. Adapters and renderer code, however, only read the fields above.
@@ -109,18 +111,18 @@ Each kind's schema extends the common base. Only the differences are listed.
 ### `instruction`
 
 Split by `scopes[0]`: **Personal** is the machine-wide singleton (stored in Global), **Workspace** carries a
-`scopeId` resolved against a `Workspace` (stored in that workspace's data dir; any number per workspace) — see
+`scopeId` resolved against a `Workspace` (stored in that workspace's data dir; one per data dir) — see
 [Architecture](../../architecture/reference/architecture.md#global--workspace). Both are stored frontmatter-free.
 
 | Variant | `name` | `scopes` | `scopeId` |
 |---|---|---|---|
 | Personal (singleton) | must be the literal `default` | exactly `["personal"]` | must be absent |
-| Workspace (per `Workspace`) | any slug except `default` | exactly `["workspace"]` | required, references a `Workspace.id` |
+| Workspace (one per data dir) | any slug except `default` | exactly `["workspace"]` | required, references a `Workspace.id` |
 | Folder (multi-folder workspace) | any slug except `default`; the folder's alias by default | exactly `["workspace"]` | required, references a `Workspace.id` |
 
 A folder instruction is a workspace instruction with `folder` set — the same meaning as `Entity.folder`: the
 absolute path of a workspace folder. Like for skills and agents it is **derived from where the file is stored**
-(`<folder>/.air-ide/instructions/project/<slug>/`) and never written to `meta.json`. No `folder` = the
+(`<folder>/.air-ide/instructions/`) and never written to `meta.json`. No `folder` = the
 workspace-wide instruction. A urn is unique across the whole workspace, so a folder instruction's name must not
 collide with another instruction's (`folderInstructionName` in `src/shared/instruction-names.ts` appends
 `-folder` when the alias is taken, e.g. by the workspace-wide one seeded from the primary folder's name).
@@ -134,6 +136,20 @@ on the entity, only the id.
 Project-era data (`scopes: ['project']` entities, `repoPath`-only sidecars) is no longer read: the one-time
 boot migration (`WorkspaceModelMigration`) rescoped it to `workspace` and moved it into the target
 workspace's data dir — see `docs/technical/architecture/reference/architecture.md`'s "Global / Workspace" section.
+
+#### Instruction parts
+
+A **part** is a plain `.md` file beside `instructions.md`. It is not an entity: no sidecar, no urn, never
+synced to a channel. The agent reaches it only through a Markdown link in an instruction or in another part,
+such as `Read [testes](.air-ide/instructions/testes.md)`. The rules live in `src/shared/instruction-parts.ts`.
+
+- Name: `^[a-z0-9][a-z0-9-]*$`, up to 64 characters, never `instructions`.
+- Link target: relative to the folder when the part is inside it (`.air-ide/instructions/x.md`), otherwise
+  `~/...` (Global and a multi-folder workspace's shared set). That is the path the channel resolves from the
+  `CLAUDE.md` / `AGENTS.md` it reads.
+- A level can link to parts of its own and of the levels above it: folder → workspace → Global.
+- Deleting an instruction deletes its parts. A link to a missing file makes the instruction's status `error`,
+  with the names in `brokenParts`.
 
 ### `mcp`
 

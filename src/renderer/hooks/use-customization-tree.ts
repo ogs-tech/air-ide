@@ -4,6 +4,7 @@ import { useDetected } from './use-detected.js';
 import { useCustomizationStatus } from './use-customization-status.js';
 import { useFolderRouting } from './use-folder-routing.js';
 import { useHooks } from './use-hooks.js';
+import { useInstructionParts } from './use-instruction-parts.js';
 import { useInstructionsList, usePersonalInstruction } from './use-instructions.js';
 import { useMcpList } from './use-mcp-list.js';
 import { usePluginList } from './use-plugins.js';
@@ -41,6 +42,7 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
   const agents = useMemo(() => withProjectPlugins(ownAgents, isHome ? undefined : projectAgents), [ownAgents, projectAgents, isHome]);
   const instructions = useInstructionsList().data;
   const personalInstruction = usePersonalInstruction().data;
+  const parts = useInstructionParts().data;
   const mcps = useMcpList().data;
   const hooks = useHooks().data;
   const personalPlugins = usePluginList('personal').data;
@@ -65,6 +67,7 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
         hooks: hooks ?? EMPTY,
         plugins: [...(personalPlugins ?? []), ...(isHome ? [] : (projectPlugins ?? []))],
         detected: detected ?? EMPTY,
+        parts: parts ?? EMPTY,
         status,
       },
       {
@@ -79,5 +82,5 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
         ...(channel !== undefined ? { channel } : {}),
       },
     );
-  }, [skills, agents, instructions, personalInstruction, mcps, hooks, personalPlugins, projectPlugins, detected, status, stableRouting, isHome, scopeId, mcpMatchPath, query, filter, channel]);
+  }, [skills, agents, instructions, personalInstruction, parts, mcps, hooks, personalPlugins, projectPlugins, detected, status, stableRouting, isHome, scopeId, mcpMatchPath, query, filter, channel]);
 }

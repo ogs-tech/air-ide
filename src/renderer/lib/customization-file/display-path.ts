@@ -7,5 +7,5 @@ export function displayPath(kind: 'skill' | 'agent' | 'instruction', name: strin
   const file = name === '' ? 'nome' : name;
   if (kind === 'skill') return `${root}/skills/${file}/SKILL.md`;
   if (kind === 'agent') return `${root}/agents/${file}.md`;
-  return scope === 'personal' ? `${root}/instructions/default.md` : `${root}/instructions/project/${file}/INSTRUCTION.md`;
+  return `${root}/instructions/instructions.md`;
 }

@@ -93,6 +93,8 @@ export function isWorkspaceInstruction(entity: Instruction): boolean {
  * instructions. Personal instructions default this struct in memory.
  */
 export interface InstructionSidecar {
+  /** The workspace instruction's name; the personal one is always `default`. */
+  name?: string;
   description: string;
   version: string;
   tags?: string[];
@@ -123,7 +125,8 @@ export interface HookEntity extends Entity {
 }
 
 export interface EntityChangedEvent {
-  kind: EntityKind;
+  /** `instruction-part` is a part file, which is not an entity. */
+  kind: EntityKind | 'instruction-part';
   urn: string;
 }
 

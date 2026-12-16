@@ -1,4 +1,4 @@
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Download, Folder, ScrollText } from 'lucide-react';
 import { TreeRow } from '../ds/TreeRow.js';
@@ -14,6 +14,8 @@ import { callIpc, IpcCallError } from '../../lib/ipc.js';
 import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
 import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
 import { SessionStatusBadge } from '../SessionStatusBadge.js';
+import { emitPartsRemoved } from '../../lib/instruction-links/index.js';
+import { partId } from '../../../shared/instruction-parts.js';
 import { useImportDetected } from '../../hooks/use-detected.js';
 import type { DetectedEntity } from '../../../shared/detected.js';
 import type { Instruction } from '../../../shared/entity.js';
@@ -69,6 +71,24 @@ interface InstructionTreeRowProps {
   detected?: DetectedEntity | undefined;
   /** The row in the Customizações tree: its label (with the folder tag) and trailing tag. */
   item?: TreeItem;
+  /** Given only when the instruction has parts: the chevron that folds them, apart from the name that opens. */
+  partsToggle?: { count: number; expanded: boolean; onToggle: () => void };
+}
+
+const TAG_SX = { flexShrink: 0, fontSize: '0.75rem', whiteSpace: 'nowrap', mr: 0.5 } as const;
+
+/** How many references to missing parts this instruction holds; their names are the tooltip. */
+function BrokenReferences({ names }: { names: string[] }): React.ReactElement {
+  return (
+    <Typography
+      component="span"
+      data-testid="row-tag-broken"
+      title={`Referência quebrada: ${names.map((n) => `${n}.md`).join(', ')}`}
+      sx={{ ...TAG_SX, color: 'error.main' }}
+    >
+      {names.length === 1 ? '1 referência' : `${names.length} referências`}
+    </Typography>
+  );
 }
 
 /**
@@ -77,7 +97,7 @@ interface InstructionTreeRowProps {
  * same trailing action-icon treatment) so it reads as one more node rather
  * than a distinct UI concept.
  */
-export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item }: InstructionTreeRowProps): React.ReactElement {
+export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item, partsToggle }: InstructionTreeRowProps): React.ReactElement {
   const copy = ROW_COPY[kind];
   const rowTestId = testId ?? `${kind}-instruction-row`;
   const invalidate = useInvalidateInstructions();
@@ -140,6 +160,14 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
       message: `"${name}" excluído`,
       commit: async () => {
         await callIpc('instruction.delete', { name, removeSymlinks: true });
+        // The instruction's part files go with it.
+        const level = partId(
+          instruction.scopes[0] === 'workspace'
+            ? { scope: 'workspace', ...(instruction.folder !== undefined ? { folder: instruction.folder } : {}) }
+            : { scope: 'personal' },
+          '',
+        );
+        emitPartsRemoved((part) => partId(part.level, '') === level);
         await invalidate();
       },
     });
@@ -163,7 +191,14 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
         labelVariant="item"
         density="comfortable"
         mutedStyle={offered ? 'recede' : 'quiet'}
-        muted={instruction == null}
+        muted={instruction == null || (item?.entity.kind === 'instruction' && item.entity.context === true)}
+        {...(partsToggle
+          ? {
+              chevron: partsToggle.expanded ? ('expanded' as const) : ('collapsed' as const),
+              onChevronClick: partsToggle.onToggle,
+              chevronLabel: partsToggle.expanded ? 'Recolher partes' : 'Expandir partes',
+            }
+          : {})}
         onClick={() => onOpen(instruction ?? seed(), !instruction)}
         onContextMenu={(e) => {
           if (instruction) rowMenu.openMenu(e, instruction);
@@ -175,11 +210,19 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
             ? { actions: <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => offeredMenu.openMenu(e, offered)} /> }
             : {})}
         badge={
-          instruction ? (
-            item ? <RowSignal item={item} anchorUrn={instruction.urn} /> : <SessionStatusBadge anchor={{ kind: 'entity', urn: instruction.urn }} />
-          ) : offered ? (
-            <DetectedFile detected={offered} />
-          ) : undefined
+          <>
+            {partsToggle && !partsToggle.expanded && (
+              <Typography component="span" sx={{ ...TAG_SX, color: 'text.secondary' }}>
+                {partsToggle.count === 1 ? '1 parte' : `${partsToggle.count} partes`}
+              </Typography>
+            )}
+            {item?.status?.brokenParts?.length ? <BrokenReferences names={item.status.brokenParts} /> : null}
+            {instruction ? (
+              item ? <RowSignal item={item} anchorUrn={instruction.urn} /> : <SessionStatusBadge anchor={{ kind: 'entity', urn: instruction.urn }} />
+            ) : offered ? (
+              <DetectedFile detected={offered} />
+            ) : null}
+          </>
         }
       />
       <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={rowMenuActions} />

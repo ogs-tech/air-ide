@@ -22,7 +22,7 @@ let instructionPath: string;
 test.beforeAll(async () => {
   session = await launchApp({
     seed: (home) => {
-      instructionPath = join(home, '.air-ide', 'instructions', 'default.md');
+      instructionPath = join(home, '.air-ide', 'instructions', 'instructions.md');
       writeFile(instructionPath, SEED_INSTRUCTION);
     },
   });

@@ -24,6 +24,7 @@ describe('OpenEditorsService', () => {
         { id: 'terminal:t1', kind: 'terminal', terminalId: 't1' },
         { id: 'git-diff:index:a.ts', kind: 'git-diff', path: 'a.ts', source: { kind: 'index' } },
         { id: 'history', kind: 'history' },
+        { id: 'part:workspace:tests', kind: 'part', partId: 'workspace:tests' },
         { id: 'diagnostico', kind: 'area', area: 'diagnostico' },
         { id: 'config:language', kind: 'config', page: 'language' },
       ],

@@ -103,7 +103,7 @@ describe('ClaudeAdapter — end-to-end via AdapterManager.syncEntity', () => {
     const okResults = syncReport.filter((r) => r.adapter === 'claude' && r.status === 'ok');
     expect(okResults).toHaveLength(2);
 
-    const expectedTarget = '/workspace/instructions/project/acme/INSTRUCTION.md';
+    const expectedTarget = '/workspace/instructions/instructions.md';
     for (const dest of [
       '/repos/acme/.claude/CLAUDE.md',
       '/repos/acme/AGENTS.md',

@@ -29,7 +29,6 @@ on the first sync, and the Sync report tells you where. Copy anything you want t
 
 1. Switch to the workspace.
 2. In the **Workspace** group, click the **Instructions** row (or **+** → **Instruction**), write, **⌘S**.
-   Extra workspace instructions that already exist are nested under the row by name.
 
 Targets resolve to the workspace's primary folder: `<root>/.claude/CLAUDE.md` and `<root>/AGENTS.md`.
 
@@ -39,6 +38,33 @@ Only in a multi-folder workspace (see [Work with multi-folder workspaces](../../
 Click the folder's **Instructions · <folder>** row at the top of the **Workspace** section, write, **⌘S**. Targets are
 `<folder>/.claude/CLAUDE.md` and `<folder>/AGENTS.md` (plus `<folder>/.cursor/rules/<name>.mdc` with Cursor
 enabled). Inside a folder, the harness reads that folder's file and those of its parent directories.
+
+## Split a long instruction into parts
+
+A **part** is a file beside the instruction that the agent reads only because a link points to it.
+
+1. In the instruction, select the section to move (at least one whole line).
+2. Adjust the suggested name and click **Extrair parte**. The text becomes `Read [name](path)`.
+3. Press **⌘S**. The part is written and listed under **Instruções**; ⌘Z before saving undoes it all.
+
+## Link to a part
+
+Type `Read` and a space, or `[` anywhere, and choose from the list; typing filters it. After `[`, **Criar
+parte** starts a new, empty one. A folder can use the workspace's and Global's parts; a workspace can use
+Global's. **⌘ click** a link to open the part in its own tab; hover it for a preview.
+
+The list's row menu renames a part or deletes it. When other texts point to it, renaming asks whether to
+update their links. A link to a part that no longer exists turns red: hover it to recreate the file or
+remove the link. A part that nothing mentions reads **sem uso** — the agent does not know it exists.
+
+## `Read` or `When relevant, read`
+
+- `Read [testes](…)` asks the agent to read the part in every conversation. Safer, and it costs more tokens.
+- `When relevant, read [testes](…)` leaves the choice to the agent. Cheaper, and it may not read it.
+
+Neither is guaranteed: a part is a file the agent has to open. Rules that must always apply belong in the
+instruction's own text. Claude may also ask for permission to read a part outside the folder it runs in
+(Global's parts).
 
 ## Existing files are never overwritten
 
@@ -53,8 +79,8 @@ the original is backed up under `~/.air-ide/_backups/` before being replaced.
 ## Remove a workspace instruction
 
 Right-click its **Instructions** row → **Excluir**. The row hides at once; when the toast's **Desfazer** window
-ends, the instruction file and its links are deleted. The Global instruction cannot be deleted, only emptied or
-turned off (**Desativar**, stored in `~/.air-ide/instructions/default.meta.json`). Inside a workspace the Global
+ends, the instruction file, its parts and its links are deleted. The Global instruction cannot be deleted, only emptied or
+turned off (**Desativar**, stored in `~/.air-ide/instructions/meta.json`). Inside a workspace the Global
 row is read-only (edit it from Início).
 
 ## Set the reply language for every session

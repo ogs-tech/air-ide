@@ -17,6 +17,7 @@ import { mockApi } from '../../test-utils.js';
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
 import { confirmDiscardUnsavedTabs } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
+import { emitPartsRemoved, openPart as emitPartOpen } from '../../../../src/renderer/lib/instruction-links/index.js';
 
 // A session opens as a Workbench canvas tab (SessionPanel), which opens a
 // real xterm Terminal — same lightweight mocks as
@@ -1863,5 +1864,85 @@ describe('Explorer Panel — re-reading the disk', () => {
     await user.click(screen.getByTestId('workspace-refresh-files'));
 
     await waitFor(() => expect(callsTo('workspace.readFile')).toBeGreaterThan(readsBefore));
+  });
+});
+
+describe('WorkspaceScreen instruction part tabs', () => {
+  const part = {
+    id: 'workspace:tests',
+    level: { scope: 'workspace' },
+    name: 'tests',
+    content: 'Run the tests.',
+    absPath: '/repos/acme/.air-ide/instructions/tests.md',
+    target: '.air-ide/instructions/tests.md',
+    ownerUrn: null,
+    order: 0,
+    usedByOthers: 0,
+  };
+  const style = { ...part, id: 'workspace:style', name: 'style' };
+  const openPart = async (user: ReturnType<typeof userEvent.setup>, id: string): Promise<void> => {
+    await screen.findByTestId('workspace-files-panel');
+    await user.click(await screen.findByTestId(`instruction-part-row-${id}`, {}, { timeout: 5000 }));
+  };
+  const tabIds = (): string[] =>
+    screen.queryAllByTestId(OPEN_TAB_BUTTONS).map((tab) => tab.dataset['testid']!.replace('workbench-tab-', ''));
+
+  beforeEach(() => {
+    vi.mocked(ipc.callIpc).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'instructionPart.list') return [part, style];
+      if (method === 'instructionPart.usage') return { users: [], unreachable: [] };
+      if (method === 'instructionPart.rename') {
+        return { part: { ...part, id: 'workspace:specs', name: 'specs', target: '.air-ide/instructions/specs.md' }, updated: 0, unreachable: [] };
+      }
+      if (['workspace.listDir', 'session.list', 'browser.list', 'instruction.list', 'skill.list', 'agent.list'].includes(method)) return [];
+      return undefined;
+    });
+  });
+
+  it('opens a part right after the current tab, once', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await openPart(user, 'workspace:tests');
+    await openPart(user, 'workspace:style');
+    await user.click(screen.getByTestId('workbench-tab-part:workspace:tests'));
+    await openPart(user, 'workspace:style');
+    await openPart(user, 'workspace:tests');
+    expect(tabIds()).toEqual(['part:workspace:tests', 'part:workspace:style']);
+    expect(screen.getAllByText('Acme › Instruções › tests.md').length).toBeGreaterThan(0);
+  });
+
+  it('an open tab follows a rename', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await openPart(user, 'workspace:tests');
+    await user.click(screen.getByTestId('row-actions-instruction-part-row-workspace:tests-btn'));
+    await user.click(screen.getByRole('menuitem', { name: 'Renomear' }));
+    const field = await screen.findByRole('textbox', { name: 'Novo nome da parte' });
+    await waitFor(() => expect(field).toHaveFocus());
+    // No click first: without layout the resizable panels take every click for a separator and steal the focus.
+    await user.type(field, 'specs{Enter}', { skipClick: true, initialSelectionStart: 0, initialSelectionEnd: 5 });
+    expect((await screen.findAllByText('Acme › Instruções › specs.md')).length).toBeGreaterThan(0);
+    expect(tabIds()).toHaveLength(1);
+  });
+
+  it('a link opens its part right after the current tab, which stays open', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await openPart(user, 'workspace:tests');
+    await openPart(user, 'workspace:style');
+    await user.click(screen.getByTestId('workbench-tab-part:workspace:tests'));
+    act(() => emitPartOpen({ ...part, id: 'workspace:deploy', name: 'deploy' } as never));
+    await waitFor(() =>
+      expect(tabIds()).toEqual(['part:workspace:tests', 'part:workspace:deploy', 'part:workspace:style']),
+    );
+  });
+
+  it('closes the part tabs of a deleted level', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await openPart(user, 'workspace:tests');
+    act(() => emitPartsRemoved((p) => p.level.scope === 'workspace'));
+    await waitFor(() => expect(tabIds()).toEqual([]));
   });
 });

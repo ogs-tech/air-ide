@@ -21,6 +21,7 @@ import {
   type WorkspaceScopedServices,
 } from './application/workspace-scoped-services.js';
 import { WorkspaceModelMigration } from './application/services/workspace-model-migration.js';
+import { InstructionLayoutMigration } from './application/services/instruction-layout-migration.js';
 import { FsEntityRepository } from './infrastructure/entity/fs-entity-repository.js';
 import type { WorkspaceActivation } from './ipc/workspace-handlers.js';
 import { DomainError } from './domain/errors.js';
@@ -216,18 +217,48 @@ async function wireIpc(): Promise<void> {
   const workspaceService = new WorkspaceService(workspaceRegistry, clock, workspaceBootstrap, home, nodeFsAdapter);
   const globalEntities = { repository: new FsEntityRepository(workspacePath, 'personal'), dataDir: workspacePath };
 
+  const layoutMigration = new InstructionLayoutMigration(nodeFsAdapter, clock, join(workspacePath, '_backups'));
+  /** One level to the flat instructions layout. A failure leaves the old files in place. */
+  const migrateInstructions = async (dataDir: string, root: string | null): Promise<boolean> => {
+    try {
+      const result = await layoutMigration.run({ dataDir, root });
+      if (root !== null) await layoutMigration.removeStaleCursorRules(root, result.demoted);
+      return result.migrated;
+    } catch (error) {
+      console.error('[migration] instruction layout failed for', dataDir, error);
+      return false;
+    }
+  };
+  const globalInstructionsMoved = await migrateInstructions(workspacePath, null);
+
   /** Bootstraps (self-heals) the workspace's data dir — a no-op scope at Início. */
   const scopeFor = async (workspace: Workspace | null): Promise<ActiveWorkspaceScope | null> => {
     if (workspace === null) return null;
     const dataDir = workspaceDataDir(workspace.rootPath);
     await workspaceBootstrap.create(dataDir);
     const folders = workspaceFolders(workspace);
-    if (folders.length === 1) return { workspace, dataDir };
-    // Several folders: each keeps its own data dir; the workspace's shared set lives under Global.
-    for (const folder of folders.slice(1)) await workspaceBootstrap.create(workspaceDataDir(folder));
-    const sharedDataDir = join(workspaceHomePath(home, workspace.id), 'data');
-    await workspaceBootstrap.create(sharedDataDir);
-    return { workspace, dataDir, sharedDataDir };
+    const levels: { dataDir: string; root: string }[] = [{ dataDir, root: workspace.rootPath }];
+    let scope: ActiveWorkspaceScope = { workspace, dataDir };
+    if (folders.length > 1) {
+      // Several folders: each keeps its own data dir; the workspace's shared set lives under Global.
+      for (const folder of folders.slice(1)) {
+        await workspaceBootstrap.create(workspaceDataDir(folder));
+        levels.push({ dataDir: workspaceDataDir(folder), root: folder });
+      }
+      const sharedDataDir = join(workspaceHomePath(home, workspace.id), 'data');
+      await workspaceBootstrap.create(sharedDataDir);
+      levels.push({ dataDir: sharedDataDir, root: workspaceHomePath(home, workspace.id) });
+      scope = { workspace, dataDir, sharedDataDir };
+    }
+    let moved = false;
+    for (const level of levels) moved = (await migrateInstructions(level.dataDir, level.root)) || moved;
+    // The links the channels read still point at the old files.
+    if (moved) {
+      await buildWorkspaceScopedServices(scope, sharedDeps)
+        .adapterManager.syncAll({})
+        .catch((error: unknown) => console.error('[migration] adapter sync failed for', workspace.rootPath, error));
+    }
+    return scope;
   };
   let activeWorkspace = await workspaceService.getActive();
 
@@ -390,6 +421,7 @@ async function wireIpc(): Promise<void> {
       const lists = await Promise.all((['skill', 'agent', 'instruction'] as const).map((kind) => entityService.list(kind)));
       return lists.flat();
     },
+    brokenReferences: () => workspaceScoped.instructionPartService.brokenReferences(),
     clock,
   });
 
@@ -461,7 +493,7 @@ async function wireIpc(): Promise<void> {
     commitMessageGeneratorFor: (cwd: string) => new ClaudeCliCommitMessageGenerator({ cwd }),
   };
 
-  if (migration.migrated) await syncAfterMigration(migration.touchedWorkspaceIds);
+  if (migration.migrated || globalInstructionsMoved) await syncAfterMigration(migration.touchedWorkspaceIds);
 
   const initialScope = await scopeFor(activeWorkspace);
   let workspaceScoped: WorkspaceScopedServices = buildWorkspaceScopedServices(initialScope, sharedDeps);
@@ -728,6 +760,7 @@ async function wireIpc(): Promise<void> {
     agentService: workspaceScoped.agentService,
     hookService,
     instructionService: workspaceScoped.instructionService,
+    instructionPartService: workspaceScoped.instructionPartService,
     sessionService,
     externalSessions: externalSessionHandlers,
     channelSetup,

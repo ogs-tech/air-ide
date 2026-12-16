@@ -571,6 +571,22 @@ describe('SessionService output buffering', () => {
     expect(service.list()[0]).not.toHaveProperty('outputBuffer');
   });
   describe('adoptConversation', () => {
+    it('gives a conversation that ran in a multi-folder helper dir its folders back', async () => {
+      const { service, claudeSession, fs } = setup({ extraFolders: ['/repos/api'] });
+      fs.readdir.mockResolvedValue(['.claude', 'api', 'ws']);
+      fs.lstat.mockResolvedValue({ kind: 'symlink' });
+      fs.readlink.mockImplementation(async (path: string) => `/repos/${path.split('/').pop()}`);
+      fs.pathExists.mockResolvedValue(true);
+
+      await service.adoptConversation({
+        conversationId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        cwd: '/home/u/.air-ide/workspaces/ws-1/sessions/0123456789',
+        label: 'Multi-folder',
+      });
+
+      expect(claudeSession.spawnCalls[0]?.opts.addDirs).toEqual(['/repos/api', '/repos/ws']);
+    });
+
     it('registers a conversation that only existed on disk as an ordinary live session', async () => {
       const { service, claudeSession } = setup();
 

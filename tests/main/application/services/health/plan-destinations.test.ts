@@ -120,7 +120,7 @@ describe('AdapterManager.planDestinations', () => {
     // The one instruction entity fans out to two planned symlinks, both sourced
     // from the single instruction file in the workspace.
     expect(plan).toHaveLength(2);
-    expect(plan.every((p) => p.source === '/ws/instructions/default.md')).toBe(true);
+    expect(plan.every((p) => p.source === '/ws/instructions/instructions.md')).toBe(true);
     const destinations = plan.map((p) => p.destination).sort();
     expect(destinations).toEqual(['/home/u/.claude/CLAUDE.md', '/home/u/AGENTS.md']);
   });

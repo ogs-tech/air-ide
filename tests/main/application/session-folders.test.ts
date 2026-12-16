@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { prepareMultiFolderCwd } from '../../../src/main/application/session-folders.js';
+import { prepareMultiFolderCwd, sessionFoldersOf } from '../../../src/main/application/session-folders.js';
 
 type Node = { kind: 'symlink'; target: string } | { kind: 'file' } | { kind: 'directory' };
 
@@ -102,5 +102,26 @@ describe('prepareMultiFolderCwd', () => {
     const { fs, nodes } = memfs({ [`${first}/web`]: { kind: 'file' } });
     await prepareMultiFolderCwd(fs, '/h/ws', ['/r/web', '/r/api']);
     expect(nodes.get(`${first}/web`)).toEqual({ kind: 'file' });
+  });
+});
+
+describe('sessionFoldersOf', () => {
+  const root = '/h/workspaces';
+
+  it('reads back the folders a helper dir links to', async () => {
+    const { fs } = memfs({ '/r/web': { kind: 'directory' }, '/r/api': { kind: 'directory' } });
+    const cwd = await prepareMultiFolderCwd(fs, `${root}/ws-1`, ['/r/web', '/r/api']);
+    expect(await sessionFoldersOf(fs, root, cwd)).toEqual(['/r/api', '/r/web']);
+  });
+
+  it('leaves out a folder that no longer exists', async () => {
+    const { fs } = memfs({ '/r/api': { kind: 'directory' } });
+    const cwd = await prepareMultiFolderCwd(fs, `${root}/ws-1`, ['/r/gone', '/r/api']);
+    expect(await sessionFoldersOf(fs, root, cwd)).toEqual(['/r/api']);
+  });
+
+  it('is empty for a directory that is not a helper dir', async () => {
+    const { fs } = memfs({ '/r/sessions/abc/link': { kind: 'symlink', target: '/r/api' }, '/r/api': { kind: 'directory' } });
+    expect(await sessionFoldersOf(fs, root, '/r/sessions/abc')).toEqual([]);
   });
 });

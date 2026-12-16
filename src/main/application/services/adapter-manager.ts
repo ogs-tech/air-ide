@@ -1,3 +1,4 @@
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
 import { join } from 'node:path';
 import type { SyncResult, SyncResultDetails } from '../../../shared/sync-result.js';
 import type { Entity } from '../../../shared/entity.js';
@@ -601,14 +602,7 @@ export class AdapterManager {
     const dataDir = this.deps.entityDataDir(entity);
     if (entity.kind === 'skill') return join(dataDir, 'skills', entity.name);
     if (entity.kind === 'agent') return join(dataDir, 'agents', `${entity.name}.md`);
-    if (entity.kind === 'instruction') {
-      // Personal singleton lives at instructions/default.md; workspace instructions
-      // live at instructions/project/<slug>/INSTRUCTION.md (see FsEntityRepository).
-      if (entity.name === 'default' && entity.scopes[0] === 'personal') {
-        return join(dataDir, 'instructions', 'default.md');
-      }
-      return join(dataDir, 'instructions', 'project', entity.name, 'INSTRUCTION.md');
-    }
+    if (entity.kind === 'instruction') return join(dataDir, 'instructions', MAIN_INSTRUCTION_FILE);
     // mcp / hook are never linked: their adapters only emit merge/skip destinations.
     return '';
   }

@@ -20,6 +20,8 @@ export interface ChannelStatus {
 export interface ItemStatus extends ChannelStatus {
   /** Per channel that has a say; a disabled item has none (it goes nowhere). */
   channels: Partial<Record<ChannelId, ChannelStatus>>;
+  /** An instruction's links to parts that no longer exist. */
+  brokenParts?: string[];
 }
 
 export interface CustomizationStatusReport {

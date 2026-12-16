@@ -100,6 +100,9 @@ import {
 } from '../../hooks/use-file-browser.js';
 import { useHealthReport } from '../../hooks/use-health-report.js';
 import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
+import { InstructionPartPage } from '../../components/workspace/InstructionPartPage.js';
+import { onPartOpenRequest, onPartRenamed, onPartsRemoved } from '../../lib/instruction-links/index.js';
+import type { InstructionPart } from '../../../shared/instruction-parts.js';
 import { isPersonalInstruction } from '../../../shared/entity.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
 import type { SessionAnchor, SessionOpenTarget, SessionReplacedEvent, SessionSnapshot, SessionSnapshotWithOutput } from '../../../shared/session.js';
@@ -115,7 +118,7 @@ import { isNotePath } from '../../lib/note-path.js';
 import { registerExternalFileOpener, registerFileOpener } from '../../lib/file-opener.js';
 import { revealInEditor, type RevealTarget } from '../../lib/editor-navigation.js';
 import { noteRecentFile } from '../../lib/recent-files-store.js';
-import { Copy, FolderSearch, NotebookText, Plus, History as HistoryGlyph, Pin, PinOff, X as XGlyph } from 'lucide-react';
+import { Copy, FolderSearch, NotebookText, Plus, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
 import { isForeignSessionTab, restoreTabs, toPersisted, type EntityKind, type OpenTab, type RestoreContext } from './open-tabs.js';
 
 function errorMessage(err: unknown): string {
@@ -125,16 +128,18 @@ function errorMessage(err: unknown): string {
 /** Reads what still exists, to check a saved tab against. Anything unreachable (no terminals at Início) counts as gone. */
 async function loadRestoreContext(): Promise<RestoreContext> {
   const settled = async <T,>(call: Promise<T>, fallback: T): Promise<T> => call.catch(() => fallback);
-  const [skills, agents, instructions, terminals, sessions] = await Promise.all([
+  const [skills, agents, instructions, parts, terminals, sessions] = await Promise.all([
     settled(callIpc<Skill[]>('skill.list', { scope: 'personal' }), []),
     settled(callIpc<Agent[]>('agent.list', { scope: 'personal' }), []),
     settled(callIpc<Instruction[]>('instruction.list', {}), []),
+    settled(callIpc<InstructionPart[]>('instructionPart.list', {}), []),
     settled(callIpc<TerminalSnapshot[]>('terminal.list'), []),
     settled(callIpc<SessionSnapshot[]>('session.list'), []),
   ]);
   const entities = [...skills, ...agents, ...instructions];
   return {
     entitiesByUrn: new Map(entities.map((e) => [e.urn, e])),
+    partsById: new Map((Array.isArray(parts) ? parts : []).map((p) => [p.id, p])),
     terminalIds: new Set(terminals.map((t) => t.terminalId)),
     sessionIds: new Set(sessions.map((s) => s.sessionId)),
     fileExists: (relPath) => callIpc('workspace.readFile', { path: relPath }).then(() => true, () => false),
@@ -151,19 +156,23 @@ const OVERVIEW_TAB_ID = 'overview';
 
 /** Tabs that can hold unsaved work, and so need a discard guard before closing. */
 function isDirty(tab: OpenTab): boolean {
-  return (tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction') && tab.dirty === true;
+  return (
+    (tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part') &&
+    tab.dirty === true
+  );
 }
 
 /** What the unsaved-changes dialog calls a tab: the file name, or the entity's name. */
 function dirtyTabName(tab: OpenTab): string {
   if (tab.kind === 'file') return tab.relPath.split('/').pop() || tab.relPath;
   if (tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction') return tab.entity.name || 'Sem nome';
+  if (tab.kind === 'part') return `${tab.part.name}.md`;
   return 'Sem nome';
 }
 
 /** Tabs that hold a draft the user can save. */
 function isEditableTab(tab: OpenTab): boolean {
-  return tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction';
+  return tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part';
 }
 
 function entityTabGlyph(tab: Extract<OpenTab, { kind: EntityKind | 'instruction' }>): LucideIcon {
@@ -276,6 +285,46 @@ export function WorkspaceScreen(): React.ReactElement {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'instruction', entity, isCreate }]));
     setActiveTabId(id);
   };
+
+  /** A part opens beside the text that led to it, and only once. */
+  const openPartTab = (part: InstructionPart): void => {
+    const existing = openTabs.find((t) => t.kind === 'part' && t.part.id === part.id);
+    if (existing !== undefined) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    // A renamed tab keeps its old id, which a new part of that name must not reuse.
+    const base = `part:${part.id}`;
+    const id = openTabs.some((t) => t.id === base) ? `${base}:${++newTabSeq.current}` : base;
+    setOpenTabs((prev) => {
+      const at = prev.findIndex((t) => t.id === activeTabId) + 1;
+      const index = at === 0 ? prev.length : at;
+      return [...prev.slice(0, index), { id, kind: 'part', part }, ...prev.slice(index)];
+    });
+    setActiveTabId(id);
+  };
+
+  const openPartLatest = useEffectEvent((part: InstructionPart) => openPartTab(part));
+  useEffect(() => onPartOpenRequest((part) => openPartLatest(part)), []);
+  useEffect(
+    () =>
+      onPartRenamed(({ oldId, part }) =>
+        setOpenTabs((prev) => prev.map((t) => (t.kind === 'part' && t.part.id === oldId ? { ...t, part } : t))),
+      ),
+    [],
+  );
+  useEffect(
+    () =>
+      onPartsRemoved((removedPart) => {
+        const gone = (t: OpenTab): boolean => t.kind === 'part' && removedPart(t.part);
+        setOpenTabs((prev) => {
+          const next = prev.filter((t) => !gone(t));
+          setActiveTabId((cur) => (next.some((t) => t.id === cur) || !prev.some((t) => t.id === cur) ? cur : (next[next.length - 1]?.id ?? OVERVIEW_TAB_ID)));
+          return next;
+        });
+      }),
+    [],
+  );
 
   // Tab identity is keyed by the concrete sessionId (not the anchor), so a
   // workspace/personal anchor with several coexisting sessions gets one tab
@@ -1317,6 +1366,37 @@ export function WorkspaceScreen(): React.ReactElement {
         ),
       };
     }
+    if (tab.kind === 'part') {
+      const { level, name } = tab.part;
+      const place =
+        level.scope === 'personal'
+          ? activeWorkspace != null
+            ? 'Global'
+            : undefined
+          : level.folder !== undefined
+            ? level.folder.split('/').pop()
+            : activeWorkspace?.name;
+      return {
+        id: tab.id,
+        kind: 'instruction',
+        glyph: TextAlignStart,
+        label: `${name}.md`,
+        breadcrumb: [place, 'Instruções', `${name}.md`].filter(Boolean).join(' › '),
+        accentColor: ENTITY_ACCENT_COLOR.instruction,
+        dense: true,
+        dirty: tab.dirty ?? false,
+        onClose: () => closeTab(tab.id),
+        render: (hidden) => (
+          <InstructionPartPage
+            part={tab.part}
+            active={!hidden}
+            onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
+            registerSave={registerTabSave(tab.id)}
+            onSaved={(part) => setOpenTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'part' ? { ...t, part } : t)))}
+          />
+        ),
+      };
+    }
     // An instruction's own `entity.name` is just its workspace's basename (see
     // `instruction-seed.ts`) — the same name a file/skill tab for that same
     // scope could also carry — so the tab label alone can't tell two tabs
@@ -1670,6 +1750,7 @@ export function WorkspaceScreen(): React.ReactElement {
               onNewActionForEntity={newActionForEntity}
               onOpenInstruction={openInstructionEditor}
               onNewActionForInstruction={newActionForInstruction}
+              onOpenPart={openPartTab}
               sessionsScope={sessionsScope}
               onOpenSession={openSessionAnywhere}
               onSessionRemoved={removeSessionTab}

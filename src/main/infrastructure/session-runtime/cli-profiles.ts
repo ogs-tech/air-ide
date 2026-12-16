@@ -25,10 +25,12 @@ export interface CliProfile {
   supportsMcpConfig: boolean;
   /**
    * Whether the CLI accepts `--add-dir <path>` and loads that directory's own
-   * project skills. Needed when its discovery cannot follow the symlinks of a
-   * multi-folder session's helper directory.
+   * project configuration. Needed when its discovery cannot follow the symlinks
+   * of a multi-folder session's helper directory.
    */
   supportsAddDir: boolean;
+  /** Env set only on a launch that passes `--add-dir`. */
+  addDirEnv: Readonly<Record<string, string>>;
   /** Args that inject the app's activity hooks for this one invocation; empty when the CLI's hooks live in a global file instead. */
   signalArgs(): string[];
 }
@@ -42,8 +44,11 @@ export const CLAUDE_PROFILE: CliProfile = {
   // "No conversation found with session ID: <id>" and exits 1.
   missingConversationMarker: 'No conversation found',
   supportsMcpConfig: true,
-  // Claude loads each folder's `.claude/` through links the app assembles in the helper dir.
-  supportsAddDir: false,
+  // Skills and agents also reach Claude through the helper dir's links, but a
+  // folder's CLAUDE.md does not load through a symlinked directory (verified
+  // against `claude` 2.1.348). `--add-dir` loads it only with this variable.
+  supportsAddDir: true,
+  addDirEnv: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' },
   signalArgs: () => ['--settings', claudeSignalSettings()],
 };
 
@@ -75,6 +80,7 @@ export const CURSOR_PROFILE: CliProfile = {
   missingConversationMarker: null,
   supportsMcpConfig: false,
   supportsAddDir: true,
+  addDirEnv: {},
   // Cursor's hooks live in ~/.cursor/hooks.json (installed by SessionSignalHooksInstaller).
   signalArgs: () => [],
 };
@@ -91,5 +97,6 @@ export const LMSTUDIO_PROFILE: CliProfile = {
   missingConversationMarker: null,
   supportsMcpConfig: false,
   supportsAddDir: false,
+  addDirEnv: {},
   signalArgs: () => [],
 };

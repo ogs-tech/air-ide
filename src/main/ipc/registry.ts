@@ -42,6 +42,8 @@ import { buildDetectedHandlers } from './detected-handlers.js';
 import type { CustomizationStatusService } from '../application/services/customization-status-service.js';
 import type { DetectionService } from '../application/services/detection-service.js';
 import { buildInstructionHandlers } from './instruction-handlers.js';
+import { buildInstructionPartHandlers } from './instruction-part-handlers.js';
+import type { InstructionPartService } from '../application/services/instruction-part-service.js';
 import { buildMarketplaceHandlers } from './marketplace-handlers.js';
 import { buildHealthHandlers } from './health-handlers.js';
 import type { HealthService } from '../application/services/health/health-service.js';
@@ -78,6 +80,7 @@ export interface IpcDeps {
   agentService: AgentService;
   hookService: HookService;
   instructionService: InstructionService;
+  instructionPartService: InstructionPartService;
   sessionService: SessionService;
   /** Sessions running outside the app + consent; omitted where the feature is not wired (tests). */
   externalSessions?: ExternalSessionHandlerDeps;
@@ -280,6 +283,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     ...buildAgentHandlers(agentService),
     ...buildHookHandlers(hookService),
     ...buildInstructionHandlers(instructionService),
+    ...buildInstructionPartHandlers(deps.instructionPartService),
     ...buildSessionHandlers(sessionService),
     ...(externalSessions ? buildExternalSessionHandlers(externalSessions) : {}),
     ...(channelSetup ? buildChannelSetupHandlers(channelSetup) : {}),

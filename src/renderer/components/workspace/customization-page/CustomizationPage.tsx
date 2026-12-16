@@ -6,6 +6,8 @@ import type { SyncResult } from '../../../../shared/sync-result.js';
 import { invalidateHealth } from '../../../hooks/use-health-report.js';
 import { useRegisterSave } from '../../../hooks/use-register-save.js';
 import { useUiPreferences } from '../../../hooks/use-ui-settings.js';
+import { useInstructionLinks } from '../../../hooks/use-instruction-links.js';
+import { instructionLinkSx } from '../../../lib/instruction-links/styles.js';
 import { frontmatterExtensions } from '../../../lib/customization-file/codemirror-frontmatter.js';
 import { fromEditableText, toEditableText, type EditableEntity } from '../../../lib/customization-file/customization-text.js';
 import { displayPath } from '../../../lib/customization-file/display-path.js';
@@ -21,6 +23,7 @@ import {
 } from '../../../lib/customization-file/problems.js';
 import { entityBody } from '../../../lib/entity-body.js';
 import { callIpc, IpcCallError } from '../../../lib/ipc.js';
+import { onPartRenamed, rewriteDraft, type PartRenamedEvent } from '../../../lib/instruction-links/index.js';
 import { describeFailure } from '../../../lib/operation-error.js';
 import { MarkdownBody } from '../../ds/MarkdownBodyView.js';
 import { ReadOnlyNotice } from '../../ReadOnlyNotice.js';
@@ -117,9 +120,18 @@ export function CustomizationPage({
   );
   // A draft says what is still missing in the footer, not as an error on a line nobody typed yet.
   const shown = useMemo(() => (isCreate ? problems.filter((p) => !isMissingRequired(p)) : problems), [isCreate, problems]);
+  const level =
+    base.scopes[0] === 'workspace'
+      ? { scope: 'workspace' as const, ...(base.folder !== undefined ? { folder: base.folder } : {}) }
+      : { scope: 'personal' as const };
+  const links = useInstructionLinks({
+    level,
+    canCreate: true,
+    onError: (message) => setToast({ variant: 'error', message }),
+  });
   const extensions = useMemo(
-    () => (kind === 'instruction' ? [] : frontmatterExtensions({ kind, getProblems: () => shown })),
-    [kind, shown],
+    () => (kind === 'instruction' ? links.extensions : frontmatterExtensions({ kind, getProblems: () => shown })),
+    [kind, shown, links],
   );
 
   const nameError = !named
@@ -144,6 +156,13 @@ export function CustomizationPage({
   const notifyDirtyChange = useEffectEvent((next: boolean) => onDirtyChange(next));
   useEffect(() => notifyDirtyChange(dirty), [dirty]);
 
+  // A renamed part: the open text gets the new path and keeps the person's own edits.
+  const followRename = useEffectEvent((event: PartRenamedEvent) => {
+    setText((current) => rewriteDraft(current, level, event));
+    setBaseline((current) => ({ ...current, text: rewriteDraft(current.text, level, event) }));
+  });
+  useEffect(() => (kind === 'instruction' ? onPartRenamed((event) => followRename(event)) : undefined), [kind]);
+
   const clearServerErrors = (): void => {
     if (serverFound.length > 0) setServerFound([]);
     if (serverFields.name !== undefined || serverFields.description !== undefined) setServerFields({});
@@ -165,6 +184,8 @@ export function CustomizationPage({
       const content = { ...placed, enabled, ...(named ? fields : {}) } as EditableEntity;
       // The original urn is kept on edit so a new name is a rename, not a second file.
       const entity = { ...content, urn: base.urn || entityUrn(kind, content.name) };
+      // Parts first: the instruction must never be saved pointing to a file that is not there.
+      if (kind === 'instruction') await links.savePending(sent.text);
       const result = await callIpc<Record<string, unknown>>(`${kind}.save`, { [kind]: entity, isCreate });
       const saved = result[kind] as EditableEntity;
       const report = (result['syncReport'] as SyncResult[] | undefined) ?? [];
@@ -260,6 +281,7 @@ export function CustomizationPage({
           flex: 1,
           minHeight: 0,
           overflow: 'auto',
+          ...instructionLinkSx(theme),
           '& .cm-frontmatter': { backgroundColor: theme.ogs.surfaces.rail },
           '& .cm-slash-hint': { ml: 2, color: 'text.disabled', fontStyle: 'italic' },
           '& .cm-key-info': { px: 1, py: 0.5, fontSize: '0.75rem', maxWidth: 360 },

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { FileSystemPort } from './ports/filesystem-port.js';
 
 type LinkFs = Pick<FileSystemPort, 'lstat' | 'readlink' | 'symlink' | 'mkdir' | 'unlink' | 'readdir' | 'pathExists'>;
@@ -44,6 +44,25 @@ export async function prepareMultiFolderCwd(
   }
   await assembleClaudeDir(fs, join(dir, '.claude'), join(workspaceHome, '.claude'), sorted.map((f) => join(f, '.claude')));
   return dir;
+}
+
+/**
+ * The folders a helper directory made by {@link prepareMultiFolderCwd} links
+ * to, so a conversation read back from disk can be relaunched with them.
+ * Empty for any other directory. `workspacesRoot` holds one home per workspace.
+ */
+export async function sessionFoldersOf(fs: LinkFs, workspacesRoot: string, cwd: string): Promise<string[]> {
+  const sessions = dirname(cwd);
+  if (basename(sessions) !== 'sessions' || dirname(dirname(sessions)) !== workspacesRoot) return [];
+  if (!(await fs.pathExists(cwd))) return [];
+  const folders: string[] = [];
+  for (const name of await fs.readdir(cwd)) {
+    const path = join(cwd, name);
+    if (name === '.claude' || (await fs.lstat(path)).kind !== 'symlink') continue;
+    const folder = await fs.readlink(path);
+    if (await fs.pathExists(folder)) folders.push(folder);
+  }
+  return folders.sort();
 }
 
 async function listDir(fs: LinkFs, path: string): Promise<string[]> {

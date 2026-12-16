@@ -28,6 +28,8 @@ export class ChokidarFileWatcher implements FileWatcherPort {
     // the single-arg shape the port promises, rather than leaking stats through.
     watcher.on('add', (path) => onChange(path));
     watcher.on('change', (path) => onChange(path));
+    // A deleted part turns its links broken; a deleted entity fails the lookup and is ignored.
+    watcher.on('unlink', (path) => onChange(path));
     // Without a listener an unwatchable path surfaces as an unhandled rejection that takes the main process down.
     watcher.on('error', (error) => console.error('[file-watcher]', error));
     return { close: () => watcher.close() };

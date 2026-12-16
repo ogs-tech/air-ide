@@ -19,6 +19,9 @@ import { EntityTreeRow, seedNewEntity, type EntityRowHandlers } from './EntityTr
 import { DetectedTreeRow } from './DetectedTreeRow.js';
 import { HookTreeRow } from './HookTreeRow.js';
 import { InstructionTreeRow } from './InstructionTreeRow.js';
+import { InstructionParts, type PartsToggle } from './InstructionParts.js';
+import { usePartRename } from './use-part-rename.js';
+import { useInstructionParts } from '../../hooks/use-instruction-parts.js';
 import { McpTreeRow } from './McpTreeRow.js';
 import { PluginTreeRow } from './PluginTreeRow.js';
 import { PersistedGroup } from './TreeGroup.js';
@@ -34,6 +37,7 @@ import { pluginsQueryKey } from '../../hooks/use-plugins.js';
 import { blankCustomization } from '../../lib/blank-customization.js';
 import type { TreeFilter, TreeGroup, TreeItem, TreeSection } from '../../lib/customization-tree.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
+import type { InstructionPart } from '../../../shared/instruction-parts.js';
 import { invalidateHealth } from '../../hooks/use-health-report.js';
 import {
   UNDO_DELETE_WINDOW_MS,
@@ -60,6 +64,7 @@ export interface CustomizationsListProps {
   onNewActionForEntity: (kind: EntityKind, entity: Skill | Agent) => void;
   onOpenInstruction: (entity: Instruction, isCreate: boolean) => void;
   onNewActionForInstruction: (entity: Instruction) => void;
+  onOpenPart: (part: InstructionPart) => void;
   /** Workspace only: a fresh, unsaved instruction for "+". */
   seedWorkspaceInstruction?: () => Instruction;
   /** Multi-folder workspace only: a fresh, unsaved instruction for one folder; `takenNames` are the instruction names already used. */
@@ -91,6 +96,7 @@ export function CustomizationsList({
   onNewActionForEntity,
   onOpenInstruction,
   onNewActionForInstruction,
+  onOpenPart,
   seedWorkspaceInstruction,
   seedFolderInstruction,
   collapsed = false,
@@ -101,6 +107,7 @@ export function CustomizationsList({
   const undo = useUndoableDelete();
   const { data: personalInstruction } = usePersonalInstruction();
   const { data: instructions } = useInstructionsList();
+  const rename = usePartRename(useInstructionParts().data ?? []);
 
   const [query, setQuery] = useState('');
   const [filter, setFilterState] = useState<TreeFilter>('all');
@@ -164,25 +171,38 @@ export function CustomizationsList({
 
   const instructionRow = (item: TreeItem, depth: number): React.ReactNode => {
     if (item.entity.kind !== 'instruction' || undo.pendingKeys.has(item.urn)) return null;
-    const { value, placement, folder, detected } = item.entity;
+    const { value, placement, folder, detected, parts } = item.entity;
     const shared = {
-      key: item.key,
       item,
       depth,
       instruction: value,
       detected,
       onPreview: onPreviewEntity,
     };
+    const withParts = (rowDepth: number, render: (toggle: PartsToggle | undefined) => React.ReactNode): React.ReactNode => (
+      <InstructionParts
+        key={item.key}
+        parts={parts.filter((part) => !undo.pendingKeys.has(part.id))}
+        depth={rowDepth}
+        storageKey={`tree-group:${scopeKey}:instruction-parts:${item.urn}`}
+        forceOpen={filtered}
+        onOpen={onOpenPart}
+        rename={rename}
+      >
+        {render}
+      </InstructionParts>
+    );
     if (placement === 'personal') {
-      return (
+      return withParts(depth, (toggle) => (
         <InstructionTreeRow
           {...shared}
+          {...(toggle ? { partsToggle: toggle } : {})}
           kind="personal"
           seed={() => blankCustomization('instruction') as Instruction}
           onOpen={onOpenInstruction}
           onNewAction={onNewActionForInstruction}
         />
-      );
+      ));
     }
     const seed =
       placement === 'folder'
@@ -192,9 +212,10 @@ export function CustomizationsList({
         : seedWorkspaceInstruction;
     if (value === undefined && seed === undefined) return null;
     const folderAlias = item.folderAlias ?? folder ?? '';
-    const row = (
+    const row = withParts(placement === 'folder' ? depth + 1 : depth, (toggle) => (
       <InstructionTreeRow
         {...shared}
+        {...(toggle ? { partsToggle: toggle } : {})}
         {...(placement === 'folder' ? { depth: depth + 1, label: 'Instruções' } : {})}
         kind={placement}
         testId={
@@ -208,7 +229,7 @@ export function CustomizationsList({
         onOpen={onOpenInstruction}
         onNewAction={onNewActionForInstruction}
       />
-    );
+    ));
     // A folder of a multi-folder workspace is a dropdown; its Instruções row is inside.
     if (placement !== 'folder') return row;
     return (
@@ -490,6 +511,7 @@ export function CustomizationsList({
         }}
       />
       <Toast toast={undo.toast} durationMs={UNDO_DELETE_WINDOW_MS} onDismiss={undo.dismissToast} />
+      {rename.ui}
     </Box>
   );
 }

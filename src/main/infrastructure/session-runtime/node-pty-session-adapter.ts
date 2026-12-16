@@ -74,7 +74,7 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
     const withExtras = (args: string[]): string[] => [
       ...args,
       ...(opts.mcpConfigPath && this.profile.supportsMcpConfig ? ['--mcp-config', opts.mcpConfigPath] : []),
-      ...(this.profile.supportsAddDir ? (opts.addDirs ?? []).flatMap((dir) => ['--add-dir', dir]) : []),
+      ...this.addDirsOf(opts).flatMap((dir) => ['--add-dir', dir]),
       ...(opts.signalFile ? this.profile.signalArgs() : []),
     ];
     if (mode === 'start') {
@@ -89,6 +89,10 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
       withExtras(this.profile.resumeArgs(conversationId)),
       this.profile.missingConversationMarker === null ? null : withExtras(this.profile.startArgs(conversationId)),
     );
+  }
+
+  private addDirsOf(opts: SessionSpawnOptions): readonly string[] {
+    return this.profile.supportsAddDir ? (opts.addDirs ?? []) : [];
   }
 
   private spawnWithArgs(
@@ -110,6 +114,7 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
           env: {
             ...(this.buildSessionEnv() as Record<string, string>),
             ...(opts.signalFile ? { [SIGNAL_FILE_ENV]: opts.signalFile } : {}),
+            ...(this.addDirsOf(opts).length > 0 ? this.profile.addDirEnv : {}),
           },
         });
       } catch (err) {

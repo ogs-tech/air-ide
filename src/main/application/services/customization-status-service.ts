@@ -35,6 +35,8 @@ export interface CustomizationStatusDeps {
   plugins: () => Promise<readonly StatusPlugin[]>;
   /** The current scope's own canonical skills, agents and instructions (mcp/hook come through `mcps`/`hooks`). */
   entities: () => Promise<readonly Entity[]>;
+  /** Instruction urn → the parts it links to that are gone. */
+  brokenReferences: () => Promise<Record<string, string[]>>;
   clock: ClockPort;
 }
 
@@ -67,13 +69,14 @@ export class CustomizationStatusService {
 
   async getReport(): Promise<CustomizationStatusReport> {
     // Issued together so the three detection readers share one scan (see `DetectionService.list`).
-    const [health, detected, mcps, hooks, plugins, entities] = await Promise.all([
+    const [health, detected, mcps, hooks, plugins, entities, broken] = await Promise.all([
       this.deps.health.getReport('personal'),
       this.deps.detection.list({ kinds: ['skill', 'agent'] }),
       this.deps.mcps(),
       this.deps.hooks(),
       this.deps.plugins(),
       this.deps.entities(),
+      this.deps.brokenReferences(),
     ]);
 
     const items = new Map<string, ItemStatus>();
@@ -83,6 +86,11 @@ export class CustomizationStatusService {
       merge(items, check.entityUrn, check.channel, verdict);
     }
     for (const d of detected) merge(items, entityUrn(d.kind, d.name), d.harness, DETECTED);
+
+    // The channels get the file as written, so this is not a channel's verdict.
+    for (const [urn, brokenParts] of Object.entries(broken)) {
+      items.set(urn, { status: 'error', channels: items.get(urn)?.channels ?? {}, brokenParts });
+    }
 
     const pluginChildren: Array<{ urn: string; pluginId: string }> = [];
     const subjects: Array<{ urn: string; source: SubjectSource; disabled: boolean }> = [

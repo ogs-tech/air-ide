@@ -19,22 +19,23 @@ describe('mapFilePathToEntity', () => {
     });
   });
 
-  it('maps the personal instruction path', () => {
-    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'default.md'))).toEqual({
+  it('maps the main instruction, whose name is in meta.json', () => {
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'instructions.md'))).toEqual({
       kind: 'instruction',
-      name: 'default',
+      name: '',
     });
   });
 
-  it('maps a project instruction body path', () => {
-    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'project', 'acme', 'INSTRUCTION.md'))).toEqual({
-      kind: 'instruction',
-      name: 'acme',
+  it('maps a part file', () => {
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'testes.md'))).toEqual({
+      kind: 'instruction-part',
+      name: 'testes',
     });
   });
 
-  it('returns null for a project instruction meta.json path (not the entity body)', () => {
-    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'project', 'acme', 'meta.json'))).toBeNull();
+  it('returns null for meta.json and for an atomic-write temp file', () => {
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'meta.json'))).toBeNull();
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', '.testes.md.ab12.tmp'))).toBeNull();
   });
 
   it('returns null for an unrelated path outside any watched convention', () => {

@@ -182,7 +182,7 @@ describe('InstructionTreeRow status', () => {
 
   it('stays silent when the instruction is healthy: no mark, no tag', () => {
     const value = instruction();
-    const item = treeItem({ kind: 'instruction', value, placement: 'personal' }, { urn: value.urn, name: 'Instruções globais' });
+    const item = treeItem({ kind: 'instruction', value, placement: 'personal', parts: [] }, { urn: value.urn, name: 'Instruções globais' });
     renderWithShell(<InstructionTreeRow kind="personal" item={item} instruction={value} seed={() => value} onOpen={vi.fn()} />);
     expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('Instruções globais');
     expect(screen.queryByTestId('channel-warning')).not.toBeInTheDocument();
@@ -191,14 +191,14 @@ describe('InstructionTreeRow status', () => {
 
   it('flags only the channel that fails, with a warning and its name', () => {
     const value = instruction();
-    const item = treeItem({ kind: 'instruction', value, placement: 'personal' }, { urn: value.urn, name: 'Instruções', problems: ['cursor'] });
+    const item = treeItem({ kind: 'instruction', value, placement: 'personal', parts: [] }, { urn: value.urn, name: 'Instruções', problems: ['cursor'] });
     renderWithShell(<InstructionTreeRow kind="personal" item={item} instruction={value} seed={() => value} onOpen={vi.fn()} />);
     expect(screen.getByTestId('channel-warning')).toHaveAttribute('aria-label', 'Erro no Cursor. Abrir diagnóstico');
   });
 
   it('shows only the alias on a folder row', () => {
     const value = instruction({ scopes: ['workspace'], scopeId: 'w1', folder: '/r/api' });
-    const item = treeItem({ kind: 'instruction', value, placement: 'folder', folder: '/r/api' }, { urn: value.urn, name: 'api', folderAlias: 'api' });
+    const item = treeItem({ kind: 'instruction', value, placement: 'folder', parts: [], folder: '/r/api' }, { urn: value.urn, name: 'api', folderAlias: 'api' });
     renderWithShell(<InstructionTreeRow kind="folder" testId="folder-instruction-row-api" item={item} instruction={value} seed={() => value} onOpen={vi.fn()} />);
     const row = screen.getByTestId('folder-instruction-row-api');
     expect(row).toHaveTextContent(/^api/);
@@ -207,7 +207,7 @@ describe('InstructionTreeRow status', () => {
   });
 
   it('shows an Importar chip, not the file name, for a folder with no instruction but a detected file', () => {
-    const item = treeItem({ kind: 'instruction', value: undefined, placement: 'folder', folder: '/r/api' }, { urn: 'instruction-slot:folder:/r/api', name: 'api', folderAlias: 'api' });
+    const item = treeItem({ kind: 'instruction', value: undefined, placement: 'folder', parts: [], folder: '/r/api' }, { urn: 'instruction-slot:folder:/r/api', name: 'api', folderAlias: 'api' });
     renderWithShell(<InstructionTreeRow kind="folder" testId="folder-instruction-row-api" item={item} instruction={null} detected={detectedFile} seed={() => instruction()} onOpen={vi.fn()} />);
     expect(screen.getByTestId('detected-file')).toHaveTextContent('Importar');
     expect(screen.getByTestId('folder-instruction-row-api')).not.toHaveTextContent('AGENTS.md');
@@ -215,7 +215,7 @@ describe('InstructionTreeRow status', () => {
 
   it('shows no chip once the folder has an instruction', () => {
     const value = instruction({ scopes: ['workspace'], scopeId: 'w1', folder: '/r/api' });
-    const item = treeItem({ kind: 'instruction', value, placement: 'folder', folder: '/r/api' }, { urn: value.urn, name: 'api', folderAlias: 'api' });
+    const item = treeItem({ kind: 'instruction', value, placement: 'folder', parts: [], folder: '/r/api' }, { urn: value.urn, name: 'api', folderAlias: 'api' });
     renderWithShell(<InstructionTreeRow kind="folder" testId="folder-instruction-row-api" item={item} instruction={value} detected={detectedFile} seed={() => value} onOpen={vi.fn()} />);
     expect(screen.queryByTestId('detected-file')).not.toBeInTheDocument();
   });

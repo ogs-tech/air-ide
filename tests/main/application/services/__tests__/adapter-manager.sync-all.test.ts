@@ -95,8 +95,8 @@ describe('AdapterManager.syncAll', () => {
     expect(destinations).toEqual(['/home/u/.claude/CLAUDE.md', '/home/u/AGENTS.md']);
 
     // Both symlinks resolve to the single instruction source in the workspace.
-    expect(await fs.readlink('/home/u/.claude/CLAUDE.md')).toBe('/workspace/instructions/default.md');
-    expect(await fs.readlink('/home/u/AGENTS.md')).toBe('/workspace/instructions/default.md');
+    expect(await fs.readlink('/home/u/.claude/CLAUDE.md')).toBe('/workspace/instructions/instructions.md');
+    expect(await fs.readlink('/home/u/AGENTS.md')).toBe('/workspace/instructions/instructions.md');
   });
 
   it('isolates a per-entity resolveEntityDestinations failure without aborting sync for other entities', async () => {

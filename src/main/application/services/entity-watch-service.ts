@@ -1,14 +1,11 @@
-import type { Entity, EntityKind } from '../../../shared/entity.js';
+import type { Entity, EntityChangedEvent } from '../../../shared/entity.js';
 import { entityUrn } from '../../../shared/entity.js';
 import type { EntityRepository } from '../ports/entity-repository.js';
 import type { FileWatcherHandle, FileWatcherPort } from '../ports/file-watcher-port.js';
 import type { AdapterManager } from './adapter-manager.js';
 import { mapFilePathToEntity } from '../entity/entity-watch-path.js';
 
-export interface EntityChangedEvent {
-  kind: EntityKind;
-  urn: string;
-}
+export type { EntityChangedEvent };
 
 /**
  * Keeps adapter destinations (Claude symlinks, Cursor's materialized copies)
@@ -26,7 +23,7 @@ export class EntityWatchService {
   constructor(
     /** Global's data dir, plus the open workspace's when there is one. */
     private readonly dataDirs: readonly string[],
-    private readonly repository: Pick<EntityRepository, 'get'>,
+    private readonly repository: Pick<EntityRepository, 'get' | 'list' | 'filePath'>,
     private readonly adapterManager: Pick<AdapterManager, 'syncEntity'>,
     private readonly watcher: FileWatcherPort,
   ) {}
@@ -57,9 +54,15 @@ export class EntityWatchService {
       .map((dataDir) => mapFilePathToEntity(dataDir, absolutePath))
       .find((candidate) => candidate !== null);
     if (!target) return;
-    const urn = entityUrn(target.kind, target.name);
+    if (target.kind === 'instruction-part') {
+      // Parts are never synced: the channels only read the main file.
+      this.emit({ kind: 'instruction-part', urn: `urn:instruction-part:${target.name}` });
+      return;
+    }
     let entity: Entity;
     try {
+      const urn = target.kind === 'instruction' ? await this.instructionUrnAt(absolutePath) : entityUrn(target.kind, target.name);
+      if (urn === undefined) return;
       entity = await this.repository.get(urn);
     } catch {
       // Malformed frontmatter or a file still mid-write — same tolerance
@@ -67,6 +70,17 @@ export class EntityWatchService {
       return;
     }
     await this.adapterManager.syncEntity({ entity });
-    for (const listener of this.listeners) listener({ kind: entity.kind, urn: entity.urn });
+    this.emit({ kind: entity.kind, urn: entity.urn });
+  }
+
+  private emit(event: EntityChangedEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+
+  private async instructionUrnAt(absolutePath: string): Promise<string | undefined> {
+    for (const { urn } of await this.repository.list({ kind: 'instruction' })) {
+      if ((await this.repository.filePath(urn)) === absolutePath) return urn;
+    }
+    return undefined;
   }
 }

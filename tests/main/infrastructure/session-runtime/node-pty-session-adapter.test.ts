@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { CURSOR_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
+import { CURSOR_PROFILE, LMSTUDIO_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
 import { NodePtySessionAdapter } from '../../../../src/main/infrastructure/session-runtime/node-pty-session-adapter.js';
 
 const fixturesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '__fixtures__');
@@ -219,27 +219,52 @@ describe('NodePtySessionAdapter', () => {
     adapter.write('sess-cursor', '\r');
   });
 
-  it('with the Cursor profile, adds one --add-dir per folder; a profile without the flag ignores addDirs', async () => {
+  it('adds one --add-dir per folder for Claude and Cursor; a profile without the flag ignores addDirs', async () => {
     const addDirs = ['/repos/web', '/repos/api'];
-    const cursor = new NodePtySessionAdapter(stub('stub-echo-args.sh'), () => process.env, CURSOR_PROFILE);
-    const claude = new NodePtySessionAdapter(stub('stub-echo-args.sh'));
     const chunks: string[] = [];
-    for (const adapter of [cursor, claude]) {
+    const run = async (adapter: NodePtySessionAdapter, sessionId: string): Promise<string> => {
+      chunks.length = 0;
       adapter.onData((_sessionId, chunk) => chunks.push(chunk));
       adapter.onExit(() => undefined);
-    }
-    await cursor.spawn('sess-add-dir-cursor', process.cwd(), { cols: 80, rows: 24, conversation: { mode: 'start', conversationId: 'chat-10' }, addDirs });
-    await vi.waitFor(() => {
-      expect(chunks.join('')).toContain('ARGV:--resume chat-10 --add-dir /repos/web --add-dir /repos/api');
-    });
-    chunks.length = 0;
-    await claude.spawn('sess-add-dir-claude', process.cwd(), { cols: 80, rows: 24, conversation: { mode: 'start', conversationId: 'c-11' }, addDirs });
-    await vi.waitFor(() => {
-      expect(chunks.join('')).toContain('ARGV:--session-id c-11');
-    });
-    expect(chunks.join('')).not.toContain('--add-dir');
-    cursor.write('sess-add-dir-cursor', '\r');
-    claude.write('sess-add-dir-claude', '\r');
+      await adapter.spawn(sessionId, process.cwd(), { cols: 80, rows: 24, conversation: { mode: 'start', conversationId: 'c-1' }, addDirs });
+      await vi.waitFor(() => {
+        expect(chunks.join('')).toContain('ARGV:');
+      });
+      adapter.write(sessionId, '\r');
+      return chunks.join('');
+    };
+    const flags = '--add-dir /repos/web --add-dir /repos/api';
+
+    const claude = new NodePtySessionAdapter(stub('stub-echo-args.sh'));
+    expect(await run(claude, 'sess-add-dir-claude')).toContain(`ARGV:--session-id c-1 ${flags}`);
+    const cursor = new NodePtySessionAdapter(stub('stub-echo-args.sh'), () => process.env, CURSOR_PROFILE);
+    expect(await run(cursor, 'sess-add-dir-cursor')).toContain(`ARGV:--resume c-1 ${flags}`);
+    const lms = new NodePtySessionAdapter(stub('stub-echo-args.sh'), () => process.env, LMSTUDIO_PROFILE);
+    expect(await run(lms, 'sess-add-dir-lms')).not.toContain('--add-dir');
+  });
+
+  it('asks Claude to load the CLAUDE.md of added folders, only when folders are added', async () => {
+    const env = (): NodeJS.ProcessEnv => ({ PATH: process.env['PATH'] });
+    const run = async (addDirs?: string[]): Promise<string> => {
+      const adapter = new NodePtySessionAdapter(stub('stub-add-dir-env.sh'), env);
+      const chunks: string[] = [];
+      adapter.onData((_sessionId, chunk) => chunks.push(chunk));
+      adapter.onExit(() => undefined);
+      await adapter.spawn('sess-env', process.cwd(), {
+        cols: 80,
+        rows: 24,
+        conversation: { mode: 'start', conversationId: 'c-1' },
+        ...(addDirs ? { addDirs } : {}),
+      });
+      await vi.waitFor(() => {
+        expect(chunks.join('')).toContain('ADD_DIR_MD=');
+      });
+      adapter.write('sess-env', '\r');
+      return chunks.join('');
+    };
+
+    expect(await run(['/repos/web', '/repos/api'])).toContain('ADD_DIR_MD=1');
+    expect(await run()).not.toContain('ADD_DIR_MD=1');
   });
 
   it('reports whether its binary can be found', async () => {

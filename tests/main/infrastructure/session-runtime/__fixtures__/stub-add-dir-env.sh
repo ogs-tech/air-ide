@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "ADD_DIR_MD=$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
+read line
+exit 0

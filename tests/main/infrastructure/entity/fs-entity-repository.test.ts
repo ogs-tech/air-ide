@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FsEntityRepository } from '../../../../src/main/infrastructure/entity/fs-entity-repository.js';
@@ -56,6 +56,11 @@ describe('FsEntityRepository — scope role', () => {
   });
 });
 
+const personal = (content: string, enabled = true): Instruction => ({
+  urn: 'urn:instruction:default', kind: 'instruction', enabled, name: 'default', description: '',
+  scopes: ['personal'], metadata: meta, source: WORKSPACE_SOURCE, content,
+});
+
 describe('FsEntityRepository — instruction', () => {
   it('stores frontmatter-free markdown at instructions/<name>.md', async () => {
     const repo = new FsEntityRepository(ws, 'personal');
@@ -64,25 +69,16 @@ describe('FsEntityRepository — instruction', () => {
       scopes: ['personal'], metadata: meta, source: WORKSPACE_SOURCE, content: '# Hi\n',
     };
     await repo.save(ins);
-    const onDisk = await readFile(join(ws, 'instructions', 'default.md'), 'utf8');
+    const onDisk = await readFile(join(ws, 'instructions', 'instructions.md'), 'utf8');
     expect(onDisk.startsWith('---')).toBe(false);
     expect(onDisk).toContain('# Hi');
   });
 
-  it('falls back to legacy global-instructions/default.md on get', async () => {
-    await mkdir(join(ws, 'global-instructions'), { recursive: true });
-    await writeFile(join(ws, 'global-instructions', 'default.md'),
-      ['---', 'name: default', 'type: global-instruction', '---', '# Legacy body', ''].join('\n'), 'utf8');
+  it('stores the personal instruction at instructions/instructions.md', async () => {
     const repo = new FsEntityRepository(ws, 'personal');
-    const ins = (await repo.get('urn:instruction:default')) as Instruction;
-    expect(ins.content.trim()).toBe('# Legacy body');
-  });
-
-  it('exists() returns true when only the legacy global-instructions file exists', async () => {
-    await mkdir(join(ws, 'global-instructions'), { recursive: true });
-    await writeFile(join(ws, 'global-instructions', 'default.md'), '# Legacy body\n', 'utf8');
-    const repo = new FsEntityRepository(ws, 'personal');
-    expect(await repo.exists('urn:instruction:default')).toBe(true);
+    await repo.save(personal('# Hi\n'));
+    expect(await readFile(join(ws, 'instructions', 'instructions.md'), 'utf8')).toBe('# Hi\n');
+    expect(await repo.filePath('urn:instruction:default')).toBe(join(ws, 'instructions', 'instructions.md'));
   });
 });
 
@@ -135,18 +131,17 @@ describe('FsEntityRepository — workspace instruction storage', () => {
     content: `# ${name}\n\nProject-only rules.\n`,
   });
 
-  it('save writes body under project/<slug>/INSTRUCTION.md and meta.json with scope+scopeId', async () => {
+  it('stores a workspace instruction at instructions/instructions.md with its name in meta.json', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
     await repo.save(projectInstruction('acme', 'ws-1'));
 
-    const body = await readFile(join(ws, 'instructions', 'project', 'acme', 'INSTRUCTION.md'), 'utf8');
+    const body = await readFile(join(ws, 'instructions', 'instructions.md'), 'utf8');
     expect(body.startsWith('---')).toBe(false);
     expect(body).toContain('Project-only rules.');
 
-    const metaJson = JSON.parse(
-      await readFile(join(ws, 'instructions', 'project', 'acme', 'meta.json'), 'utf8'),
-    );
+    const metaJson = JSON.parse(await readFile(join(ws, 'instructions', 'meta.json'), 'utf8'));
     expect(metaJson).toMatchObject({
+      name: 'acme',
       description: 'acme rules',
       version: '0.1.0',
       scope: 'workspace',
@@ -167,78 +162,74 @@ describe('FsEntityRepository — workspace instruction storage', () => {
     expect(back.content).toContain('Project-only rules.');
   });
 
-  it('get rejects a pre-migration repoPath-only meta.json (no scopeId)', async () => {
-    const dir = join(ws, 'instructions', 'project', 'legacy-acme');
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'INSTRUCTION.md'), '# Legacy project rules\n', 'utf8');
-    await writeFile(
-      join(dir, 'meta.json'),
-      `${JSON.stringify({
-        description: 'legacy rules', version: '0.1.0', createdAt: '', updatedAt: '',
-        repoPath: '/repos/legacy-acme',
-      }, null, 2)}\n`,
-      'utf8',
-    );
+  const instructionsFile = (name: string): string => join(ws, 'instructions', name);
+  const seed = async (files: Record<string, string>): Promise<void> => {
+    await mkdir(join(ws, 'instructions'), { recursive: true });
+    for (const [name, content] of Object.entries(files)) await writeFile(instructionsFile(name), content, 'utf8');
+  };
+
+  it('reads the URN from meta.json, not from the directory', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await expect(repo.get('urn:instruction:legacy-acme')).rejects.toThrow(/requires sidecar.scopeId/);
+    await repo.save(projectInstruction('acme-api'));
+    expect((await repo.list({ kind: 'instruction' })).map((e) => e.urn)).toEqual(['urn:instruction:acme-api']);
+    await expect(repo.get('urn:instruction:other')).rejects.toMatchObject({ kind: 'not_found' });
+    await expect(repo.exists('urn:instruction:other')).resolves.toBe(false);
   });
 
-  it('get rejects with not_found when the body is present but meta.json is missing', async () => {
-    await mkdir(join(ws, 'instructions', 'project', 'ghost'), { recursive: true });
-    await writeFile(join(ws, 'instructions', 'project', 'ghost', 'INSTRUCTION.md'), '# body\n', 'utf8');
+  it('refuses a second instruction in the same data dir', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await expect(repo.get('urn:instruction:ghost')).rejects.toMatchObject({ kind: 'not_found' });
+    await repo.save(projectInstruction('acme'));
+    await expect(repo.save(projectInstruction('bravo'))).rejects.toMatchObject({ kind: 'validation' });
+    expect(await readFile(instructionsFile('instructions.md'), 'utf8')).toContain('# acme');
+  });
+
+  it('an instructions.md without meta.json is listed with the fallback name', async () => {
+    const dataDir = join(ws, 'Acme API', '.air-ide');
+    await mkdir(join(dataDir, 'instructions'), { recursive: true });
+    await writeFile(join(dataDir, 'instructions', 'instructions.md'), '# By hand\n', 'utf8');
+    const repo = new FsEntityRepository(dataDir, 'workspace', 'ws-1');
+    expect(await repo.list({ kind: 'instruction' })).toMatchObject([{ name: 'acme-api', scopeId: 'ws-1' }]);
+  });
+
+  it('get rejects a meta.json with no scopeId when the workspace is unknown', async () => {
+    await seed({ 'instructions.md': '# x\n', 'meta.json': JSON.stringify({ name: 'legacy', repoPath: '/r' }) });
+    await expect(new FsEntityRepository(ws, 'workspace').get('urn:instruction:legacy')).rejects.toThrow(/requires sidecar.scopeId/);
   });
 
   it('get rejects with validation when meta.json is malformed', async () => {
-    await mkdir(join(ws, 'instructions', 'project', 'malformed'), { recursive: true });
-    await writeFile(
-      join(ws, 'instructions', 'project', 'malformed', 'INSTRUCTION.md'),
-      '# body\n',
-      'utf8',
-    );
-    await writeFile(
-      join(ws, 'instructions', 'project', 'malformed', 'meta.json'),
-      '{not json',
-      'utf8',
-    );
+    await seed({ 'instructions.md': '# body\n', 'meta.json': '{not json' });
     const repo = new FsEntityRepository(ws, 'workspace');
-    await expect(repo.get('urn:instruction:malformed')).rejects.toMatchObject({ kind: 'validation' });
+    await expect(repo.get('urn:instruction:acme')).rejects.toMatchObject({ kind: 'validation' });
+    await expect(repo.list({ kind: 'instruction' })).rejects.toMatchObject({ kind: 'validation' });
   });
 
-  it('list returns every workspace instruction (skipping malformed ones)', async () => {
+  it('a part is not listed as an entity', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await repo.save(projectInstruction('acme', '/repos/acme'));
-    await repo.save(projectInstruction('bravo', '/repos/bravo'));
-
-    // Malformed project instruction (body but no meta.json) must be tolerated:
-    // list should skip it instead of throwing.
-    await mkdir(join(ws, 'instructions', 'project', 'ghost'), { recursive: true });
-    await writeFile(join(ws, 'instructions', 'project', 'ghost', 'INSTRUCTION.md'), '# ghost\n', 'utf8');
-
-    const list = await repo.list({ kind: 'instruction' });
-    const names = list.map((i) => i.name).sort();
-    expect(names).toEqual(['acme', 'bravo']);
+    await repo.save(projectInstruction('acme'));
+    await writeFile(instructionsFile('testes.md'), '# Testes\n', 'utf8');
+    expect((await repo.list({ kind: 'instruction' })).map((e) => e.name)).toEqual(['acme']);
   });
 
-  it('delete removes the entire project slug directory', async () => {
+  it('deleting an instruction removes its parts and meta.json', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await repo.save(projectInstruction('acme', '/repos/acme'));
+    await repo.save(projectInstruction('acme'));
+    await writeFile(instructionsFile('testes.md'), '# Testes\n', 'utf8');
     await repo.delete('urn:instruction:acme');
-    await expect(repo.get('urn:instruction:acme')).rejects.toMatchObject({ kind: 'not_found' });
+    await expect(readdir(join(ws, 'instructions'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(repo.exists('urn:instruction:acme')).resolves.toBe(false);
   });
 
-  it('delete of a missing project instruction rejects with not_found', async () => {
+  it('delete keeps a file that is not Markdown', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await expect(repo.delete('urn:instruction:ghost')).rejects.toMatchObject({ kind: 'not_found' });
+    await repo.save(projectInstruction('acme'));
+    await writeFile(instructionsFile('diagram.png'), 'x', 'utf8');
+    await repo.delete('urn:instruction:acme');
+    expect(await readdir(join(ws, 'instructions'))).toEqual(['diagram.png']);
   });
 
-  it('exists returns true for a saved project instruction and false otherwise', async () => {
+  it('delete of a missing instruction rejects with not_found', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
-    await repo.save(projectInstruction('acme', '/repos/acme'));
-    expect(await repo.exists('urn:instruction:acme')).toBe(true);
-    expect(await repo.exists('urn:instruction:ghost')).toBe(false);
+    await expect(repo.delete('urn:instruction:ghost')).rejects.toMatchObject({ kind: 'not_found' });
   });
 });
 
@@ -250,27 +241,13 @@ describe('FsEntityRepository — filePath', () => {
     expect(await repo.filePath('urn:skill:demo')).toBe(join(ws, 'skills', 'demo', 'SKILL.md'));
   });
 
-  it('resolves the personal instruction urn to instructions/default.md', async () => {
-    const repo = new FsEntityRepository(ws, 'personal');
-    await repo.save({ urn: 'urn:instruction:default', kind: 'instruction', name: 'default', description: '',
-      scopes: ['personal'], metadata: meta, source: WORKSPACE_SOURCE, content: '# Hi\n' } as Instruction);
-    expect(await repo.filePath('urn:instruction:default')).toBe(join(ws, 'instructions', 'default.md'));
-  });
-
-  it('resolves a legacy-only personal instruction to global-instructions/default.md', async () => {
-    await mkdir(join(ws, 'global-instructions'), { recursive: true });
-    await writeFile(join(ws, 'global-instructions', 'default.md'), '# Legacy body\n', 'utf8');
-    const repo = new FsEntityRepository(ws, 'personal');
-    expect(await repo.filePath('urn:instruction:default')).toBe(join(ws, 'global-instructions', 'default.md'));
-  });
-
-  it('resolves a workspace instruction urn to its INSTRUCTION.md path', async () => {
+  it('resolves a workspace instruction urn to instructions.md', async () => {
     const repo = new FsEntityRepository(ws, 'workspace');
     await repo.save({
       urn: 'urn:instruction:acme', kind: 'instruction', name: 'acme', description: 'acme rules',
       scopes: ['workspace'], scopeId: 'ws-1', metadata: meta, source: WORKSPACE_SOURCE, content: '# Acme\n',
     } as Instruction);
-    expect(await repo.filePath('urn:instruction:acme')).toBe(join(ws, 'instructions', 'project', 'acme', 'INSTRUCTION.md'));
+    expect(await repo.filePath('urn:instruction:acme')).toBe(join(ws, 'instructions', 'instructions.md'));
   });
 
   it('rejects with not_found for a urn that does not exist', async () => {
@@ -306,7 +283,7 @@ describe('FsEntityRepository — enabled round-trip', () => {
       urn: 'urn:instruction:acme', kind: 'instruction', name: 'acme', description: 'a', scopes: ['workspace'],
       scopeId: 'ws-1', enabled: false, metadata: meta, source: WORKSPACE_SOURCE, content: '# Acme\n',
     };
-    const metaPath = join(ws, 'instructions', 'project', 'acme', 'meta.json');
+    const metaPath = join(ws, 'instructions', 'meta.json');
     await repo.save(ins);
     expect(JSON.parse(await readFile(metaPath, 'utf8')).enabled).toBe(false);
     expect((await repo.get('urn:instruction:acme')).enabled).toBe(false);
@@ -315,14 +292,14 @@ describe('FsEntityRepository — enabled round-trip', () => {
     expect((await repo.get('urn:instruction:acme')).enabled).toBe(true);
   });
 
-  it('stores the personal instruction flag in default.meta.json, body untouched', async () => {
+  it('stores the personal instruction flag in meta.json, body untouched', async () => {
     const repo = new FsEntityRepository(ws, 'personal');
     const ins: Instruction = {
       urn: 'urn:instruction:default', kind: 'instruction', name: 'default', description: '', scopes: ['personal'],
       enabled: false, metadata: meta, source: WORKSPACE_SOURCE, content: '# Hi\n',
     };
-    const sidecar = join(ws, 'instructions', 'default.meta.json');
-    const body = join(ws, 'instructions', 'default.md');
+    const sidecar = join(ws, 'instructions', 'meta.json');
+    const body = join(ws, 'instructions', 'instructions.md');
     await repo.save(ins);
     expect(JSON.parse(await readFile(sidecar, 'utf8'))).toEqual({ enabled: false });
     expect(await readFile(body, 'utf8')).toBe('# Hi\n');
@@ -340,6 +317,6 @@ describe('FsEntityRepository — enabled round-trip', () => {
       enabled: false, metadata: meta, source: WORKSPACE_SOURCE, content: '# Hi\n',
     } as Instruction);
     await repo.delete('urn:instruction:default');
-    expect(await exists(join(ws, 'instructions', 'default.meta.json'))).toBe(false);
+    expect(await exists(join(ws, 'instructions', 'meta.json'))).toBe(false);
   });
 });

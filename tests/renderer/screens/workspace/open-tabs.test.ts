@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { isForeignSessionTab, restoreTabs, toPersisted, type OpenTab, type RestoreContext } from '../../../../src/renderer/screens/workspace/open-tabs.js';
+import type { InstructionPart } from '../../../../src/shared/instruction-parts.js';
 import type { Skill } from '../../../../src/shared/entity.js';
 
 const skill = { urn: 'urn:skill:x', name: 'x', content: 'fresh from disk' } as unknown as Skill;
 
+const part = { id: 'workspace:tests', name: 'tests', content: 'fresh' } as unknown as InstructionPart;
+
 const ctx = (over: Partial<RestoreContext> = {}): RestoreContext => ({
   entitiesByUrn: new Map([[skill.urn, skill]]),
+  partsById: new Map([[part.id, part]]),
   terminalIds: new Set(['t1']),
   sessionIds: new Set(['s1']),
   fileExists: async (p) => p !== 'gone.ts',
@@ -70,5 +74,14 @@ describe('isForeignSessionTab', () => {
   it('treats a tab without a known scope (restored) and non-session tabs as local', () => {
     expect(isForeignSessionTab(tab(), 'w1')).toBe(false);
     expect(isForeignSessionTab({ id: 'history', kind: 'history' }, 'w1')).toBe(false);
+  });
+});
+
+describe('instruction part tabs', () => {
+  it('are saved by part id and come back with the current file', async () => {
+    const saved = toPersisted([{ id: 'part:workspace:tests', kind: 'part', part }]);
+    expect(saved).toEqual([{ id: 'part:workspace:tests', kind: 'part', partId: 'workspace:tests' }]);
+    expect(await restoreTabs(saved, ctx())).toEqual([{ id: 'part:workspace:tests', kind: 'part', part }]);
+    expect(await restoreTabs(saved, ctx({ partsById: new Map() }))).toEqual([]);
   });
 });

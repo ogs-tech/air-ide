@@ -65,14 +65,17 @@ interface RowContextMenuProps {
   onClose: () => void;
   /** One entry per action a row offers — e.g. Preview, Properties. Empty/omitted rows simply don't call `openMenu` in the first place. */
   actions: readonly RowContextMenuAction[];
+  /** For a menu whose action moves focus into the row: closing must not take it back. */
+  disableRestoreFocus?: boolean;
 }
 
 /** The menu itself, opened at the cursor position from a tree row's right-click. */
-export function RowContextMenu({ state, onClose, actions }: RowContextMenuProps): React.ReactElement {
+export function RowContextMenu({ state, onClose, actions, disableRestoreFocus = false }: RowContextMenuProps): React.ReactElement {
   return (
     <Menu
       open={state !== null}
       onClose={onClose}
+      disableRestoreFocus={disableRestoreFocus}
       anchorReference="anchorPosition"
       anchorPosition={state ? { top: state.mouseY, left: state.mouseX } : undefined}
     >

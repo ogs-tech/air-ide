@@ -23,10 +23,17 @@ function fakeWatcher(): { watcher: FileWatcherPort; trigger: (path: string) => v
   return { watcher, trigger: (path: string) => captured?.(path), close };
 }
 
+const repo = (over: Partial<ConstructorParameters<typeof EntityWatchService>[1]>): ConstructorParameters<typeof EntityWatchService>[1] => ({
+  get: vi.fn(),
+  list: vi.fn(async () => []),
+  filePath: vi.fn(async () => ''),
+  ...over,
+});
+
 describe('EntityWatchService', () => {
   it('start() watches dataDir itself (filtering happens in the change handler, not the watch call)', () => {
     const { watcher } = fakeWatcher();
-    const service = new EntityWatchService([dataDir], { get: vi.fn() }, { syncEntity: vi.fn() }, watcher);
+    const service = new EntityWatchService([dataDir], repo({ get: vi.fn() }), { syncEntity: vi.fn() }, watcher);
     service.start();
     expect(watcher.watch).toHaveBeenCalledWith([dataDir], expect.any(Function));
   });
@@ -35,7 +42,7 @@ describe('EntityWatchService', () => {
     const { watcher, trigger } = fakeWatcher();
     const get = vi.fn(async () => skill);
     const syncEntity = vi.fn(async () => []);
-    const service = new EntityWatchService([dataDir], { get }, { syncEntity }, watcher);
+    const service = new EntityWatchService([dataDir], repo({ get }), { syncEntity }, watcher);
     const listener = vi.fn();
     service.onEntityChanged(listener);
     service.start();
@@ -52,7 +59,7 @@ describe('EntityWatchService', () => {
     const { watcher, trigger } = fakeWatcher();
     const get = vi.fn(async () => skill);
     const syncEntity = vi.fn(async () => []);
-    const service = new EntityWatchService([dataDir], { get }, { syncEntity }, watcher);
+    const service = new EntityWatchService([dataDir], repo({ get }), { syncEntity }, watcher);
     service.start();
 
     trigger(join(dataDir, 'settings.json'));
@@ -66,7 +73,7 @@ describe('EntityWatchService', () => {
     const { watcher, trigger } = fakeWatcher();
     const get = vi.fn(async () => { throw new Error('boom'); });
     const syncEntity = vi.fn(async () => []);
-    const service = new EntityWatchService([dataDir], { get }, { syncEntity }, watcher);
+    const service = new EntityWatchService([dataDir], repo({ get }), { syncEntity }, watcher);
     const listener = vi.fn();
     service.onEntityChanged(listener);
     service.start();
@@ -78,9 +85,44 @@ describe('EntityWatchService', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('a change to a part emits instruction-part and does not sync adapters', async () => {
+    const { watcher, trigger } = fakeWatcher();
+    const syncEntity = vi.fn(async () => []);
+    const service = new EntityWatchService([dataDir], repo({}), { syncEntity }, watcher);
+    const listener = vi.fn();
+    service.onEntityChanged(listener);
+    service.start();
+
+    trigger(join(dataDir, 'instructions', 'testes.md'));
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ kind: 'instruction-part', urn: 'urn:instruction-part:testes' }));
+    expect(syncEntity).not.toHaveBeenCalled();
+  });
+
+  it('a change to instructions.md syncs the entity stored at that path', async () => {
+    const { watcher, trigger } = fakeWatcher();
+    const main = join(dataDir, 'instructions', 'instructions.md');
+    const instruction = { ...skill, urn: 'urn:instruction:acme', kind: 'instruction' as const, name: 'acme' };
+    const elsewhere = { ...instruction, urn: 'urn:instruction:default', name: 'default' };
+    const syncEntity = vi.fn(async () => []);
+    const service = new EntityWatchService(
+      [dataDir],
+      repo({
+        list: vi.fn(async () => [elsewhere, instruction]),
+        filePath: vi.fn(async (urn: string) => (urn === 'urn:instruction:acme' ? main : '/other/instructions/instructions.md')),
+        get: vi.fn(async () => instruction),
+      }),
+      { syncEntity },
+      watcher,
+    );
+    service.start();
+
+    trigger(main);
+    await vi.waitFor(() => expect(syncEntity).toHaveBeenCalledWith({ entity: instruction }));
+  });
+
   it('stop() closes the underlying watcher handle', async () => {
     const { watcher, close } = fakeWatcher();
-    const service = new EntityWatchService([dataDir], { get: vi.fn() }, { syncEntity: vi.fn() }, watcher);
+    const service = new EntityWatchService([dataDir], repo({ get: vi.fn() }), { syncEntity: vi.fn() }, watcher);
     service.start();
     await service.stop();
     expect(close).toHaveBeenCalled();

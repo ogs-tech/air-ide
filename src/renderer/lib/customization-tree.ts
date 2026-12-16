@@ -1,6 +1,7 @@
 import { CHANNEL_IDS, type ChannelId } from '../../shared/channel.js';
 import { CUSTOMIZATION_KINDS } from '../../shared/customization-kind.js';
 import type { DetectedEntity } from '../../shared/detected.js';
+import { partId, type InstructionPart, type PartLevel } from '../../shared/instruction-parts.js';
 import {
   entityUrn,
   isWorkspaceInstruction,
@@ -39,6 +40,10 @@ export type TreeEntity =
       placement: InstructionPlacement;
       folder?: string;
       detected?: DetectedEntity;
+      /** The parts listed under the row, already narrowed by the search and chip, in the owner's order. */
+      parts: InstructionPart[];
+      /** Listed only because one of its parts matches the search: not counted. */
+      context?: boolean;
     }
   | { kind: 'skill'; value: Skill }
   | { kind: 'agent'; value: Agent }
@@ -117,6 +122,8 @@ export interface TreeInput {
   plugins: readonly PluginListItemIpc[];
   /** Detected skills, agents and instructions (any scope; filtered here). */
   detected: readonly DetectedEntity[];
+  /** Every level's part files. */
+  parts: readonly InstructionPart[];
   /** urn → status, from `customization.status`. */
   status: Readonly<Record<string, ItemStatus>>;
 }
@@ -234,6 +241,8 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
         d.scope === scope &&
         (scope === 'personal' || d.folder === folder),
     );
+  const partsAt = (level: PartLevel): InstructionPart[] =>
+    input.parts.filter((p) => partId(p.level, '') === partId(level, ''));
   const row = (
     value: Instruction | undefined,
     placement: InstructionPlacement,
@@ -241,6 +250,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     name: string,
     folder: string | undefined,
     order: number,
+    parts: InstructionPart[] = [],
   ): Candidate => {
     const scope = placement === 'personal' ? 'personal' : 'workspace';
     const detected = value === undefined ? detectedInstruction(scope, folder) : undefined;
@@ -248,6 +258,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
       kind: 'instruction',
       value,
       placement,
+      parts,
       ...(folder !== undefined ? { folder } : {}),
       ...(detected !== undefined ? { detected } : {}),
     };
@@ -277,6 +288,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
         GLOBAL_INSTRUCTION_LABEL,
         undefined,
         0,
+        partsAt({ scope: 'personal' }),
       ),
     );
     return out;
@@ -290,23 +302,25 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     const [primary, ...extras] = [...wide].sort((a, b) => a.name.localeCompare(b.name));
     let order = 0;
     const primaryLabel = options.multi ? WORKSPACE_INSTRUCTION_LABEL : INSTRUCTION_LABEL;
-    out.push(row(primary, 'workspace', 'local', primaryLabel, undefined, order++));
+    const wideParts = partsAt({ scope: 'workspace' });
+    out.push(row(primary, 'workspace', 'local', primaryLabel, undefined, order++, wideParts));
     for (const extra of extras)
       out.push(row(extra, 'workspace', 'local', extra.name, undefined, order++));
     if (options.multi) {
       for (const folder of options.folders) {
         const saved = own.find((i) => i.folder === folder);
         const label = aliasOf(folder, options) ?? folder;
-        out.push(row(saved, 'folder', 'local', label, folder, order++));
+        const parts = partsAt({ scope: 'workspace', folder });
+        out.push(row(saved, 'folder', 'local', label, folder, order++, parts));
       }
     }
   }
-  // Inside a workspace Global's singleton is a read-only row, so only a saved one shows.
-  if (input.personalInstruction != null) {
+  // Inside a workspace Global's row shows only once there is something in it: its instruction or a part.
+  const globalParts = partsAt({ scope: 'personal' });
+  if (input.personalInstruction != null || globalParts.length > 0) {
     const origin: TreeOrigin = local === undefined ? 'local' : 'global';
-    out.push(
-      row(input.personalInstruction, 'personal', origin, GLOBAL_INSTRUCTION_LABEL, undefined, 1000),
-    );
+    const value = input.personalInstruction ?? undefined;
+    out.push(row(value, 'personal', origin, GLOBAL_INSTRUCTION_LABEL, undefined, 1000, globalParts));
   }
   return out;
 }
@@ -506,7 +520,13 @@ function compare(a: Candidate, b: Candidate): number {
 export function buildCustomizationTree(input: TreeInput, options: TreeOptions): CustomizationTree {
   const all = candidates(input, options);
   const narrowing = options.query.trim() !== '' || options.filter !== 'all';
-  const counted = (c: Candidate): boolean => c.placeholder === undefined;
+  const partsOf = (item: TreeItem): InstructionPart[] =>
+    item.entity.kind === 'instruction' ? item.entity.parts : [];
+  const partCount = (items: readonly TreeItem[]): number =>
+    items.reduce((sum, item) => sum + partsOf(item).length, 0);
+  const counted = (c: Candidate): boolean =>
+    c.placeholder === undefined &&
+    !(c.item.entity.kind === 'instruction' && c.item.entity.context === true);
   const owned = (item: TreeItem): boolean => item.origin !== 'detected';
   const isPluginRow = (c: Candidate): boolean => c.item.entity.kind === 'plugin';
 
@@ -516,6 +536,24 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
         (options.query.trim() === '' ||
           (c.placeholder.alwaysMatch && matchesQuery(options.query, ...c.haystack)))
       : matchesQuery(options.query, ...c.haystack);
+  // An instruction that matches brings all its parts; one that doesn't still shows when a part of it matches.
+  const searchedParts = (c: Candidate): InstructionPart[] => {
+    const textMatches =
+      c.placeholder !== undefined
+        ? options.query.trim() === '' ||
+          (c.placeholder.alwaysMatch && matchesQuery(options.query, ...c.haystack))
+        : matchesQuery(options.query, ...c.haystack);
+    const parts = partsOf(c.item);
+    return textMatches ? parts : parts.filter((p) => matchesQuery(options.query, p.name));
+  };
+  // A part has no state of its own, so a status chip lists none.
+  const withParts = (c: Candidate): Candidate => {
+    if (c.item.entity.kind !== 'instruction') return c;
+    const parts = options.filter === 'all' ? searchedParts(c) : [];
+    const context = parts.length > 0 && !ownMatch(c);
+    const entity: TreeEntity = { ...c.item.entity, parts, ...(context ? { context } : {}) };
+    return { ...c, item: { ...c.item, entity } };
+  };
   // A plugin that matches brings everything it ships; one that doesn't still shows when something it ships matches.
   const matchedPlugins = new Set(
     all.filter((c) => isPluginRow(c) && ownMatch(c)).map((c) => c.item.name),
@@ -525,11 +563,15 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
   );
   const searchedParents = new Set(searchedChildren.map((c) => c.parent));
   const searched = [
-    ...all.filter(
-      (c) =>
-        c.parent === undefined &&
-        (ownMatch(c) || (isPluginRow(c) && searchedParents.has(c.item.name))),
-    ),
+    ...all
+      .filter((c) => c.parent === undefined)
+      .map(withParts)
+      .filter(
+        (c) =>
+          ownMatch(c) ||
+          partsOf(c.item).length > 0 ||
+          (isPluginRow(c) && searchedParents.has(c.item.name)),
+      ),
     ...searchedChildren,
   ];
   // A plugin row's status is its items' rolled up in main: when an item it ships carries that status, the item
@@ -548,6 +590,11 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
     return rest;
   };
   const totals = totalsOf(searched.filter(counted).map((c) => forCounting(c.item)));
+  for (const c of all) {
+    const parts = searchedParts(c).length;
+    totals.all += parts;
+    if (c.item.origin === 'global') totals.global += parts;
+  }
 
   const childrenOf = new Map<string, Candidate[]>();
   for (const c of searchedChildren) {
@@ -586,13 +633,14 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
       const countedItems = rowItems.flatMap((item) =>
         item.entity.kind === 'plugin' ? [item, ...item.entity.items] : [item],
       );
-      sectionCount += countedItems.filter(owned).length;
+      const parts = partCount(inGroup.map((c) => c.item));
+      sectionCount += countedItems.filter(owned).length + parts;
       groups.push({
         id: groupId,
         label,
         items: inGroup.map((c) => c.item),
-        count: rowItems.filter(owned).length,
-        rows: countedItems.length,
+        count: rowItems.filter(owned).length + parts,
+        rows: countedItems.length + parts,
         problems: countedItems.map(forCounting).filter((i) => i.status?.status === 'error').length,
       });
     }
@@ -622,7 +670,8 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
     totals,
     shown: sections.reduce((sum, s) => sum + s.count, 0),
     matched: sections.reduce((sum, s) => sum + s.rows, 0),
-    grandTotal: all.filter((c) => counted(c) && owned(c.item)).length,
+    grandTotal:
+      all.filter((c) => counted(c) && owned(c.item)).length + partCount(all.map((c) => c.item)),
   };
 }
 

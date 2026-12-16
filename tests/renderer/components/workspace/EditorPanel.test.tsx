@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
+import { undo } from '@codemirror/commands';
 import { EditorPanel as BaseEditorPanel, type EditorPanelProps } from '../../../../src/renderer/components/workspace/EditorPanel.js';
 import { mockApi, ok, fail, renderWithQuery, renderWithShell, type CallSpy } from '../../test-utils.js';
 import type { Agent, Instruction, Skill } from '../../../../src/shared/entity.js';
@@ -348,7 +349,7 @@ describe('EditorPanel — entity page', () => {
   it('shows the personal instruction as its file only', () => {
     renderPage(instruction({ name: 'default', scopes: ['personal'], urn: 'urn:instruction:default' }));
     expect(editorText()).toBe('instructions body');
-    expect(screen.getByText('~/.air-ide/instructions/default.md')).toBeInTheDocument();
+    expect(screen.getByText('~/.air-ide/instructions/instructions.md')).toBeInTheDocument();
     expect(screen.queryByLabelText('Descrição')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Nome')).not.toBeInTheDocument();
   });
@@ -1125,5 +1126,60 @@ describe('EditorPanel — file subject, picking up work done outside the app', (
     );
     await waitFor(() => expect(readFileCalls()).toBe(2));
     expect(cmContent(container).textContent).toBe(edited);
+  });
+});
+
+describe('EditorPanel extracting a part', () => {
+  const body = '# App\n\n## Testes\nRun them all.\n';
+  const saved: string[] = [];
+  const view = (): EditorView =>
+    EditorView.findFromDOM(screen.getByTestId('body-editor').querySelector('.cm-editor') as HTMLElement) as EditorView;
+  const renderInstruction = (failPart = false): void => {
+    saved.length = 0;
+    const call = mockApi();
+    call.mockImplementation(async (method: string, params?: unknown) => {
+      if (method.endsWith('.save')) saved.push(method);
+      if (method === 'instructionPart.save') return failPart ? fail('internal', 'disk full') : ok({ ...(params as object) });
+      if (method === 'instruction.save') return ok({ instruction: (params as { instruction: unknown }).instruction, syncReport: [] });
+      if (method === 'workspace.getActive') return ok(null);
+      return ok([]);
+    });
+    renderPage(instruction({ content: body }));
+  };
+  const extract = (): void => {
+    const from = body.indexOf('## Testes');
+    act(() => view().dispatch({ selection: { anchor: from, head: body.length } }));
+    act(() => view().dom.querySelector<HTMLButtonElement>('.cm-instruction-extract button')!.click());
+  };
+  const save = async (): Promise<void> => {
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Salvar' }));
+  };
+
+  it('writes nothing until saving, then the part before the instruction', async () => {
+    renderInstruction();
+    extract();
+    expect(view().state.doc.toString()).toContain('Read [testes](.air-ide/instructions/testes.md)');
+    expect(saved).toEqual([]);
+    await save();
+    await waitFor(() => expect(saved).toEqual(['instructionPart.save', 'instruction.save']));
+  });
+
+  it('drops the part when the extraction is undone before saving', async () => {
+    renderInstruction();
+    extract();
+    act(() => void undo(view()));
+    act(() => view().dispatch({ changes: { from: view().state.doc.length, insert: 'x' } }));
+    await save();
+    await waitFor(() => expect(saved).toEqual(['instruction.save']));
+  });
+
+  it('keeps the draft and leaves the instruction unsaved when a part cannot be written', async () => {
+    renderInstruction(true);
+    extract();
+    await save();
+    expect(await screen.findByText(/Não foi possível salvar/)).toBeInTheDocument();
+    expect(saved).toEqual(['instructionPart.save']);
+    expect(view().state.doc.toString()).toContain('Read [testes]');
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled();
   });
 });

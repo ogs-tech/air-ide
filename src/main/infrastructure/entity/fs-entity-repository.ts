@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, unlink, writeFile, access } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile, access } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { Entity, EntityKind, Instruction, InstructionSidecar, Scope } from '../../../shared/entity.js';
 import { WORKSPACE_SOURCE, parseUrn } from '../../../shared/entity.js';
+import { instructionSlug } from '../../../shared/instruction-names.js';
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
 import type { EntityListQuery, EntityRepository } from '../../application/ports/entity-repository.js';
 import { renderEntityFile, parseEntityFile } from '../../application/entity/entity-serializer.js';
 import { DomainError } from '../../domain/errors.js';
@@ -21,16 +23,10 @@ const FOLDER: Record<StoredKind, string> = {
 /** `mcp` and `hook` are one JSON file each (`mcps/<name>.json`); skill and agent are `.md`. */
 const FILE_EXT: Partial<Record<StoredKind, string>> = { agent: '.md', mcp: '.json', hook: '.json' };
 const PERSONAL_INSTRUCTION_NAME = 'default';
-const PROJECT_INSTRUCTIONS_SUBDIR = 'project';
-const PROJECT_INSTRUCTION_BODY_FILE = 'INSTRUCTION.md';
-const PROJECT_INSTRUCTION_META_FILE = 'meta.json';
+const INSTRUCTION_META_FILE = 'meta.json';
 
 function isEnoent(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: string }).code === 'ENOENT';
-}
-
-function isPersonalName(name: string): boolean {
-  return name === PERSONAL_INSTRUCTION_NAME;
 }
 
 /**
@@ -43,42 +39,40 @@ export class FsEntityRepository implements EntityRepository {
   constructor(
     private readonly workspace: WorkspacePathProvider,
     readonly role: Scope,
+    /** The owning workspace, for an instruction written by hand (no `meta.json`). */
+    private readonly scopeId?: string,
   ) {}
 
   private async root(): Promise<string> {
     return typeof this.workspace === 'string' ? this.workspace : this.workspace();
   }
 
-  private async personalInstructionFile(): Promise<string> {
-    return join(await this.root(), FOLDER.instruction, `${PERSONAL_INSTRUCTION_NAME}.md`);
+  /** One data dir holds one instruction: its body and its sidecar, beside the parts. */
+  private async instructionPaths(): Promise<{ dir: string; body: string; meta: string }> {
+    const dir = join(await this.root(), FOLDER.instruction);
+    return { dir, body: join(dir, MAIN_INSTRUCTION_FILE), meta: join(dir, INSTRUCTION_META_FILE) };
   }
 
-  /** Holds `{ "enabled": false }` while the personal instruction is disabled; absent = enabled. Keeps `default.md` a clean body. */
-  private async personalInstructionSidecar(): Promise<string> {
-    return join(await this.root(), FOLDER.instruction, `${PERSONAL_INSTRUCTION_NAME}.meta.json`);
-  }
-
-  private async personalInstructionEnabled(): Promise<boolean> {
+  private async readInstructionMeta(): Promise<string | null> {
     try {
-      const parsed: unknown = JSON.parse(await readFile(await this.personalInstructionSidecar(), 'utf8'));
-      return !(typeof parsed === 'object' && parsed !== null && (parsed as Record<string, unknown>)['enabled'] === false);
+      return await readFile((await this.instructionPaths()).meta, 'utf8');
     } catch (err) {
-      if (isEnoent(err) || err instanceof SyntaxError) return true;
+      if (isEnoent(err)) return null;
       throw err;
     }
   }
 
-  private async projectInstructionDir(slug: string): Promise<string> {
-    return join(await this.root(), FOLDER.instruction, PROJECT_INSTRUCTIONS_SUBDIR, slug);
-  }
-
-  private async projectInstructionPaths(slug: string): Promise<{ dir: string; body: string; meta: string }> {
-    const dir = await this.projectInstructionDir(slug);
-    return {
-      dir,
-      body: join(dir, PROJECT_INSTRUCTION_BODY_FILE),
-      meta: join(dir, PROJECT_INSTRUCTION_META_FILE),
-    };
+  /** The stored instruction's name, or `null` when the dir holds none. */
+  private async instructionName(): Promise<string | null> {
+    try {
+      await access((await this.instructionPaths()).body);
+    } catch (err) {
+      if (isEnoent(err)) return null;
+      throw err;
+    }
+    if (this.role === 'personal') return PERSONAL_INSTRUCTION_NAME;
+    const named = sidecarName(await this.readInstructionMeta());
+    return named ?? instructionSlug(basename(dirname(await this.root())));
   }
 
   private async fileFor(kind: EntityKind, name: string): Promise<string> {
@@ -86,15 +80,8 @@ export class FsEntityRepository implements EntityRepository {
     if (kind === 'skill') return join(root, FOLDER.skill, name, 'SKILL.md');
     if (kind === 'agent') return join(root, FOLDER.agent, `${name}.md`);
     if (kind === 'mcp' || kind === 'hook') return join(root, FOLDER[kind], `${name}.json`);
-    if (kind === 'instruction') {
-      if (isPersonalName(name)) return this.personalInstructionFile();
-      return (await this.projectInstructionPaths(name)).body;
-    }
+    if (kind === 'instruction') return (await this.instructionPaths()).body;
     throw new DomainError('validation', `Unsupported entity kind for storage: ${kind}`);
-  }
-
-  private async legacyInstructionFile(name: string): Promise<string> {
-    return join(await this.root(), 'global-instructions', `${name}.md`);
   }
 
   async list(query?: EntityListQuery): Promise<Entity[]> {
@@ -146,38 +133,9 @@ export class FsEntityRepository implements EntityRepository {
   }
 
   private async listInstructions(): Promise<Entity[]> {
-    const out: Entity[] = [];
-    // Personal singleton (with legacy fallback).
-    try {
-      const personal = await this.get(`urn:instruction:${PERSONAL_INSTRUCTION_NAME}`);
-      out.push(personal);
-    } catch (err) {
-      if (!(err instanceof DomainError) || err.kind !== 'not_found') throw err;
-    }
-    // Workspace instructions live under instructions/project/<slug>/ (legacy dir name).
-    const projectRoot = join(await this.root(), FOLDER.instruction, PROJECT_INSTRUCTIONS_SUBDIR);
-    let entries: import('node:fs').Dirent[];
-    try {
-      entries = await readdir(projectRoot, { withFileTypes: true });
-    } catch (err) {
-      if (isEnoent(err)) return out;
-      throw err;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      const slug = entry.name;
-      try {
-        const project = await this.get(`urn:instruction:${slug}`);
-        out.push(project);
-      } catch (err) {
-        // Skip malformed project instruction dirs (missing body or meta.json)
-        // rather than failing the whole list. Health checks surface these.
-        if (err instanceof DomainError && err.kind === 'not_found') continue;
-        if (isEnoent(err)) continue;
-        throw err;
-      }
-    }
-    return out;
+    const name = await this.instructionName();
+    if (name === null) return [];
+    return [await this.get(`urn:instruction:${name}`)];
   }
 
   async get(urn: string): Promise<Entity> {
@@ -194,50 +152,26 @@ export class FsEntityRepository implements EntityRepository {
   }
 
   private async getInstruction(name: string, urn: string): Promise<Entity> {
-    if (isPersonalName(name)) {
-      const path = await this.personalInstructionFile();
-      const enabled = await this.personalInstructionEnabled();
-      try {
-        const raw = await readFile(path, 'utf8');
-        return { ...parseEntityFile({ kind: 'instruction', name, raw, source: WORKSPACE_SOURCE }), enabled };
-      } catch (err) {
-        if (!isEnoent(err)) throw err;
-      }
-      // Legacy fallback: global-instructions/default.md
-      try {
-        const raw = await readFile(await this.legacyInstructionFile(name), 'utf8');
-        return { ...parseEntityFile({ kind: 'instruction', name, raw, source: WORKSPACE_SOURCE }), enabled };
-      } catch (err) {
-        if (isEnoent(err)) throw new DomainError('not_found', `Entity not found: ${urn}`);
-        throw err;
-      }
-    }
-    // Workspace instruction: read both body and meta.json.
-    const paths = await this.projectInstructionPaths(name);
+    const notFound = new DomainError('not_found', `Entity not found: ${urn}`);
     let raw: string;
-    let sidecarRaw: string;
     try {
-      raw = await readFile(paths.body, 'utf8');
+      raw = await readFile((await this.instructionPaths()).body, 'utf8');
     } catch (err) {
-      if (isEnoent(err)) throw new DomainError('not_found', `Entity not found: ${urn}`);
+      if (isEnoent(err)) throw notFound;
       throw err;
     }
-    try {
-      sidecarRaw = await readFile(paths.meta, 'utf8');
-    } catch (err) {
-      if (isEnoent(err)) {
-        throw new DomainError('not_found', `Instruction meta.json missing for ${urn}`);
-      }
-      throw err;
-    }
-    const sidecar = parseSidecar(sidecarRaw, urn);
-    return parseEntityFile({
-      kind: 'instruction',
-      name,
-      raw,
-      source: WORKSPACE_SOURCE,
-      instructionSidecar: sidecar,
-    });
+    const meta = await this.readInstructionMeta();
+    const sidecar = this.role === 'personal' ? personalSidecar(meta) : this.workspaceSidecar(meta, urn);
+    if ((await this.instructionName()) !== name) throw notFound;
+    return parseEntityFile({ kind: 'instruction', name, raw, source: WORKSPACE_SOURCE, instructionSidecar: sidecar });
+  }
+
+  private workspaceSidecar(meta: string | null, urn: string): InstructionSidecar {
+    const sidecar: InstructionSidecar =
+      meta === null
+        ? { description: '', version: '0.0.0', createdAt: '', updatedAt: '', scope: 'workspace' }
+        : parseSidecar(meta, urn);
+    return sidecar.scopeId === undefined && this.scopeId !== undefined ? { ...sidecar, scopeId: this.scopeId } : sidecar;
   }
 
   async save(entity: Entity): Promise<Entity> {
@@ -257,22 +191,21 @@ export class FsEntityRepository implements EntityRepository {
   }
 
   private async saveInstruction(entity: Instruction): Promise<Instruction> {
-    const isPersonal = entity.scopes[0] === 'personal';
-    if (isPersonal) {
-      const path = await this.personalInstructionFile();
-      await mkdir(dirname(path), { recursive: true });
-      const body = renderEntityFile(entity);
-      await writeFileAtomic(path, body);
-      const sidecar = await this.personalInstructionSidecar();
-      if (entity.enabled) await rm(sidecar, { force: true });
-      else await writeFileAtomic(sidecar, `${JSON.stringify({ enabled: false })}\n`);
+    const stored = await this.instructionName();
+    if (stored !== null && stored !== entity.name) {
+      throw new DomainError('validation', `This folder already has an instruction: ${stored}`);
+    }
+    const paths = await this.instructionPaths();
+    await mkdir(paths.dir, { recursive: true });
+    await writeFileAtomic(paths.body, renderEntityFile(entity));
+    if (entity.scopes[0] === 'personal') {
+      // `{ "enabled": false }` while disabled; absent = enabled.
+      if (entity.enabled) await rm(paths.meta, { force: true });
+      else await writeFileAtomic(paths.meta, `${JSON.stringify({ enabled: false })}\n`);
       return entity;
     }
-    // Workspace: write body + meta.json atomically-per-file.
-    const paths = await this.projectInstructionPaths(entity.name);
-    await mkdir(paths.dir, { recursive: true });
-    const body = renderEntityFile(entity);
     const sidecar: InstructionSidecar = {
+      name: entity.name,
       description: entity.description,
       version: entity.metadata.version,
       ...(entity.metadata.tags !== undefined ? { tags: entity.metadata.tags } : {}),
@@ -282,9 +215,18 @@ export class FsEntityRepository implements EntityRepository {
       ...(entity.scopeId !== undefined ? { scopeId: entity.scopeId } : {}),
       ...(entity.enabled ? {} : { enabled: false as const }),
     };
-    await writeFileAtomic(paths.body, body);
     await writeFileAtomic(paths.meta, `${JSON.stringify(sidecar, null, 2)}\n`);
     return entity;
+  }
+
+  /** Removes the instruction with its parts; anything that is not Markdown stays. */
+  private async deleteInstruction(name: string, urn: string): Promise<void> {
+    if ((await this.instructionName()) !== name) throw new DomainError('not_found', `Entity not found: ${urn}`);
+    const paths = await this.instructionPaths();
+    for (const file of await readdir(paths.dir)) {
+      if (file.endsWith('.md') || file === INSTRUCTION_META_FILE) await rm(join(paths.dir, file), { force: true });
+    }
+    if ((await readdir(paths.dir)).length === 0) await rmdir(paths.dir);
   }
 
   async delete(urn: string): Promise<void> {
@@ -301,27 +243,7 @@ export class FsEntityRepository implements EntityRepository {
       await rm(dir, { recursive: true, force: true });
       return;
     }
-    if (kind === 'instruction') {
-      if (isPersonalName(name)) {
-        try {
-          await unlink(await this.personalInstructionFile());
-        } catch (err) {
-          if (isEnoent(err)) throw new DomainError('not_found', `Entity not found: ${urn}`);
-          throw err;
-        }
-        await rm(await this.personalInstructionSidecar(), { force: true });
-        return;
-      }
-      const paths = await this.projectInstructionPaths(name);
-      try {
-        await access(paths.dir);
-      } catch (err) {
-        if (isEnoent(err)) throw new DomainError('not_found', `Entity not found: ${urn}`);
-        throw err;
-      }
-      await rm(paths.dir, { recursive: true, force: true });
-      return;
-    }
+    if (kind === 'instruction') return this.deleteInstruction(name, urn);
     try {
       await unlink(await this.fileFor(kind, name));
     } catch (err) {
@@ -333,46 +255,12 @@ export class FsEntityRepository implements EntityRepository {
   async filePath(urn: string): Promise<string> {
     const { kind, name } = parseUrn(urn);
     await this.get(urn);
-    if (kind === 'instruction' && isPersonalName(name)) {
-      const modern = await this.personalInstructionFile();
-      try {
-        await access(modern);
-        return modern;
-      } catch (err) {
-        if (!isEnoent(err)) throw err;
-        return this.legacyInstructionFile(name);
-      }
-    }
     return this.fileFor(kind, name);
   }
 
   async exists(urn: string): Promise<boolean> {
     const { kind, name } = parseUrn(urn);
-    if (kind === 'instruction') {
-      if (isPersonalName(name)) {
-        try {
-          await access(await this.personalInstructionFile());
-          return true;
-        } catch (err) {
-          if (!isEnoent(err)) throw err;
-        }
-        try {
-          await access(await this.legacyInstructionFile(name));
-          return true;
-        } catch (err) {
-          if (!isEnoent(err)) throw err;
-          return false;
-        }
-      }
-      const paths = await this.projectInstructionPaths(name);
-      try {
-        await access(paths.body);
-        return true;
-      } catch (err) {
-        if (!isEnoent(err)) throw err;
-        return false;
-      }
-    }
+    if (kind === 'instruction') return (await this.instructionName()) === name;
     try {
       await access(await this.fileFor(kind, name));
       return true;
@@ -380,6 +268,27 @@ export class FsEntityRepository implements EntityRepository {
       if (!isEnoent(err)) throw err;
       return false;
     }
+  }
+}
+
+/** The personal sidecar only carries the disabled flag; an unreadable one means enabled. */
+function personalSidecar(meta: string | null): InstructionSidecar {
+  const disabled = readObject(meta)?.['enabled'] === false;
+  return { description: '', version: '0.0.0', createdAt: '', updatedAt: '', ...(disabled ? { enabled: false as const } : {}) };
+}
+
+function sidecarName(meta: string | null): string | null {
+  const name = readObject(meta)?.['name'];
+  return typeof name === 'string' && name !== '' ? name : null;
+}
+
+function readObject(raw: string | null): Record<string, unknown> | null {
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -409,6 +318,7 @@ function parseSidecar(raw: string, urn: string): InstructionSidecar {
     typeof obj[key] === 'string' ? (obj[key] as string) : def;
   const scopeRaw = obj['scope'];
   const sidecar: InstructionSidecar = {
+    ...(typeof obj['name'] === 'string' ? { name: obj['name'] } : {}),
     description: str('description'),
     version: str('version', '0.0.0'),
     createdAt: str('createdAt'),

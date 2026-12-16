@@ -66,7 +66,7 @@ const setup = async () => {
 };
 
 describe('global-instruction — end-to-end syncEntity to the Claude adapter', () => {
-  it('syncEntity creates a Claude symlink at <homedir>/.claude/CLAUDE.md → <workspace>/instructions/default.md', async () => {
+  it('syncEntity creates a Claude symlink at <homedir>/.claude/CLAUDE.md → <workspace>/instructions/instructions.md', async () => {
     const { adapterManager, entityRepository, fs } = await setup();
     const entity = globalInstruction();
     await entityRepository.save(entity);
@@ -82,7 +82,7 @@ describe('global-instruction — end-to-end syncEntity to the Claude adapter', (
     const stat = await fs.lstat(destination);
     expect(stat.kind).toBe('symlink');
     const target = await fs.readlink(destination);
-    expect(target).toBe('/workspace/instructions/default.md');
+    expect(target).toBe('/workspace/instructions/instructions.md');
     expect(isAbsolute(destination)).toBe(true);
     expect(isAbsolute(target)).toBe(true);
   });

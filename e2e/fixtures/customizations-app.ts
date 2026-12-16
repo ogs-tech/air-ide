@@ -87,7 +87,7 @@ export async function launchCustomizationsApp(options: LaunchOptions = {}): Prom
       seedGitWorkspace(acmeRoot);
       seedWorkspaceRegistry(home, [{ id: 'acme', name: 'acme-api', rootPath: acmeRoot }], 'acme');
 
-      writeFile(join(globalData, 'instructions', 'default.md'), '# Global instructions\n\nReply concisely.\n');
+      writeFile(join(globalData, 'instructions', 'instructions.md'), '# Global instructions\n\nReply concisely.\n');
       seedSkill(globalData, 'global-lint', 'Lint every change before commit', 'personal');
       seedSkill(globalData, 'release-notes', 'Draft release notes from merged PRs', 'personal');
       seedAgent(globalData, 'global-reviewer', 'Reviews diffs for correctness', 'personal');
@@ -96,10 +96,10 @@ export async function launchCustomizationsApp(options: LaunchOptions = {}): Prom
 
       seedSkill(acmeData, 'deploy-checklist', 'Steps to ship acme-api', 'workspace');
       seedAgent(acmeData, 'api-architect', 'Designs acme-api endpoints', 'workspace');
-      writeFile(join(acmeData, 'instructions', 'project', 'acme-rules', 'INSTRUCTION.md'), '# Acme rules\n\nNever break the public API.\n');
+      writeFile(join(acmeData, 'instructions', 'instructions.md'), '# Acme rules\n\nNever break the public API.\n');
       writeFile(
-        join(acmeData, 'instructions', 'project', 'acme-rules', 'meta.json'),
-        JSON.stringify({ description: '', version: '1.0.0', createdAt: STAMP, updatedAt: STAMP, scope: 'workspace', scopeId: 'acme' }),
+        join(acmeData, 'instructions', 'meta.json'),
+        JSON.stringify({ name: 'acme-rules', description: '', version: '1.0.0', createdAt: STAMP, updatedAt: STAMP, scope: 'workspace', scopeId: 'acme' }),
       );
       await options.seed?.(home);
     },

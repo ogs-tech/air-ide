@@ -7,8 +7,8 @@ describe('displayPath', () => {
     ['skill', '', 'personal', '~/.air-ide/skills/nome/SKILL.md'],
     ['agent', 'reviewer', 'workspace', '.air-ide/agents/reviewer.md'],
     ['agent', 'reviewer', 'personal', '~/.air-ide/agents/reviewer.md'],
-    ['instruction', 'default', 'personal', '~/.air-ide/instructions/default.md'],
-    ['instruction', 'web', 'workspace', '.air-ide/instructions/project/web/INSTRUCTION.md'],
+    ['instruction', 'default', 'personal', '~/.air-ide/instructions/instructions.md'],
+    ['instruction', 'web', 'workspace', '.air-ide/instructions/instructions.md'],
   ] as const)('%s %s (%s)', (kind, name, scope, expected) => {
     expect(displayPath(kind, name, scope)).toBe(expected);
   });

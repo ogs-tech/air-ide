@@ -17,6 +17,7 @@ describe('file tabs: pinned and external', () => {
   it('restores the pinned flag and keeps a retargeted tab id', async () => {
     const restored = await restoreTabs([{ id: 'file:old.ts', kind: 'file', relPath: 'new.ts', pinned: true }], {
       entitiesByUrn: new Map(),
+      partsById: new Map(),
       terminalIds: new Set(),
       sessionIds: new Set(),
       fileExists: async () => true,

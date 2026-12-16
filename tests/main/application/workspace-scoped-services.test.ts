@@ -71,6 +71,7 @@ function buildShared(): WorkspaceScopedSharedDeps {
   const settingsService = new SettingsService(new InMemorySettingsRepository());
   const homedir = '/home/test-user';
   const workspaceService = {
+    list: async (): Promise<Workspace[]> => [workspaceA, workspaceB],
     get: async (id: string): Promise<Workspace> => {
       const found = [workspaceA, workspaceB].find((w) => w.id === id);
       if (!found) throw new Error(`unknown workspace ${id}`);

@@ -290,12 +290,27 @@ Saving or deleting a plugin-provided skill (`source.kind === 'plugin'`) raises `
 | `instruction.save` | `{ instruction: Instruction; isCreate?: boolean }` | `{ instruction: Instruction; syncReport: SyncResult[] }` |
 | `instruction.delete` | `{ name: string; removeSymlinks?: boolean }` | `{ ok: true; syncReport?: SyncResult[] }` |
 
-An `Instruction` is one of two shapes, told apart by `scopes[0]`: the personal singleton (`name === 'default'`, `scopes === ['personal']`, no `scopeId`) or a workspace instruction (any other slug, `scopes === ['workspace']`, `scopeId` = a `Workspace.id`). `scopeId` is resolved to the workspace's root at point of use via `resolveScopePath` (`src/main/application/resolve-scope-path.ts`) — never persisted as a path on the entity itself. Enforced by `personalInstructionId` / `projectInstructionSlug` (`src/main/domain/instruction-id.ts`; the latter's name is legacy — it validates any non-personal slug) and by `instructionEntitySchema` (branch via `superRefine`). Saving a workspace instruction needs that workspace to be the open one: `validation` with `details.reason` `no-active-workspace` at Início, `scope-id-mismatch` for another workspace's `scopeId`. Storage is **frontmatter-free**; the personal singleton lives at `instructions/default.md` in Global's `~/.air-ide/`, workspace instructions at `instructions/project/<slug>/{INSTRUCTION.md,meta.json}` in that workspace's `<root>/.air-ide/` (the `project/` dir name is legacy) — see [Entity schema](../../customizations/reference/customization-schema.md#instruction). `save`'s sync report fans out to Claude (`~/.claude/CLAUDE.md` + `~/AGENTS.md` for personal, `<workspace root>/.claude/CLAUDE.md` + `<workspace root>/AGENTS.md` for workspace) and — when Cursor is enabled — either the Cursor plugin files (personal) or `<workspace root>/AGENTS.md` (workspace). `delete` removes the entity plus its symlinks / generated files by default; pass `removeSymlinks: false` to keep the sync artefacts.
+An `Instruction` is one of two shapes, told apart by `scopes[0]`: the personal singleton (`name === 'default'`, `scopes === ['personal']`, no `scopeId`) or a workspace instruction (any other slug, `scopes === ['workspace']`, `scopeId` = a `Workspace.id`). `scopeId` is resolved to the workspace's root at point of use via `resolveScopePath` (`src/main/application/resolve-scope-path.ts`) — never persisted as a path on the entity itself. Enforced by `personalInstructionId` / `projectInstructionSlug` (`src/main/domain/instruction-id.ts`; the latter's name is legacy — it validates any non-personal slug) and by `instructionEntitySchema` (branch via `superRefine`). Saving a workspace instruction needs that workspace to be the open one: `validation` with `details.reason` `no-active-workspace` at Início, `scope-id-mismatch` for another workspace's `scopeId`. Storage is **frontmatter-free**; the personal singleton lives at `instructions/instructions.md` in Global's `~/.air-ide/`, a workspace instruction at `instructions/{instructions.md,meta.json}` in that workspace's `<root>/.air-ide/` — see [Entity schema](../../customizations/reference/customization-schema.md#instruction). `save`'s sync report fans out to Claude (`~/.claude/CLAUDE.md` + `~/AGENTS.md` for personal, `<workspace root>/.claude/CLAUDE.md` + `<workspace root>/AGENTS.md` for workspace) and — when Cursor is enabled — either the Cursor plugin files (personal) or `<workspace root>/AGENTS.md` (workspace). `delete` removes the entity plus its symlinks / generated files by default; pass `removeSymlinks: false` to keep the sync artefacts.
 
 The renderer never offers a folder picker for this — `instruction.*` is driven entirely from the Workspace
 screen's **INSTRUCTIONS** row (`InstructionTreeRow` in
 `src/renderer/components/workspace/InstructionTreeRow.tsx`): the personal row at Início, the open
 workspace's row inside one.
+
+### `instructionPart`
+
+The `.md` files beside each instruction (see [Entity schema](../../customizations/reference/customization-schema.md#instruction-parts)).
+`level` is `{ scope: 'personal' }` or `{ scope: 'workspace'; folder? }` and must be open.
+
+| Method | Params | Result |
+|---|---|---|
+| `instructionPart.list` | `{}` | `InstructionPart[]` of Global and the open workspace; mentioned parts first, in the owner's order |
+| `instructionPart.save` | `{ level, name, content, isCreate }` | `InstructionPart` |
+| `instructionPart.usage` | `{ level, name }` | `{ users: { label, place }[]; unreachable: string[] }`, read from every registered workspace |
+| `instructionPart.rename` | `{ level, name, newName, updateLinks }` | `{ part, updated, unreachable }` — `updated` counts rewritten links; a failed write restores every file |
+| `instructionPart.delete` | `{ level, name }` | — |
+
+`validation` errors carry `details.reason` `name-taken` or `invalid-name`.
 
 ### `git`
 

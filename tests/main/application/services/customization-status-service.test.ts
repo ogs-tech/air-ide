@@ -43,6 +43,7 @@ function make(over: {
   hooks?: StatusHook[];
   plugins?: StatusPlugin[];
   entities?: Entity[];
+  broken?: Record<string, string[]>;
 } = {}): CustomizationStatusService {
   const deps: CustomizationStatusDeps = {
     health: {
@@ -53,6 +54,7 @@ function make(over: {
     hooks: async () => over.hooks ?? [],
     plugins: async () => over.plugins ?? [],
     entities: async () => over.entities ?? [],
+    brokenReferences: async () => over.broken ?? {},
     clock: new FixedClock(FROZEN),
   };
   return new CustomizationStatusService(deps);
@@ -194,5 +196,32 @@ describe('CustomizationStatusService — coverage', () => {
     const covered: HealthCheck = { ...check('urn:skill:tdd', 'cursor', 'installed'), coveredBy: 'claude' };
     const report = await make({ checks: [check('urn:skill:tdd', 'claude', 'installed'), covered] }).getReport();
     expect(report.items['urn:skill:tdd']).toEqual({ status: 'installed', channels: { claude: { status: 'installed' }, cursor: { status: 'installed' } } });
+  });
+
+  describe('broken part links', () => {
+    const instruction = (enabled: boolean): Entity => ({
+      urn: 'urn:instruction:acme', kind: 'instruction', name: 'acme', description: '', scopes: ['workspace'],
+      metadata: { version: '0.0.0', createdAt: '', updatedAt: '' }, source: WORKSPACE_SOURCE, enabled,
+    });
+    const broken = { 'urn:instruction:acme': ['testes'] };
+
+    it('makes the instruction an error and names the missing parts', async () => {
+      const report = await make({ entities: [instruction(true)], broken }).getReport();
+      expect(report.items['urn:instruction:acme']).toEqual({ status: 'error', channels: {}, brokenParts: ['testes'] });
+    });
+
+    it('leaves a disabled instruction disabled', async () => {
+      const report = await make({ entities: [instruction(false)], broken }).getReport();
+      expect(report.items['urn:instruction:acme']).toEqual({ status: 'draft', reason: 'disabled', channels: {} });
+    });
+
+    it('keeps the per-channel verdicts beside brokenParts', async () => {
+      const report = await make({ checks: [check('urn:instruction:acme', 'claude', 'installed')], broken }).getReport();
+      expect(report.items['urn:instruction:acme']).toEqual({
+        status: 'error',
+        channels: { claude: { status: 'installed' } },
+        brokenParts: ['testes'],
+      });
+    });
   });
 });

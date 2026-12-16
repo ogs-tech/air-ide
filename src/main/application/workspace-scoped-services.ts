@@ -36,6 +36,8 @@ import type { HealthCollector } from './services/health/health-collector.js';
 import { ClaudeAdapter } from '../infrastructure/adapters/claude-adapter.js';
 import { CursorAdapter } from '../infrastructure/adapters/cursor-adapter.js';
 import { EntityWatchService } from './services/entity-watch-service.js';
+import { InstructionPartService } from './services/instruction-part-service.js';
+import { FsInstructionPartStore } from '../infrastructure/entity/fs-instruction-part-store.js';
 import type { FileWatcherPort } from './ports/file-watcher-port.js';
 import { LaunchConfigService } from './services/launch-config-service.js';
 import { TerminalService } from './services/terminal-service.js';
@@ -43,7 +45,7 @@ import { OpenEditorsService } from './services/open-editors-service.js';
 import type { LaunchConfigReaderPort } from './ports/launch-config-reader-port.js';
 import type { TerminalPort } from './ports/terminal-port.js';
 import type { RepoGitPort } from './ports/repo-git-port.js';
-import { workspaceFolders } from '../../shared/workspace.js';
+import { WORKSPACE_REGISTRY_SCHEMA_VERSION, workspaceFolders } from '../../shared/workspace.js';
 import { projectWorkspacePath, workspaceHomePath } from '../../shared/brand-paths.js';
 import { DetectionService } from './services/detection-service.js';
 import { GitService } from './services/git-service.js';
@@ -56,7 +58,7 @@ export interface WorkspaceScopedSharedDeps {
   nodeFsAdapter: NodeFsAdapter;
   settingsService: SettingsService;
   homedir: string;
-  workspaceService: Pick<WorkspaceService, 'get'>;
+  workspaceService: Pick<WorkspaceService, 'get' | 'list'>;
   /** Global's store (`~/.air-ide`, `personal` entities) — built once, shared by every graph. */
   globalEntities: DataDirRepository;
   pluginProvenance: PluginProvenanceService;
@@ -85,6 +87,7 @@ export interface WorkspaceScopedServices {
   sessionHistoryService: SessionHistoryService;
   healthService: HealthService;
   entityWatchService: EntityWatchService;
+  instructionPartService: InstructionPartService;
   launchConfigService: LaunchConfigService;
   terminalService: TerminalService;
   openEditorsService: OpenEditorsService;
@@ -136,7 +139,7 @@ export function buildWorkspaceScopedServices(
     active === null
       ? null
       : {
-          repository: new FsEntityRepository(active.dataDir, 'workspace'),
+          repository: new FsEntityRepository(active.dataDir, 'workspace', active.workspace.id),
           dataDir: active.dataDir,
           workspaceId: active.workspace.id,
           ...(active.sharedDataDir === undefined
@@ -144,11 +147,11 @@ export function buildWorkspaceScopedServices(
             : {
                 folders: workspaceFolders(active.workspace).map((folder) => {
                   const dir = folder === active.workspace.rootPath ? active.dataDir : projectWorkspacePath(folder);
-                  return { folder, dataDir: dir, repository: new FsEntityRepository(dir, 'workspace') };
+                  return { folder, dataDir: dir, repository: new FsEntityRepository(dir, 'workspace', active.workspace.id) };
                 }),
                 shared: {
                   dataDir: active.sharedDataDir,
-                  repository: new FsEntityRepository(active.sharedDataDir, 'workspace'),
+                  repository: new FsEntityRepository(active.sharedDataDir, 'workspace', active.workspace.id),
                 },
               }),
         },
@@ -184,6 +187,14 @@ export function buildWorkspaceScopedServices(
   const skillService = new SkillService(entityService, { provenance: pluginProvenance, fs: nodeFsAdapter });
   const agentService = new AgentService(entityService, { provenance: pluginProvenance, fs: nodeFsAdapter });
   const instructionService = new InstructionService(entityService);
+  const instructionPartService = new InstructionPartService({
+    store: new FsInstructionPartStore(),
+    registry: { load: async () => ({ schemaVersion: WORKSPACE_REGISTRY_SCHEMA_VERSION, workspaces: await workspaceService.list(), activeWorkspaceId: activeWorkspace?.id ?? null }) },
+    instructions: { list: () => entityRepository.list({ kind: 'instruction' }) },
+    homedir,
+    globalDataDir,
+    workspace: activeWorkspace,
+  });
   // Reads the CLI's own transcripts, which live outside any workspace — but
   // the service is per-workspace because its default scope, and its warm
   // readings, belong to the workspace being looked at.
@@ -243,7 +254,7 @@ export function buildWorkspaceScopedServices(
   return {
     entityRepository, symlinkManager, fileMaterializer, adapterManager, gitIgnoreService, entityService, detectionService,
     skillService, agentService, instructionService, sessionHistoryService,
-    healthService, entityWatchService, launchConfigService, terminalService, openEditorsService,
+    healthService, entityWatchService, instructionPartService, launchConfigService, terminalService, openEditorsService,
     gitService, commitMessageService,
   };
 }

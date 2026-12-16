@@ -15,6 +15,10 @@ export interface TreeRowProps {
    * row already nested under its own group).
    */
   chevron?: 'expanded' | 'collapsed' | 'spacer';
+  /** Makes the chevron its own control, for a row whose click does something else than expand. */
+  onChevronClick?: () => void;
+  /** Accessible name of that control. */
+  chevronLabel?: string;
   /** Omitted for a row whose group already names its type (the Customizações items). */
   glyph?: LucideIcon | undefined;
   /** Colours the glyph with a design-system role — file-type icons only; omitted keeps the inherited colour. */
@@ -86,6 +90,8 @@ export function TreeRow({
   testId,
   pl,
   chevron,
+  onChevronClick,
+  chevronLabel,
   glyph,
   primary,
   badge,
@@ -138,6 +144,27 @@ export function TreeRow({
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
         {chevron === 'spacer' ? (
           <Box data-testid="tree-row-chevron-spacer" sx={{ width: 14, flexShrink: 0 }} />
+        ) : chevron && onChevronClick ? (
+          <Box
+            component="span"
+            role="button"
+            tabIndex={0}
+            aria-label={chevronLabel}
+            aria-expanded={chevron === 'expanded'}
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation();
+              onChevronClick();
+            }}
+            onKeyDown={(e: React.KeyboardEvent) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              e.stopPropagation();
+              onChevronClick();
+            }}
+            sx={{ display: 'inline-flex', flexShrink: 0, cursor: 'pointer' }}
+          >
+            <Icon glyph={chevron === 'expanded' ? ChevronDown : ChevronRight} size={14} />
+          </Box>
         ) : chevron ? (
           <Icon glyph={chevron === 'expanded' ? ChevronDown : ChevronRight} size={14} />
         ) : null}

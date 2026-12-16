@@ -25,7 +25,7 @@ describe('AdapterManager.syncEntity counts destinations by scope', () => {
       scopeId: '/repos/acme',
     };
     await registerEntity(entity);
-    fs.createFile('/workspace/instructions/project/acme/INSTRUCTION.md', 'body');
+    fs.createFile('/workspace/instructions/instructions.md', 'body');
 
     const result = await manager.syncEntity({ entity });
 

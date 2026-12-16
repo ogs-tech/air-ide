@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { basename, join, sep } from 'node:path';
+import { dirname, basename, join, sep } from 'node:path';
 import type { ChannelId } from '../../../shared/channel.js';
 import { channelSupports, CHANNELS } from '../../../shared/channel.js';
 import type { PermissionDecision, SessionAnchor, SessionSnapshot, SessionSnapshotWithOutput, SessionStatus } from '../../../shared/session.js';
@@ -14,7 +14,7 @@ import type { WorkspaceService } from './workspace-service.js';
 import type { Workspace } from '../../../shared/workspace.js';
 import { workspaceFolders } from '../../../shared/workspace.js';
 import { workspaceHomePath } from '../../../shared/brand-paths.js';
-import { prepareMultiFolderCwd } from '../session-folders.js';
+import { prepareMultiFolderCwd, sessionFoldersOf } from '../session-folders.js';
 import type { FileSystemPort } from '../ports/filesystem-port.js';
 import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.js';
 import { resolveScopePath } from '../resolve-scope-path.js';
@@ -345,6 +345,11 @@ export class SessionService {
     if (pendingAdopt) return pendingAdopt;
 
     const adoptPromise = (async () => {
+      // A multi-folder conversation ran in a helper dir, which is the only
+      // record of the folders it saw.
+      const workspacesRoot = dirname(workspaceHomePath(this.scopeDeps.homedir, 'any'));
+      const folders = await sessionFoldersOf(this.fs, workspacesRoot, input.cwd);
+      if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
       await this.spawnPty(sessionId, harness, input.cwd, {
         mode: 'resume',
         conversationId: input.conversationId,

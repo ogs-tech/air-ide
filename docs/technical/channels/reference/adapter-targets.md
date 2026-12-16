@@ -31,7 +31,7 @@ Enabled by default. Skills, agents and instructions are symlinks — the Claude 
 |---|---|---|---|
 | Skill | 🔗 `~/.claude/skills/<name>` (dir) | 🔗 `<scope>/.claude/skills/<name>` (dir) | `<data>/skills/<name>/` |
 | Agent | 🔗 `~/.claude/agents/<name>.md` | 🔗 `<scope>/.claude/agents/<name>.md` | `<data>/agents/<name>.md` |
-| Instruction | 🔗 `~/.claude/CLAUDE.md` **and** 🔗 `~/AGENTS.md` | 🔗 `<scope>/.claude/CLAUDE.md` **and** 🔗 `<scope>/AGENTS.md` | personal: `<data>/instructions/default.md`; workspace: `<data>/instructions/project/<name>/INSTRUCTION.md` |
+| Instruction | 🔗 `~/.claude/CLAUDE.md` **and** 🔗 `~/AGENTS.md` | 🔗 `<scope>/.claude/CLAUDE.md` **and** 🔗 `<scope>/AGENTS.md` | `<data>/instructions/instructions.md` |
 | MCP server | 🧩 `~/.claude.json` → `mcpServers.<name>` | 🧩 `<scope>/.mcp.json` → `mcpServers.<name>` | `<data>/mcps/<name>.json` |
 | Hook | 🧩 `~/.claude/settings.json` → `hooks.<Event>[]` | 🧩 `<scope>/.claude/settings.json` → `hooks.<Event>[]` | `<data>/hooks/<name>.json` |
 
