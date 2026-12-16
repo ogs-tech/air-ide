@@ -28,6 +28,10 @@ import { HomeOverview } from '../../components/workspace/overview/HomeOverview.j
 import { LaunchPicker } from '../../components/workspace/LaunchPicker.js';
 import { WorkspaceOverview } from '../../components/workspace/overview/WorkspaceOverview.js';
 import { DiffView } from '../../components/workspace/git/DiffView.js';
+import { ReviewTab } from '../../components/workspace/review/ReviewTab.js';
+import { registerReviewOpener } from '../../lib/review-opener.js';
+import { reportOpenFiles } from '../../lib/editor-state-reporter.js';
+import type { IdeOpenFileEvent } from '../../../shared/editor-state.js';
 import type { GitDiffSource } from '../../../shared/git.js';
 import { ControlPanelContent } from '../../components/workspace/ControlPanelContent.js';
 import { SessionHistoryTab } from '../history/SessionHistoryTab.js';
@@ -245,12 +249,18 @@ export function WorkspaceScreen(): React.ReactElement {
   const refreshFiles = useRefreshFiles();
   const showHidden = useShowHiddenFiles();
 
-  const openFileTab = (relPath: string, reveal?: RevealTarget): void => {
+  // A line asked for in a tab that was opened in the background: revealed when the user gets there.
+  const deferredRevealsRef = useRef(new Map<string, RevealTarget>());
+  const openFileTab = (relPath: string, reveal?: RevealTarget, { activate = true }: { activate?: boolean } = {}): void => {
     noteRecentFile(relPath);
     // A renamed or moved tab keeps its original id, so match on the path it shows now.
     const existing = openTabs.find((t) => t.kind === 'file' && t.relPath === relPath && t.external !== true);
     const id = existing?.id ?? `file:${relPath}`;
     if (existing === undefined) setOpenTabs((prev) => [...prev, { id, kind: 'file', relPath }]);
+    if (!activate) {
+      if (reveal) deferredRevealsRef.current.set(id, reveal);
+      return;
+    }
     setActiveTabId(id);
     if (reveal) revealInEditor(relPath, reveal);
   };
@@ -273,6 +283,15 @@ export function WorkspaceScreen(): React.ReactElement {
       registerExternalFileOpener(null);
     };
   }, []);
+
+  // An agent's `open_file`: always opens, but only the session in front may move the user's focus.
+  const openForAgent = useEffectEvent(({ sessionId, path, line }: IdeOpenFileEvent) => {
+    const active = openTabs.find((t) => t.id === activeTabId);
+    openFileTab(path, line === undefined ? undefined : { line }, {
+      activate: active?.kind === 'session' && active.sessionId === sessionId,
+    });
+  });
+  useEffect(() => window.api.ide?.onOpenFile((event) => openForAgent(event)), []);
 
   const openEntityTab = (kind: EntityKind, entity: Skill | Agent, isCreate: boolean): void => {
     const id = isCreate ? `entity-new:${kind}:${++newTabSeq.current}` : `entity:${entity.urn}`;
@@ -411,6 +430,90 @@ export function WorkspaceScreen(): React.ReactElement {
     void callIpc('session.setFocused', { sessionId: focusedId }).catch(() => {});
   }, [focusedId]);
 
+  // ── Edit reviews ───────────────────────────────────────────────────────
+  // Ids already given a tab: a tab the user closed must not come back by itself.
+  const seenReviewsRef = useRef(new Set<string>());
+  const reviewTabId = (reviewId: string): string => `review:${reviewId}`;
+
+  /** Keeps review tabs in step with what is pending: opens new ones, closes answered ones. */
+  const syncReviewTabs = useEffectEvent((list: readonly SessionSnapshot[]): void => {
+    const pending = new Map(list.flatMap((s) => (s.pendingReviews ?? []).map((r) => [r.id, { session: s, review: r }] as const)));
+    const hasSessionTab = (sessionId: string): boolean => openTabs.some((t) => t.kind === 'session' && t.sessionId === sessionId);
+    // A review of another scope's session shows here only if that session already does.
+    const belongs = (s: SessionSnapshot): boolean => s.scopeId === activeScopeId || hasSessionTab(s.sessionId);
+    const active = openTabs.find((t) => t.id === activeTabId);
+    const front = active?.kind === 'session' ? active.sessionId : null;
+
+    const gone = new Set<string>();
+    for (const tab of openTabs) {
+      if (tab.kind !== 'review') continue;
+      const entry = pending.get(tab.reviewId);
+      if (entry && belongs(entry.session)) continue;
+      gone.add(tab.id);
+      if (entry) seenReviewsRef.current.delete(tab.reviewId);
+    }
+
+    const added: OpenTab[] = [];
+    let focus: string | null = null;
+    for (const [reviewId, { session, review }] of pending) {
+      if (seenReviewsRef.current.has(reviewId) || !belongs(session)) continue;
+      seenReviewsRef.current.add(reviewId);
+      const id = reviewTabId(reviewId);
+      added.push({ id, kind: 'review', reviewId, sessionId: session.sessionId, path: review.path });
+      // Only the session the user is looking at may take the focus, and only for its oldest.
+      if (focus === null && front === session.sessionId) focus = id;
+    }
+
+    // The review in front ended: its session's next one, else the session itself.
+    if (active?.kind === 'review' && gone.has(active.id)) {
+      const session = list.find((s) => s.sessionId === active.sessionId);
+      const next = session?.pendingReviews?.[0];
+      const sessionTab = `session:${active.sessionId}`;
+      if (next) {
+        const id = reviewTabId(next.id);
+        if (!added.some((t) => t.id === id) && !openTabs.some((t) => t.id === id)) {
+          seenReviewsRef.current.add(next.id);
+          added.push({ id, kind: 'review', reviewId: next.id, sessionId: active.sessionId, path: next.path });
+        }
+        focus = id;
+      } else if (hasSessionTab(active.sessionId)) {
+        focus = sessionTab;
+      } else if (session?.status === 'running') {
+        openSessionTab(session);
+        focus = sessionTab;
+      } else {
+        focus = OVERVIEW_TAB_ID;
+      }
+    }
+
+    if (gone.size === 0 && added.length === 0 && focus === null) return;
+    setOpenTabs((prev) => [...prev.filter((t) => !gone.has(t.id)), ...added.filter((a) => !prev.some((t) => t.id === a.id))]);
+    if (focus !== null) setActiveTabId(focus);
+  });
+  useEffect(() => {
+    // Tabs mirror main's review queue, an external system: a render derived from it could not remember what was closed.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (sessions && activeWorkspace !== undefined) syncReviewTabs(sessions);
+  }, [sessions, activeScopeId, activeWorkspace]);
+
+  // The session row's pill: opens (or reopens) the oldest pending diff of that session.
+  const openSessionReview = useEffectEvent((sessionId: string): void => {
+    const session = sessions?.find((s) => s.sessionId === sessionId);
+    const review = session?.pendingReviews?.[0];
+    if (!session || !review) return;
+    openSessionTab(session);
+    const id = reviewTabId(review.id);
+    seenReviewsRef.current.add(review.id);
+    setOpenTabs((prev) =>
+      prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'review', reviewId: review.id, sessionId, path: review.path }],
+    );
+    setActiveTabId(id);
+  });
+  useEffect(() => {
+    registerReviewOpener((sessionId) => openSessionReview(sessionId));
+    return () => registerReviewOpener(null);
+  }, []);
+
   // Closing the tab only hides the view — the terminal itself lives in the main process until stopped and removed.
   const openTerminalTab = (terminal: Pick<TerminalSnapshot, 'terminalId'>): void => {
     const id = `terminal:${terminal.terminalId}`;
@@ -529,7 +632,7 @@ export function WorkspaceScreen(): React.ReactElement {
   // dot and the discard guards below stay simple boolean bookkeeping. Preview
   // tabs are read-only and never report dirty, same as session tabs.
   const setTabDirty = (id: string, dirty: boolean): void =>
-    setOpenTabs((prev) => prev.map((t) => (t.id === id && t.kind !== 'session' && t.kind !== 'external-session' && t.kind !== 'preview' ? { ...t, dirty } : t)));
+    setOpenTabs((prev) => prev.map((t) => (t.id === id && t.kind !== 'session' && t.kind !== 'external-session' && t.kind !== 'preview' && t.kind !== 'review' ? { ...t, dirty } : t)));
 
   // Restores the tabs this workspace (or Início) had open before a reload, then
   // keeps them saved. `hydratedKey` gates saving: until the saved list has
@@ -748,6 +851,8 @@ export function WorkspaceScreen(): React.ReactElement {
     )
       return false;
     skipSaveRef.current = true;
+    // Review tabs go with the scope; whatever is still pending opens again where it belongs.
+    seenReviewsRef.current.clear();
     // A running session opened from another scope survives the switch; everything else belongs to the scope being left.
     const stillRunning = new Set((sessions ?? []).filter((s) => s.status === 'running').map((s) => s.sessionId));
     setOpenTabs((prev) =>
@@ -1103,6 +1208,24 @@ export function WorkspaceScreen(): React.ReactElement {
     publishWorkspacePanels({ explorerCollapsed, controlCollapsed: controlPanelCollapsed });
   }, [explorerCollapsed, controlPanelCollapsed]);
 
+  // What an agent's editor tools see.
+  useEffect(() => {
+    if (activeWorkspace === undefined) return;
+    reportOpenFiles(
+      activeWorkspace?.id ?? null,
+      openTabs.flatMap((t) =>
+        t.kind === 'file' && t.removed !== true ? [{ path: t.relPath, external: t.external === true, unsaved: t.dirty === true }] : [],
+      ),
+    );
+  }, [openTabs, activeWorkspace]);
+  useEffect(() => {
+    const reveal = deferredRevealsRef.current.get(activeTabId);
+    const tab = openTabs.find((t) => t.id === activeTabId);
+    if (!reveal || tab?.kind !== 'file') return;
+    deferredRevealsRef.current.delete(activeTabId);
+    revealInEditor(tab.relPath, reveal);
+  }, [activeTabId, openTabs]);
+
   // ⌘0 / Ctrl+0: Visão geral.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -1201,6 +1324,27 @@ export function WorkspaceScreen(): React.ReactElement {
         onClose: () => closeTab(tab.id),
         render: () => (
           <DiffView path={tab.path} source={tab.source} />
+        ),
+      };
+    }
+    if (tab.kind === 'review') {
+      return {
+        id: tab.id,
+        kind: 'review',
+        glyph: GitCompare,
+        label: `Revisão: ${tab.path.slice(tab.path.lastIndexOf('/') + 1)}`,
+        breadcrumb: tab.path,
+        dense: true,
+        onClose: () => closeTab(tab.id),
+        render: (hidden) => (
+          <ReviewTab
+            reviewId={tab.reviewId}
+            visible={!hidden}
+            unsaved={({ path, workspacePath }) =>
+              openTabs.some((t) => t.kind === 'file' && t.dirty === true && t.relPath === (t.external === true ? path : workspacePath))
+            }
+            onAnswered={() => void queryClient.invalidateQueries({ queryKey: sessionsQueryKey })}
+          />
         ),
       };
     }

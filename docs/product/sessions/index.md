@@ -11,6 +11,7 @@ You are usually the bottleneck when several sessions run at once. These pages ar
 
 - [Start and manage sessions](how-to/start-and-manage-sessions.md) — start, work in the terminal, give a session a browser, stop, resume, remove.
 - [Read a session's state](reference/read-session-state.md) — Pergunta, Trabalhando, Ocioso, Fechado; context, cost and what a session is using.
+- [Review the agent's edits](how-to/review-agent-edits.md) — accept or reject each proposed diff; let the agent read your selection.
 - [Watch sessions running outside the app](how-to/watch-external-sessions.md) — observe or take over sessions started in other terminals.
 - [Session notifications](how-to/session-notifications.md) — notifications, Dock badge, inline answer.
 - [Session history and cost](how-to/session-history-and-cost.md) — past sessions, filters, cost, model prices.

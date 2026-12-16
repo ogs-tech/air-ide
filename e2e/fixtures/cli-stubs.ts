@@ -1,5 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const STUB_AGENT = fileURLToPath(new URL('./stub-agent.cjs', import.meta.url));
 
 /**
  * Fake channel CLIs, so the Config > Canais journeys do not depend on what the host machine has installed.
@@ -16,8 +19,14 @@ export interface CliStub {
    * permission prompt, `perm` raises an answerable one (a `permission` signal for `Bash: npm test`, then waits for
    * the app's `<signal file>.decision` like the real hook and echoes `decision: allow|deny`), `/clear` announces a
    * new conversation (`session-start`, `source: clear`).
+   *
+   * With a `--plugin-dir`, `edit <file> <old> <new>`, `interrupt-edit <file> <old> <new>` and `tool <name> [json]` run
+   * the app's real review hook and MCP server through `stub-agent.cjs`, printing `edit applied`, `edit denied: <why>`
+   * or `tool result|error: <text>`.
    */
   interactive?: boolean;
+  /** `false` makes `--help` omit `--plugin-dir`, like a CLI too old for the app's plugin. */
+  pluginDir?: boolean;
   /**
    * Remote MCP servers this CLI has configured (name → url), each needing OAuth until `<bin> mcp login <name>` runs —
    * the login records a `<bin>.mcp-<name>.authed` marker next to the stub, as the real CLI stores a token. `mcp list`
@@ -97,7 +106,8 @@ echo "stub-${bin} ready"
 # The real CLI writes <home>/.claude/projects/<cwd slug>/<--session-id>.jsonl once a prompt is sent: the cwd, the
 # model's usage and a title it generates from the first prompt. Without it the app has no history entry to name the
 # session after (its row would stay "Untitled", the tab generic). The title here is just the first prompt, clipped.
-SID=""; prev=""; for a in "$@"; do [ "$prev" = "--session-id" ] && SID="$a"; prev="$a"; done
+SID=""; PLUGIN=""; prev=""; for a in "$@"; do [ "$prev" = "--session-id" ] && SID="$a"; [ "$prev" = "--plugin-dir" ] && PLUGIN="$a"; prev="$a"; done
+agent() { ELECTRON_RUN_AS_NODE=1 "$AIR_IDE_NODE" "${STUB_AGENT}" "$@"; }
 transcript() {
   [ -n "$SID" ] || return 0
   d="$HOME/.claude/projects/$(pwd | tr '/.' '--')"; mkdir -p "$d"
@@ -119,12 +129,23 @@ while IFS= read -r line; do
       D=$(cat "$F.decision" 2>/dev/null); rm -f "$F.decision"
       emit '{"event":"working"}'; echo "decision: \${D:-none}"; emit '{"event":"idle"}' ;;
     /clear) emit '{"event":"session-start","payload":{"source":"clear","session_id":"'"$(uuidgen)"'"}}' ;;
+    "edit "*|"interrupt-edit "*)
+      emit '{"event":"working"}'; transcript "$line"
+      set -f; set -- $line; set +f; action=$1; shift
+      # In the background, so \`/clear\` can still arrive while the review is pending.
+      ( agent "$action" "$PLUGIN" "$@"; emit '{"event":"idle"}' ) & ;;
+    "tool "*)
+      emit '{"event":"working"}'; transcript "$line"
+      rest=\${line#tool }; name=\${rest%% *}; args=\${rest#"$name"}; args=\${args# }
+      agent tool "$PLUGIN" "$name" "$args"; emit '{"event":"idle"}' ;;
     *) emit '{"event":"working"}'; transcript "$line"; echo "echo: $line"; emit '{"event":"idle"}' ;;
   esac
 done
 exit 0
 `;
 }
+
+const PLUGIN_CHANNELS = ['claude', 'cursor-agent'];
 
 /** Writes one executable per entry into `dir`; `signedIn` is a marker file next to it. Returns nothing — PATH does the rest. */
 export function writeCliStubs(dir: string, stubs: Record<string, CliStub>): void {
@@ -141,7 +162,7 @@ case "$*" in
     if [ -f "${marker}" ]; then echo '${shape.signedInOutput}'; exit 0; fi
     echo "not signed in"; exit 1 ;;
   "${shape.loginArgs}") touch "${marker}"; echo "signed in (e2e stub)"; exit 0 ;;
-${shape.extraArms ?? ''}${stub.mcpServers ? mcpArms(dir, bin, stub.mcpServers) : ''}esac
+${PLUGIN_CHANNELS.includes(bin) && stub.pluginDir !== false ? `  "--help") echo "  --plugin-dir <path>  Load a plugin from a directory"; exit 0 ;;\n` : ''}${shape.extraArms ?? ''}${stub.mcpServers ? mcpArms(dir, bin, stub.mcpServers) : ''}esac
 ${stub.interactive ? interactiveLoop(bin) : ''}echo "unexpected args: $*" >&2; exit 2
 `;
     const path = join(dir, bin);

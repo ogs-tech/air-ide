@@ -1,4 +1,5 @@
 import type { ChannelId } from './channel.js';
+import type { PendingReview } from './review.js';
 import type { SessionMetrics } from './session-metrics.js';
 
 export type SessionStatus = 'running' | 'exited';
@@ -13,7 +14,7 @@ export type SessionActivity = 'needs-input' | 'working' | 'idle';
 
 /** Why a session is `needs-input`; `detail` is a short human hint (e.g. the tool awaiting permission). */
 export interface SessionAttention {
-  kind: 'permission' | 'question';
+  kind: 'permission' | 'question' | 'review';
   detail?: string;
 }
 
@@ -116,6 +117,10 @@ export interface SessionSnapshot {
   changedFiles?: string[];
   /** Epoch ms of the last use per customization, keyed `skill:<name>` / `agent:<name>` / `mcp:<name>`. */
   usedAt?: Record<string, number>;
+  /** Whether edits are reviewed before they apply; absent = review is unavailable for this session. */
+  reviewEnabled?: boolean;
+  /** Edits waiting for the user's decision, oldest first. */
+  pendingReviews?: PendingReview[];
   /** Live cost / context / rate limit, read from the transcript on growth. */
   metrics?: SessionMetrics;
   /** Set only while `needs-input` was raised by the `PermissionRequest` hook (app-spawned Claude with inline answer on). */

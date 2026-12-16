@@ -7,6 +7,7 @@ export type TabKind =
   | 'session'
   | 'file'
   | 'git-diff'
+  | 'review'
   | 'browser'
   | 'skill'
   | 'agent'
@@ -32,6 +33,8 @@ export function tabToneColor(theme: Theme, kind: TabKind, channel?: ChannelId): 
     case 'git-diff':
     case 'mcp':
       return palette.success.main;
+    case 'review':
+      return palette.warning.main;
     case 'skill':
     case 'agent':
     case 'instruction':

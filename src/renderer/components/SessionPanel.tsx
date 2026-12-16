@@ -9,6 +9,7 @@ import { attachEmbeddedBrowserLinks, embeddedBrowserLinkHandler } from '../lib/t
 import { callIpc, IpcCallError } from '../lib/ipc.js';
 import { createTerminalWriteBatcher } from '../lib/terminal-write-batcher.js';
 import { sessionsQueryKey, useSessionSnapshot } from '../hooks/use-sessions.js';
+import { ReviewSwitch } from './workspace/review/ReviewSwitch.js';
 import {
   MAX_SESSION_ATTACHMENT_BYTES,
   sessionAnchorKey,
@@ -156,13 +157,15 @@ interface SessionStatusLineProps {
   /** The channel running the session: its mark and name sit on the right, before the model. */
   channel?: ChannelId | undefined;
   action?: React.ReactNode;
+  /** The edit-review switch, before the channel. */
+  review?: React.ReactNode;
 }
 
 /** Fixed height, so a state change or a late-arriving sessionId never moves the terminal above it. */
 const STATUS_LINE_HEIGHT = 28;
 
 /** One 28px line flush under the terminal, on the workbench footer tokens: state, detail, context, cost, then the action on the right. */
-export function SessionStatusLine({ status, detail, metrics, channel, action }: SessionStatusLineProps): React.ReactElement {
+export function SessionStatusLine({ status, detail, metrics, channel, action, review }: SessionStatusLineProps): React.ReactElement {
   const shownDetail = detail ?? status.detail;
   const { workbench } = useTheme().ogs;
   const muted = workbench.footerMuted;
@@ -213,6 +216,7 @@ export function SessionStatusLine({ status, detail, metrics, channel, action }: 
         </Typography>
       )}
       <Box sx={{ ml: 'auto !important', display: 'flex', alignItems: 'center', gap: 1, flex: 'none', minWidth: 0 }}>
+        {review}
         {channel && (
           <Stack direction="row" spacing={0.75} data-testid="session-channel" data-channel={channel} sx={{ alignItems: 'center', flex: 'none' }}>
             <ChannelMark harness={channel} size={12} />
@@ -618,7 +622,7 @@ export function SessionPanel({ anchor, sessionId: sessionIdProp, visible = true 
       />
       {/* Always rendered at a fixed height: the terminal never jumps when the
           sessionId resolves or the state changes. */}
-      <SessionStatusLine status={headerStatusFor(stored ? stored.status : status, stored ? stored.activity : activity)} metrics={stored?.metrics} {...(stored ? { channel: stored.harness } : {})} {...(stored?.activity === 'working' && stored.activityDetail ? { detail: stored.activityDetail } : {})} action={action} />
+      <SessionStatusLine status={headerStatusFor(stored ? stored.status : status, stored ? stored.activity : activity)} metrics={stored?.metrics} {...(stored ? { channel: stored.harness } : {})} {...(stored?.activity === 'working' && stored.activityDetail ? { detail: stored.activityDetail } : {})} {...(stored ? { review: <ReviewSwitch sessionId={stored.sessionId} harness={stored.harness} reviewEnabled={stored.reviewEnabled} /> } : {})} action={action} />
       <Toast toast={attachmentToast} onDismiss={() => setAttachmentToast(null)} />
     </Box>
   );

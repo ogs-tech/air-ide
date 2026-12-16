@@ -11,7 +11,12 @@ export default defineConfig({
     build: {
       outDir: 'out/main',
       lib: {
-        entry: resolve(__dirname, 'src/main/index.ts'),
+        // The two bridge scripts run outside the app, spawned by the agent's CLI.
+        entry: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'review-hook': resolve(__dirname, 'src/main/bridge/review-hook-main.ts'),
+          'mcp-server': resolve(__dirname, 'src/main/bridge/mcp-server-main.ts'),
+        },
       },
     },
   },

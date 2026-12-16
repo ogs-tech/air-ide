@@ -9,6 +9,7 @@ import type { InstructionService } from '../application/services/instruction-ser
 import type { SessionService } from '../application/services/session-service.js';
 import type { FileBrowserService } from '../application/services/file-browser-service.js';
 import { buildSessionHandlers } from './session-handlers.js';
+import { buildIdeHandlers, type IdeHandlerDeps } from './ide-handlers.js';
 import { buildChannelSetupHandlers } from './channel-setup-handlers.js';
 import type { ChannelSetupService } from '../application/services/channel-setup-service.js';
 import { buildExternalSessionHandlers, type ExternalSessionHandlerDeps } from './external-session-handlers.js';
@@ -82,6 +83,8 @@ export interface IpcDeps {
   instructionService: InstructionService;
   instructionPartService: InstructionPartService;
   sessionService: SessionService;
+  /** Edit review and editor tools of the agent plugin; omitted where not wired (tests). */
+  ide?: IdeHandlerDeps;
   /** Sessions running outside the app + consent; omitted where the feature is not wired (tests). */
   externalSessions?: ExternalSessionHandlerDeps;
   /** Install / sign-in for each channel; omitted where the feature is not wired (tests). */
@@ -141,6 +144,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     instructionService,
     sessionService,
     externalSessions,
+    ide,
     channelSetup,
     embeddedBrowserPort,
     accountService,
@@ -285,6 +289,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     ...buildInstructionHandlers(instructionService),
     ...buildInstructionPartHandlers(deps.instructionPartService),
     ...buildSessionHandlers(sessionService),
+    ...(ide ? buildIdeHandlers(ide) : {}),
     ...(externalSessions ? buildExternalSessionHandlers(externalSessions) : {}),
     ...(channelSetup ? buildChannelSetupHandlers(channelSetup) : {}),
     ...buildBrowserHandlers(sessionService, embeddedBrowserPort),

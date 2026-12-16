@@ -129,6 +129,12 @@ On the renderer side, `SessionPanel` (`src/renderer/components/SessionPanel.tsx`
 
 **Native module caveat:** `node-pty` must be rebuilt against Electron's own Node ABI to run inside the app — wired into `predev`/`prebuild` as `npm run rebuild:native` (`electron-rebuild -f -w node-pty` via `@electron/rebuild`), not `postinstall` (see `package.json`). That rebuilt binary can't be loaded from plain-Node `vitest`, so `npm install` and `npm test` always see the binary built against the host Node ABI instead. Running `npm run dev` or `npm run build` leaves the binary rebuilt for Electron's ABI; run `npm install` (or `npm rebuild node-pty`) to restore the host build before running `npm test` again. Separately, `postinstall` runs `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper` (harmlessly no-op on platforms without that file, via `2>/dev/null || true`): `npm install` sometimes resets the prebuilt helper binary's execute bit, which breaks `posix_spawnp` on macOS at spawn time.
 
+## Agent plugin bounded context
+
+Claude and Cursor sessions are started with `--plugin-dir ~/.air-ide/agent-plugin/<channel>` when the CLI's `--help` lists that flag. Nothing is written to `~/.claude` or `~/.cursor`. The plugin (`application/agent-plugin.ts`) holds a `PreToolUse` hook (Claude `Edit|MultiEdit|Write`, Cursor `Write`) and the MCP server `ide`. Both are scripts built with the main process (`src/main/bridge/`, entries `review-hook.js` and `mcp-server.js`), run by the app's own binary with `ELECTRON_RUN_AS_NODE=1`; the PTY environment tells them where (`AIR_IDE_NODE`, `AIR_IDE_BRIDGE_BIN`, `AIR_IDE_BRIDGE_DIR`).
+
+They talk to the app through files in the session's bridge directory: `state.json` (app pid, review on/off), one `<uuid>.request.json` per question and its `<uuid>.answer.json`. `FsIdeBridgeAdapter` (`IdeBridgePort`) watches it and withdraws requests whose process died. `ReviewService` builds the content the tool would leave behind (`edit-proposal.ts`), diffs it (`ReviewFilesPort`) and holds it until answered; `SessionService` keeps the session in `needs-input` meanwhile. The CLI does the writing: the app only answers allow or deny, and every failure denies. `EditorBridgeService` answers the editor tools from what the renderer last reported, and only for sessions of the active workspace.
+
 ## Session history bounded context
 
 The `claude` CLI already persists every conversation as JSON Lines under

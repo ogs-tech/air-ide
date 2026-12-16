@@ -12,6 +12,8 @@ import { registerEditorView, setActiveEditorPath } from '../../lib/editor-naviga
 import { fonts } from '../../tokens.js';
 import { publishShellStatus } from '../../lib/shell-status-store.js';
 import type { CodeLanguage } from '../../lib/code-language.js';
+import { noteEditorSelection } from '../../lib/editor-state-reporter.js';
+import { MAX_SELECTION_CHARS } from '../../../shared/editor-state.js';
 
 const LANGUAGE_EXTENSIONS: Partial<Record<CodeLanguage, Extension>> = {
   markdown: markdown(),
@@ -22,9 +24,16 @@ const LANGUAGE_EXTENSIONS: Partial<Record<CodeLanguage, Extension>> = {
 };
 
 /** The focused editor tells the status bar where its cursor is; unfocused (hidden-tab) editors stay silent. */
-function publishCursor(update: ViewUpdate): void {
+function publishCursor(update: ViewUpdate, path: string | undefined): void {
   if (!update.view.hasFocus || !(update.selectionSet || update.focusChanged)) return;
-  const head = update.state.selection.main.head;
+  const { head, from, to } = update.state.selection.main;
+  if (path !== undefined) {
+    noteEditorSelection(path, {
+      startLine: update.state.doc.lineAt(from).number,
+      endLine: update.state.doc.lineAt(to).number,
+      text: update.state.sliceDoc(from, Math.min(to, from + MAX_SELECTION_CHARS + 1)),
+    });
+  }
   const line = update.state.doc.lineAt(head);
   publishShellStatus({ cursor: { line: line.number, column: head - line.from + 1 } });
 }
@@ -94,7 +103,7 @@ export function CodeEditorView({
         editable={!readOnly}
         readOnly={readOnly}
         extensions={extensions}
-        onUpdate={publishCursor}
+        onUpdate={(update) => publishCursor(update, path)}
         onCreateEditor={setView}
         minHeight="240px"
         basicSetup={{ foldGutter: false }}

@@ -11,6 +11,9 @@ declare global {
       call<T>(method: string, params: unknown): Promise<IpcResult<T>>;
       isDev: boolean;
       getPathForFile(file: File): string;
+      ide: {
+        onOpenFile(listener: (event: import('../shared/editor-state.js').IdeOpenFileEvent) => void): () => void;
+      };
       session: {
         onOutput(sessionId: string, listener: (chunk: string) => void): () => void;
         onExit(sessionId: string, listener: (exitCode: number) => void): () => void;

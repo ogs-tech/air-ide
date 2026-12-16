@@ -94,6 +94,7 @@ export function formatWait(sinceMs: number, nowMs: number): string {
 /** Short pill text for a needs-input row: "Permissão: Bash" / "Permissão" / "Pergunta". */
 export function attentionLabel(attention: SessionAttention | undefined): string {
   if (attention?.kind === 'question') return 'Pergunta';
+  if (attention?.kind === 'review') return attention.detail ? `Revisão: ${attention.detail}` : 'Revisão';
   return attention?.detail ? `Permissão: ${attention.detail}` : 'Permissão';
 }
 

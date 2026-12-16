@@ -1,7 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { CURSOR_PROFILE, LMSTUDIO_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
+import { CLAUDE_PROFILE, CURSOR_PROFILE, LMSTUDIO_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
 import { NodePtySessionAdapter } from '../../../../src/main/infrastructure/session-runtime/node-pty-session-adapter.js';
 
 const fixturesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '__fixtures__');
@@ -270,5 +272,55 @@ describe('NodePtySessionAdapter', () => {
   it('reports whether its binary can be found', async () => {
     expect(await new NodePtySessionAdapter(stub('stub-echo-args.sh')).isAvailable()).toBe(true);
     expect(await new NodePtySessionAdapter('/definitely/not/a/real/binary-xyz').isAvailable()).toBe(false);
+  });
+});
+
+describe('NodePtySessionAdapter agent plugin', () => {
+  let dir: string;
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'plugin-stub-'));
+    const script = (help: string) =>
+      `#!/bin/sh\nif [ "$1" = "--help" ]; then echo "${help}"; exit 0; fi\ncase "$*" in *--resume*) echo "No conversation found"; exit 1;; esac\necho "ARGS:$*"\necho "DIR:$AIR_IDE_BRIDGE_DIR"\nsleep 1\n`;
+    await writeFile(path.join(dir, 'with-flag'), script('  --plugin-dir <path>'), { mode: 0o755 });
+    await writeFile(path.join(dir, 'without-flag'), script('  --model <name>'), { mode: 0o755 });
+  });
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const plugin = { pluginDir: '/plugins/air', bridgeDir: '/bridge/s' };
+
+  it.each([
+    ['start', CLAUDE_PROFILE],
+    ['resume', CURSOR_PROFILE],
+    ['resume', CLAUDE_PROFILE], // the stub finds no conversation, so this is the retry
+  ] as const)('attaches the plugin and its bridge directory on %s', async (mode, profile) => {
+    const cursorStyle = profile === CURSOR_PROFILE;
+    const bin = path.join(dir, 'with-flag');
+    const adapter = new NodePtySessionAdapter(bin, () => process.env, cursorStyle ? { ...profile, resumeArgs: () => [] } : profile);
+    let output = '';
+    adapter.onData((_id, chunk) => (output += chunk));
+    await adapter.spawn('s', dir, { cols: 80, rows: 24, conversation: { mode, conversationId: 'c' }, plugin });
+    await vi.waitFor(() => expect(output).toContain('DIR:/bridge/s'));
+    expect(output).toContain('--plugin-dir /plugins/air');
+    adapter.kill('s');
+  });
+
+  it('gives LM Studio neither', async () => {
+    const adapter = new NodePtySessionAdapter(path.join(dir, 'with-flag'), () => process.env, LMSTUDIO_PROFILE);
+    let output = '';
+    adapter.onData((_id, chunk) => (output += chunk));
+    await adapter.spawn('s', dir, { cols: 80, rows: 24, conversation: { mode: 'start', conversationId: 'c' }, plugin });
+    await vi.waitFor(() => expect(output).toContain('DIR:'));
+    expect(output).not.toContain('plugin-dir');
+    expect(output).not.toContain('/bridge/s');
+    await expect(adapter.supportsPlugin()).resolves.toBe(false);
+    adapter.kill('s');
+  });
+
+  it('supports the plugin only when the CLI’s help lists the flag', async () => {
+    await expect(new NodePtySessionAdapter(path.join(dir, 'with-flag')).supportsPlugin()).resolves.toBe(true);
+    await expect(new NodePtySessionAdapter(path.join(dir, 'without-flag')).supportsPlugin()).resolves.toBe(false);
+    await expect(new NodePtySessionAdapter(path.join(dir, 'missing')).supportsPlugin()).resolves.toBe(false);
   });
 });

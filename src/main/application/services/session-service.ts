@@ -4,10 +4,13 @@ import type { ChannelId } from '../../../shared/channel.js';
 import { channelSupports, CHANNELS } from '../../../shared/channel.js';
 import type { PermissionDecision, SessionAnchor, SessionSnapshot, SessionSnapshotWithOutput, SessionStatus } from '../../../shared/session.js';
 import type { SessionMetrics } from '../../../shared/session-metrics.js';
-import { MAX_SESSION_ATTACHMENT_BYTES, sessionAnchorKey } from '../../../shared/session.js';
+import { MAX_SESSION_ATTACHMENT_BYTES, sessionAnchorKey, usageKey } from '../../../shared/session.js';
 import type { EntityService } from './entity-service.js';
+import type { AgentBridge, ReviewOutcome } from './review-service.js';
+import type { PendingReview } from '../../../shared/review.js';
+import type { BridgeChannel } from '../../../shared/ide-bridge.js';
 import type { SessionSignalPort } from '../ports/session-signal-port.js';
-import { applyActivityChange, detectCursorApprovalPrompt, interpretSignal, isAnswerInput, type ActivityChange } from '../session-activity.js';
+import { applyActivityChange, applyReviewHold, detectCursorApprovalPrompt, interpretSignal, isAnswerInput, type ActivityChange } from '../session-activity.js';
 import type { ConversationTarget, SessionRuntimePort } from '../ports/session-runtime-port.js';
 import type { EmbeddedBrowserPort } from '../ports/embedded-browser-port.js';
 import type { WorkspaceService } from './workspace-service.js';
@@ -74,6 +77,7 @@ export class SessionService {
   /** Recent PTY output per Cursor session, for the approval-prompt heuristic. */
   private readonly outputTails = new Map<string, string>();
   private readonly signals: SessionSignalPort | undefined;
+  private readonly bridge: AgentBridge | undefined;
   private readonly outputBuffers = new Map<string, string[]>();
   private readonly maxBufferChars: number;
   /**
@@ -106,10 +110,12 @@ export class SessionService {
     },
     private readonly fs: Pick<WritableFileSystemPort, 'mkdir' | 'writeFile'> &
       Pick<FileSystemPort, 'lstat' | 'readlink' | 'symlink' | 'unlink' | 'readdir' | 'pathExists'>,
-    options?: { maxBufferChars?: number; signals?: SessionSignalPort; titles?: ConversationTitleSource },
+    options?: { maxBufferChars?: number; signals?: SessionSignalPort; titles?: ConversationTitleSource; bridge?: AgentBridge },
   ) {
     this.maxBufferChars = options?.maxBufferChars ?? DEFAULT_MAX_SCROLLBACK_CHARS;
     this.signals = options?.signals;
+    this.bridge = options?.bridge;
+    this.bridge?.onPendingChange((sessionId, reviews, outcome) => this.applyPendingReviews(sessionId, reviews, outcome));
     this.signals?.onSignal((sessionId, signal) => {
       if (signal.event === 'session-start') {
         if (signal.payload?.['source'] === 'clear' && this.isReplaceable(sessionId)) {
@@ -172,6 +178,7 @@ export class SessionService {
     delete session.endedAt;
     delete session.attention;
     delete session.activityDetail;
+    delete session.pendingReviews;
     this.outputTails.delete(session.sessionId);
   }
 
@@ -179,6 +186,8 @@ export class SessionService {
   private markExited(session: SessionSnapshot): void {
     session.status = 'exited';
     session.endedAt = Date.now();
+    delete session.pendingReviews;
+    this.bridge?.end(session.sessionId);
     this.clearActivity(session);
   }
 
@@ -212,9 +221,64 @@ export class SessionService {
   private setActivity(sessionId: string, change: ActivityChange): void {
     const session = this.sessions.get(sessionId);
     if (!session || session.status !== 'running') return;
-    if (applyActivityChange(session, change, Date.now())) {
-      for (const listener of this.activityListeners) listener(sessionId);
+    const reviews = session.pendingReviews;
+    const changed =
+      reviews && change.activity !== 'needs-input' ? this.holdForReview(session, reviews, change) : applyActivityChange(session, change, Date.now());
+    if (changed) this.announceActivity(sessionId);
+  }
+
+  private announceActivity(sessionId: string): void {
+    for (const listener of this.activityListeners) listener(sessionId);
+  }
+
+  /** While edits wait for review nothing else may claim the row; what the signal reports besides activity is kept. */
+  private holdForReview(session: SessionSnapshot, reviews: readonly PendingReview[], change: ActivityChange): boolean {
+    const { editingFile, usage } = change;
+    if (editingFile && !reviews.some((review) => review.path === editingFile)) this.addChangedFile(session, editingFile);
+    if (usage) session.usedAt = { ...session.usedAt, [usageKey(usage)]: Date.now() };
+    return applyReviewHold(session, reviews, Date.now()) || usage !== undefined;
+  }
+
+  private addChangedFile(session: SessionSnapshot, path: string): void {
+    session.changedFiles = [...new Set([...(session.changedFiles ?? []), path])];
+  }
+
+  private applyPendingReviews(sessionId: string, reviews: PendingReview[], outcome: ReviewOutcome | undefined): void {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.status !== 'running') return;
+    const accepted = outcome?.accepted ?? null;
+    if (reviews.length > 0) {
+      session.pendingReviews = reviews;
+      if (accepted) this.addChangedFile(session, accepted);
+      applyReviewHold(session, reviews, Date.now());
+    } else {
+      delete session.pendingReviews;
+      if (session.attention?.kind === 'review') {
+        const changedFiles = session.changedFiles;
+        // No outcome = the asking process died, usually on Esc, which no hook reports.
+        const change: ActivityChange = outcome
+          ? { activity: 'working', ...(accepted ? { editingFile: accepted } : {}) }
+          : { activity: 'idle' };
+        applyActivityChange(session, change, Date.now());
+        if (changedFiles) session.changedFiles = changedFiles;
+      } else if (accepted) {
+        this.addChangedFile(session, accepted);
+      }
     }
+    // Unconditionally: the list itself changed, even when the row's wording did not.
+    this.announceActivity(sessionId);
+  }
+
+  async setReviewEnabled(sessionId: string, enabled: boolean): Promise<SessionSnapshot> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new DomainError('not_found', `Unknown session '${sessionId}'`, { sessionId });
+    if (session.reviewEnabled === undefined || !this.bridge) {
+      throw new DomainError('validation', 'Edit review is not available for this session', { reason: 'review_unavailable' });
+    }
+    if (session.status === 'running') await this.bridge.setReviewEnabled(sessionId, enabled);
+    session.reviewEnabled = enabled;
+    this.announceActivity(sessionId);
+    return session;
   }
 
   /** Cursor exposes no hook for its approval prompt, so the PTY tail is read for it. */
@@ -302,10 +366,14 @@ export class SessionService {
     const resumePromise = (async () => {
       // Relaunching a session that already had its own conversation — reattach
       // to that exact one by id, not to whatever this cwd last talked to.
-      await this.spawnPty(sessionId, existing.harness, existing.cwd, {
-        mode: 'resume',
-        conversationId: existing.conversationId,
-      });
+      const reviewEnabled = await this.spawnPty(
+        sessionId,
+        existing.harness,
+        existing.cwd,
+        { mode: 'resume', conversationId: existing.conversationId },
+        existing.reviewEnabled,
+      );
+      this.setReviewState(existing, reviewEnabled);
       existing.status = 'running';
       this.startActivity(existing);
       return this.withOutput(existing);
@@ -350,7 +418,7 @@ export class SessionService {
       const workspacesRoot = dirname(workspaceHomePath(this.scopeDeps.homedir, 'any'));
       const folders = await sessionFoldersOf(this.fs, workspacesRoot, input.cwd);
       if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
-      await this.spawnPty(sessionId, harness, input.cwd, {
+      const reviewEnabled = await this.spawnPty(sessionId, harness, input.cwd, {
         mode: 'resume',
         conversationId: input.conversationId,
       });
@@ -366,6 +434,7 @@ export class SessionService {
         status: 'running',
         browserEnabled: false,
       };
+      this.setReviewState(session, reviewEnabled);
       this.sessions.set(sessionId, session);
       this.startActivity(session);
       return this.withOutput(session);
@@ -376,7 +445,13 @@ export class SessionService {
     return adoptPromise;
   }
 
-  private async launch(sessionId: string, anchor: SessionAnchor, requested: ChannelId): Promise<SessionSnapshotWithOutput> {
+  private async launch(
+    sessionId: string,
+    anchor: SessionAnchor,
+    requested: ChannelId,
+    /** The review switch of the session this one replaces. */
+    inheritedReview?: boolean,
+  ): Promise<SessionSnapshotWithOutput> {
     const { cwd, label, folders } = await this.resolveAnchor(anchor);
     if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
     else this.sessionFolders.delete(sessionId);
@@ -392,10 +467,13 @@ export class SessionService {
     const harness = previous?.harness ?? requested;
     const conversationId = previous?.conversationId ?? (await this.newConversationId(harness, cwd));
 
-    await this.spawnPty(sessionId, harness, cwd, {
-      mode: previous ? 'resume' : 'start',
-      conversationId,
-    });
+    const reviewEnabled = await this.spawnPty(
+      sessionId,
+      harness,
+      cwd,
+      { mode: previous ? 'resume' : 'start', conversationId },
+      previous?.reviewEnabled ?? inheritedReview,
+    );
 
     const session: SessionSnapshot = {
       sessionId,
@@ -411,6 +489,7 @@ export class SessionService {
       // `conversationId` above, so its browser toggle carries forward too.
       browserEnabled: previous?.browserEnabled ?? false,
     };
+    this.setReviewState(session, reviewEnabled);
     this.sessions.set(sessionId, session);
     this.startActivity(session);
     return this.withOutput(session);
@@ -428,13 +507,34 @@ export class SessionService {
     }
   }
 
-  private async spawnPty(sessionId: string, harness: ChannelId, cwd: string, conversation: ConversationTarget): Promise<void> {
+  private setReviewState(session: SessionSnapshot, reviewEnabled: boolean | undefined): void {
+    if (reviewEnabled === undefined) delete session.reviewEnabled;
+    else session.reviewEnabled = reviewEnabled;
+  }
+
+  /** The channel whose CLI can take the app's plugin, or `null`: no bridge, no plugin format, or a CLI too old. */
+  private async pluginChannel(harness: ChannelId, runtime: SessionRuntimePort): Promise<BridgeChannel | null> {
+    if (!this.bridge || (harness !== 'claude' && harness !== 'cursor')) return null;
+    return (await runtime.supportsPlugin()) ? harness : null;
+  }
+
+  /** Returns the review switch the process started with; `undefined` when it has no review. */
+  private async spawnPty(
+    sessionId: string,
+    harness: ChannelId,
+    cwd: string,
+    conversation: ConversationTarget,
+    review: boolean = true,
+  ): Promise<boolean | undefined> {
     const mcpConfigPath = this.browserMcpConfigPaths.get(sessionId);
     const addDirs = this.sessionFolders.get(sessionId);
     const runtime = this.runtimeFor(harness);
     // Best-effort: without a channel the session still runs, it just shows no activity.
     const signalFile = await this.signals?.prepare(sessionId).catch(() => undefined);
+    const channel = await this.pluginChannel(harness, runtime);
     try {
+      // Inside the same `try`: a bridge that cannot be prepared fails the spawn rather than run unreviewed.
+      const plugin = channel ? await this.bridge?.prepare(sessionId, channel, review) : undefined;
       await runtime.spawn(sessionId, cwd, {
         cols: DEFAULT_COLS,
         rows: DEFAULT_ROWS,
@@ -442,7 +542,9 @@ export class SessionService {
         ...(mcpConfigPath ? { mcpConfigPath } : {}),
         ...(addDirs ? { addDirs } : {}),
         ...(signalFile ? { signalFile } : {}),
+        ...(plugin ? { plugin } : {}),
       });
+      return plugin ? review : undefined;
     } catch (err) {
       throw ioError({
         message: `Failed to start a ${CHANNELS[harness].displayName} session: ${(err as Error).message}`,
@@ -491,7 +593,7 @@ export class SessionService {
     const old = this.sessions.get(oldSessionId);
     if (!old || !this.isReplaceable(oldSessionId)) return;
     this.kill(oldSessionId);
-    const next = await this.launch(randomUUID(), old.anchor, old.harness);
+    const next = await this.launch(randomUUID(), old.anchor, old.harness, old.reviewEnabled);
     for (const listener of this.replacedListeners) listener(oldSessionId, next);
   }
 
@@ -580,6 +682,7 @@ export class SessionService {
     this.outputTails.delete(sessionId);
     this.clearDetectors.delete(sessionId);
     await this.signals?.release(sessionId).catch(() => {});
+    await this.bridge?.release(sessionId).catch(() => {});
   }
 
   /**
@@ -620,9 +723,18 @@ export class SessionService {
 
     if (session.status === 'running') {
       this.restarting.add(sessionId);
+      this.bridge?.end(sessionId);
+      delete session.pendingReviews;
       this.runtimeOf(sessionId)?.kill(sessionId);
       try {
-        await this.spawnPty(sessionId, session.harness, session.cwd, { mode: 'resume', conversationId: session.conversationId });
+        const reviewEnabled = await this.spawnPty(
+          sessionId,
+          session.harness,
+          session.cwd,
+          { mode: 'resume', conversationId: session.conversationId },
+          session.reviewEnabled,
+        );
+        this.setReviewState(session, reviewEnabled);
         this.startActivity(session);
       } catch (err) {
         // The old PTY is already dead and the replacement never came up —

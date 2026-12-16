@@ -34,6 +34,8 @@ export interface SessionSpawnOptions {
    * also gets its activity hooks injected.
    */
   signalFile?: string;
+  /** The app's plugin and this session's bridge directory (`AIR_IDE_BRIDGE_DIR`). Only for a CLI that {@link SessionRuntimePort.supportsPlugin}. */
+  plugin?: { pluginDir: string; bridgeDir: string };
 }
 
 export type SessionDataListener = (sessionId: string, chunk: string) => void;
@@ -49,6 +51,8 @@ export type SessionExitListener = (sessionId: string, exitCode: number) => void;
 export interface SessionRuntimePort {
   /** Whether the harness's CLI can be found and run on this machine. */
   isAvailable(): Promise<boolean>;
+  /** Whether the installed CLI can load the app's plugin — without it there is no edit review. */
+  supportsPlugin(): Promise<boolean>;
   /** Obtains the id of a brand-new conversation to hand to `spawn` with `mode: 'start'`. */
   newConversationId(cwd: string): Promise<string>;
   spawn(sessionId: string, cwd: string, opts: SessionSpawnOptions): Promise<void>;

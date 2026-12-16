@@ -13,12 +13,17 @@ export class FakeSessionRuntimePort implements SessionRuntimePort {
   killed: string[] = [];
 
   available = true;
+  plugin = true;
   private nextSpawnFailure: Error | null = null;
   private dataListener: SessionDataListener | null = null;
   private exitListener: SessionExitListener | null = null;
 
   async isAvailable(): Promise<boolean> {
     return this.available;
+  }
+
+  async supportsPlugin(): Promise<boolean> {
+    return this.plugin;
   }
 
   async newConversationId(): Promise<string> {

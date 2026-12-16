@@ -1,6 +1,8 @@
 import { brand, brandEnv } from '../../shared/brand.js';
 import { usageKey, type SessionAttention, type SessionPermissionRequest, type SessionActivity, type SessionSnapshot, type SessionUsage } from '../../shared/session.js';
 import type { SessionSignal } from './ports/session-signal-port.js';
+import { AGENT_PLUGIN_NAME, AGENT_PLUGIN_SERVER } from '../../shared/ide-bridge.js';
+import type { PendingReview } from '../../shared/review.js';
 
 /** Env var the PTY gets; hooks append their JSON line to the file it names. No-op outside the app. */
 export const SIGNAL_FILE_ENV = brandEnv('SIGNAL_FILE');
@@ -68,6 +70,8 @@ export const CURSOR_SIGNAL_HOOKS = {
 export function claudeSignalSettings(): string {
   const run = (command: string) => [{ hooks: [{ type: 'command', command }] }];
   return JSON.stringify({
+    // The agent plugin's own editor tools only read and open; they never prompt.
+    permissions: { allow: [`mcp__plugin_${AGENT_PLUGIN_NAME}_${AGENT_PLUGIN_SERVER}`] },
     hooks: {
       UserPromptSubmit: run(SIGNAL_HOOK_COMMANDS.working),
       // The tool ran, so any permission question was answered.
@@ -252,6 +256,21 @@ function activitySignature(state: ActivityState): string {
     state.editingFile,
     state.changedFiles?.length ?? 0,
   ]);
+}
+
+/**
+ * Holds a session in "needs you" while edits wait for review. Unlike a new turn, entering or leaving the hold keeps
+ * the turn's changed files; the file under review is not one of them until it is accepted.
+ */
+export function applyReviewHold(state: ActivityState, reviews: readonly PendingReview[], now: number): boolean {
+  const first = reviews[0];
+  if (!first) return false;
+  if (state.editingFile && reviews.some((review) => review.path === state.editingFile)) delete state.editingFile;
+  return applyActivityChange(
+    state,
+    { activity: 'needs-input', attention: { kind: 'review', detail: first.path.split('/').pop() ?? first.path } },
+    now,
+  );
 }
 
 /**

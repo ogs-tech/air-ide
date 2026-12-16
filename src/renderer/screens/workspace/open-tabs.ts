@@ -31,6 +31,8 @@ export type OpenTab =
   | { id: string; kind: 'mcp'; serverId: string; label: string }
   | { id: string; kind: 'browser'; tabId: string }
   | { id: string; kind: 'git-diff'; path: string; source: GitDiffSource }
+  // A proposed edit awaiting an answer. Not persisted: it dies with the process that asked.
+  | { id: string; kind: 'review'; reviewId: string; sessionId: string; path: string }
   | { id: string; kind: WorkspaceAreaTab };
 
 /** What a restore checks a saved reference against — what still exists right now. */
@@ -76,6 +78,7 @@ export function toPersisted(tabs: readonly OpenTab[]): PersistedTab[] {
         return []; // recovered from the main process by `reconcileBrowserTabs`
       case 'mcp':
       case 'external-session':
+      case 'review':
         return [];
       default:
         return [{ id: tab.id, kind: 'area', area: tab.kind }];

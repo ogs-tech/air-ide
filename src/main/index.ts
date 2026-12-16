@@ -70,6 +70,13 @@ import { HookService } from './application/services/hook-service.js';
 import { NodePtySessionAdapter } from './infrastructure/session-runtime/node-pty-session-adapter.js';
 import { FsSessionSignalAdapter } from './infrastructure/session-signals/fs-session-signal-adapter.js';
 import { SessionService } from './application/services/session-service.js';
+import { EditorBridgeService } from './application/services/editor-bridge-service.js';
+import { IDE_OPEN_FILE_CHANNEL } from '../shared/editor-state.js';
+import { ReviewService } from './application/services/review-service.js';
+import { AgentPluginInstaller } from './application/services/agent-plugin-installer.js';
+import { FsIdeBridgeAdapter } from './infrastructure/ide-bridge/fs-ide-bridge-adapter.js';
+import { GitReviewFilesAdapter } from './infrastructure/git/git-review-files-adapter.js';
+import { BRIDGE_BIN_ENV, BRIDGE_NODE_ENV } from '../shared/ide-bridge.js';
 import { SessionSignalHooksInstaller } from './application/services/session-signal-hooks-installer.js';
 import { MergeMaterializer } from './application/services/merge-materializer.js';
 import { CURSOR_PROFILE, LMSTUDIO_PROFILE } from './infrastructure/session-runtime/cli-profiles.js';
@@ -451,12 +458,18 @@ async function wireIpc(): Promise<void> {
   const sessionTitles = new FsClaudeTranscriptWatch(join(home, '.claude', 'projects'));
   const sessionSignals = new FsSessionSignalAdapter(join(workspacePath, 'session-signals'));
 
+  // What the agent plugin's hook and MCP server are run with: this binary, as Node, on the scripts built beside it.
+  const bridgeEnv = { [BRIDGE_NODE_ENV]: process.execPath, [BRIDGE_BIN_ENV]: __dirname };
   const sessionRuntimes = {
-    claude: new NodePtySessionAdapter('claude', () => ({ ...process.env, ...linkRouter.shimEnv() })),
+    claude: new NodePtySessionAdapter('claude', () => ({ ...process.env, ...linkRouter.shimEnv(), ...bridgeEnv })),
     // `cursor-agent` installs to ~/.local/bin, which a GUI-launched app's PATH usually lacks.
     cursor: new NodePtySessionAdapter(
       'cursor-agent',
-      () => ({ ...process.env, PATH: [process.env['PATH'], join(home, '.local', 'bin')].filter(Boolean).join(delimiter) }),
+      () => ({
+        ...process.env,
+        PATH: [process.env['PATH'], join(home, '.local', 'bin')].filter(Boolean).join(delimiter),
+        ...bridgeEnv,
+      }),
       CURSOR_PROFILE,
       [join(home, '.local', 'bin')],
     ),
@@ -498,6 +511,41 @@ async function wireIpc(): Promise<void> {
   const initialScope = await scopeFor(activeWorkspace);
   let workspaceScoped: WorkspaceScopedServices = buildWorkspaceScopedServices(initialScope, sharedDeps);
 
+  // Edit review and editor tools for agent sessions. Like the sessions themselves, built once.
+  const agentPlugins = new AgentPluginInstaller(nodeFsAdapter, join(workspacePath, 'agent-plugin'));
+  const ideBridge = new FsIdeBridgeAdapter(join(workspacePath, 'session-bridge'));
+  void ideBridge.removeStale().catch((error: unknown) => console.error('[ide-bridge] cleanup failed:', error));
+  const reviewService = new ReviewService({
+    bridge: ideBridge,
+    files: new GitReviewFilesAdapter(),
+    clock,
+    appPid: process.pid,
+    pluginDirFor: (channel) => agentPlugins.dirFor(channel),
+    // Read at call time: the browser is rebuilt on every activation.
+    toWorkspacePath: async (path) => (await fileBrowserService?.toWorkspacePath(path)) ?? null,
+  });
+  const editorBridge = new EditorBridgeService({
+    scopeOf: (sessionId) => sessionService.list().find((session) => session.sessionId === sessionId)?.scopeId,
+    browser: () => fileBrowserService,
+    openFile: (event) => mainWindow?.webContents.send(IDE_OPEN_FILE_CHANNEL, event),
+  });
+  ideBridge.onRequest((sessionId, request) => {
+    const handled =
+      request.kind === 'review'
+        ? reviewService.handleRequest(sessionId, request)
+        : editorBridge.handle(sessionId, request.tool, request.args).then((answer) => ideBridge.answer(sessionId, request.id, answer));
+    void handled.catch((error: unknown) => console.error('[ide-bridge]', error));
+  });
+  ideBridge.onWithdrawn((sessionId, requestId) => reviewService.handleWithdrawn(sessionId, requestId));
+  // Without the plugin folders a session would start looking reviewed and not be: no bridge, and the UI says so.
+  const agentBridge = await agentPlugins.install().then(
+    () => reviewService,
+    (error: unknown) => {
+      console.error('[agent-plugin] not installed, edit review is off:', error);
+      return undefined;
+    },
+  );
+
   // Built once and never rebuilt: live sessions outlive a switch between
   // Global and workspaces, so they cannot live in the per-scope graph.
   // `activate()` re-points it at whichever scope opens next.
@@ -508,7 +556,7 @@ async function wireIpc(): Promise<void> {
     initialScope?.dataDir ?? globalEntities.dataDir,
     { workspaceService, activeWorkspace, homedir: home },
     nodeFsAdapter,
-    { signals: sessionSignals, titles: sessionTitles },
+    { signals: sessionSignals, titles: sessionTitles, ...(agentBridge ? { bridge: agentBridge } : {}) },
   );
   void sessionTitles.start();
 
@@ -763,6 +811,7 @@ async function wireIpc(): Promise<void> {
     instructionPartService: workspaceScoped.instructionPartService,
     sessionService,
     externalSessions: externalSessionHandlers,
+    ide: { reviews: reviewService, editor: editorBridge },
     channelSetup,
     embeddedBrowserPort: embeddedBrowserAdapter,
     accountService,

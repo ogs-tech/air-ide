@@ -2,6 +2,7 @@ import { Box, Stack, Tooltip, Typography, alpha, keyframes } from '@mui/material
 import type { ChannelId } from '../../../shared/channel.js';
 import { ContextBar } from '../ContextBar.js';
 import { ChannelStateMark } from '../ChannelStateMark.js';
+import { ReviewRowEntry } from './review/ReviewRowEntry.js';
 import type { SessionMetrics } from '../../../shared/session-metrics.js';
 import type { SessionAttention } from '../../../shared/session.js';
 import {
@@ -60,6 +61,9 @@ export interface SessionRowProps {
   /** This session's tab is the one in front of the Workbench. */
   selected?: boolean;
   onOpen: () => void;
+  /** Pending edit reviews; with `onOpenReview` the reason pill opens the oldest. */
+  pendingReviews?: number;
+  onOpenReview?: (() => void) | undefined;
   /** Hover/focus actions (stop/delete), shown in place of the time on line two; stopPropagation'd from the row itself. */
   actions?: React.ReactNode;
   testId: string;
@@ -110,6 +114,8 @@ export function SessionRow({
   onOpen,
   actions,
   testId,
+  pendingReviews = 0,
+  onOpenReview,
 }: SessionRowProps): React.ReactElement {
   const needsInput = state === 'needs-input';
   const working = state === 'working';
@@ -227,7 +233,15 @@ export function SessionRow({
             direction="row"
             sx={{ alignItems: 'center', gap: 1, minWidth: 0, mt: 0.125, minHeight: 22 }}
           >
-            {needsInput && (
+            {needsInput && attention?.kind === 'review' && onOpenReview && (
+              <ReviewRowEntry
+                testId={`${testId}-review`}
+                label={attentionLabel(attention)}
+                pending={pendingReviews}
+                onOpen={onOpenReview}
+              />
+            )}
+            {needsInput && !(attention?.kind === 'review' && onOpenReview) && (
               <Box
                 component="span"
                 data-testid={`${testId}-reason`}

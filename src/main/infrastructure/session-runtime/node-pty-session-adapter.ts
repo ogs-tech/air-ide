@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { spawn as ptySpawn, type IPty } from 'node-pty';
 import type {
   SessionDataListener,
@@ -6,11 +7,13 @@ import type {
   SessionSpawnOptions,
 } from '../../application/ports/session-runtime-port.js';
 import { SIGNAL_FILE_ENV } from '../../application/session-activity.js';
+import { BRIDGE_DIR_ENV } from '../../../shared/ide-bridge.js';
 import { CLAUDE_PROFILE, type CliProfile } from './cli-profiles.js';
 import { isExecutableAvailable } from './find-executable.js';
 
 /** Only needed to catch the profile's missing-conversation marker at exit — capped so a long-running session's onData doesn't accumulate its entire output in memory for the rest of its life. */
 const DETECTION_WINDOW_CHARS = 4096;
+const HELP_TIMEOUT_MS = 10_000;
 
 /**
  * Spawns a harness's locally installed CLI inside a real PTY via
@@ -28,6 +31,8 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
   private readonly ptys = new Map<string, IPty>();
   private dataListener: SessionDataListener | null = null;
   private exitListener: SessionExitListener | null = null;
+  /** Only a yes is remembered: the user may upgrade the CLI while the app runs. */
+  private pluginSupported = false;
 
   // `bin` is overridable so tests can point at a stub script and exercise the
   // real ENOENT/exit-code branches without depending on `claude` being installed.
@@ -43,6 +48,17 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
 
   isAvailable(): Promise<boolean> {
     return isExecutableAvailable(this.bin, this.extraBinDirs, this.buildSessionEnv()['PATH']);
+  }
+
+  async supportsPlugin(): Promise<boolean> {
+    if (this.profile.pluginArgs === null) return false;
+    if (this.pluginSupported) return true;
+    this.pluginSupported = await new Promise<boolean>((resolve) => {
+      execFile(this.bin, ['--help'], { env: this.buildSessionEnv(), timeout: HELP_TIMEOUT_MS }, (err, stdout, stderr) =>
+        resolve(!err && `${stdout}${stderr}`.includes('--plugin-dir')),
+      );
+    });
+    return this.pluginSupported;
   }
 
   newConversationId(cwd: string): Promise<string> {
@@ -76,6 +92,7 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
       ...(opts.mcpConfigPath && this.profile.supportsMcpConfig ? ['--mcp-config', opts.mcpConfigPath] : []),
       ...this.addDirsOf(opts).flatMap((dir) => ['--add-dir', dir]),
       ...(opts.signalFile ? this.profile.signalArgs() : []),
+      ...(opts.plugin && this.profile.pluginArgs ? this.profile.pluginArgs(opts.plugin.pluginDir) : []),
     ];
     if (mode === 'start') {
       return this.spawnWithArgs(sessionId, cwd, opts, withExtras(this.profile.startArgs(conversationId)), null);
@@ -114,6 +131,7 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
           env: {
             ...(this.buildSessionEnv() as Record<string, string>),
             ...(opts.signalFile ? { [SIGNAL_FILE_ENV]: opts.signalFile } : {}),
+            ...(opts.plugin && this.profile.pluginArgs ? { [BRIDGE_DIR_ENV]: opts.plugin.bridgeDir } : {}),
             ...(this.addDirsOf(opts).length > 0 ? this.profile.addDirEnv : {}),
           },
         });

@@ -33,6 +33,7 @@ import {
   type QuitRequestEvent,
   type RecoveryEvent,
 } from '../shared/desktop.js';
+import { IDE_OPEN_FILE_CHANNEL, type IdeOpenFileEvent } from '../shared/editor-state.js';
 
 const api = {
   call: <T>(method: string, params: unknown): Promise<IpcResult<T>> =>
@@ -80,6 +81,14 @@ const api = {
       const wrapped = (_event: IpcRendererEvent, payload: SessionExitEvent): void => listener(payload.sessionId, payload.exitCode);
       ipcRenderer.on(SESSION_EXIT_CHANNEL, wrapped);
       return () => ipcRenderer.removeListener(SESSION_EXIT_CHANNEL, wrapped);
+    },
+  },
+  ide: {
+    /** A session's agent asked for a file to be opened. */
+    onOpenFile: (listener: (event: IdeOpenFileEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: IdeOpenFileEvent): void => listener(payload);
+      ipcRenderer.on(IDE_OPEN_FILE_CHANNEL, wrapped);
+      return () => ipcRenderer.removeListener(IDE_OPEN_FILE_CHANNEL, wrapped);
     },
   },
   externalSession: {

@@ -1,4 +1,4 @@
-import { isAbsolute, join, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { FileBrowserEntry, FileBrowserPort, FilePreview } from '../ports/file-browser-port.js';
 import { folderAliases } from '../../../shared/workspace.js';
 import { DomainError } from '../../domain/errors.js';
@@ -113,6 +113,39 @@ export class FileBrowserService {
   roots(): { prefix: string; root: string }[] {
     if (!this.isVirtual) return [{ prefix: '', root: this.rootPath }];
     return [...this.aliasToFolder].map(([prefix, root]) => ({ prefix, root }));
+  }
+
+  /** The inverse of path resolution: an absolute file path as the tree names it, or `null` outside every folder. */
+  async toWorkspacePath(abs: string): Promise<string | null> {
+    const roots = this.roots();
+    const direct = this.nameWithin(roots, abs);
+    if (direct !== null) return direct;
+    // Same file, other spelling: a symlinked root, or the link directory a multi-folder session runs in.
+    const realRoots = await Promise.all(roots.map(async ({ prefix, root }) => ({ prefix, root: await this.realOf(root) })));
+    return this.nameWithin(realRoots, await this.realOf(abs));
+  }
+
+  /** The real path, resolving the nearest existing parent of a file that does not exist yet. */
+  private async realOf(path: string): Promise<string> {
+    try {
+      return await this.port.realpath(path);
+    } catch {
+      const parent = dirname(path);
+      return parent === path ? path : join(await this.realOf(parent), basename(path));
+    }
+  }
+
+  private nameWithin(roots: readonly { prefix: string; root: string }[], abs: string): string | null {
+    let best: { path: string; depth: number } | null = null;
+    for (const { prefix, root } of roots) {
+      const rel = relative(root, abs);
+      if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
+      // Folders may nest; the deepest one names the file.
+      if (best && best.depth >= root.length) continue;
+      const posix = rel.split(sep).join('/');
+      best = { path: prefix === '' ? posix : `${prefix}/${posix}`, depth: root.length };
+    }
+    return best?.path ?? null;
   }
 
   /** Same routing and containment guard as every other call, exposing the pieces file operations need. */

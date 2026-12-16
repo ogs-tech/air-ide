@@ -161,3 +161,43 @@ describe('FileBrowserService', () => {
     });
   });
 });
+
+describe('FileBrowserService.toWorkspacePath', () => {
+  /** Link → target, for a prefix of the path; `missing` paths do not exist yet. */
+  const portWith = (links: Record<string, string> = {}, missing: string[] = []) =>
+    ({
+      realpath: async (path: string) => {
+        if (missing.includes(path)) throw new DomainError('not_found', path);
+        const link = Object.keys(links).find((l) => path === l || path.startsWith(`${l}/`));
+        return link ? links[link] + path.slice(link.length) : path;
+      },
+    }) as unknown as ConstructorParameters<typeof FileBrowserService>[0];
+  const port = portWith();
+
+  it('recognizes a file of a symlinked root by its real path, even a new one', async () => {
+    const service = new FileBrowserService(portWith({ '/link': '/real' }, ['/real/new/b.ts', '/real/new']), '/link');
+    expect(await service.toWorkspacePath('/real/src/a.ts')).toBe('src/a.ts');
+    expect(await service.toWorkspacePath('/real/new/b.ts')).toBe('new/b.ts');
+    expect(await service.toWorkspacePath('/other/a.ts')).toBeNull();
+  });
+
+  it('recognizes a file reached through a multi-folder session directory', async () => {
+    const service = new FileBrowserService(portWith({ '/home/sessions/x/api': '/repos/api' }), '/repos/acme', ['/repos/acme', '/repos/api']);
+    expect(await service.toWorkspacePath('/home/sessions/x/api/src/a.ts')).toBe('api/src/a.ts');
+  });
+
+  it('names a file below the single root by its relative path', async () => {
+    const service = new FileBrowserService(port, '/repos/acme');
+    expect(await service.toWorkspacePath('/repos/acme/src/a.ts')).toBe('src/a.ts');
+    expect(await service.toWorkspacePath('/repos/acme')).toBeNull();
+    expect(await service.toWorkspacePath('/repos/acme-2/x')).toBeNull();
+    expect(await service.toWorkspacePath('/repos/acme/../x')).toBeNull();
+  });
+
+  it('prefixes the folder alias with several folders', async () => {
+    const service = new FileBrowserService(port, '/repos/acme', ['/repos/acme', '/repos/api']);
+    expect(await service.toWorkspacePath('/repos/api/x.ts')).toBe('api/x.ts');
+    expect(await service.toWorkspacePath('/repos/acme/x.ts')).toBe('acme/x.ts');
+    expect(await service.toWorkspacePath('/elsewhere/x.ts')).toBeNull();
+  });
+});

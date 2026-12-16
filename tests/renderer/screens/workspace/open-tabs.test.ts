@@ -85,3 +85,9 @@ describe('instruction part tabs', () => {
     expect(await restoreTabs(saved, ctx({ partsById: new Map() }))).toEqual([]);
   });
 });
+
+describe('toPersisted review tabs', () => {
+  it('drops them: a review does not survive the app', () => {
+    expect(toPersisted([{ id: 'review:r1', kind: 'review', reviewId: 'r1', sessionId: 's', path: '/a' }])).toEqual([]);
+  });
+});

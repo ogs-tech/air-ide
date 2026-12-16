@@ -33,6 +33,8 @@ export interface CliProfile {
   addDirEnv: Readonly<Record<string, string>>;
   /** Args that inject the app's activity hooks for this one invocation; empty when the CLI's hooks live in a global file instead. */
   signalArgs(): string[];
+  /** Args that load the app's plugin for this one invocation; `null` when the CLI takes no plugin. */
+  pluginArgs: ((pluginDir: string) => string[]) | null;
 }
 
 /** `claude` accepts a caller-chosen UUID, so the transcript's name is known up front. */
@@ -50,6 +52,7 @@ export const CLAUDE_PROFILE: CliProfile = {
   supportsAddDir: true,
   addDirEnv: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' },
   signalArgs: () => ['--settings', claudeSignalSettings()],
+  pluginArgs: (dir) => ['--plugin-dir', dir],
 };
 
 /**
@@ -83,6 +86,7 @@ export const CURSOR_PROFILE: CliProfile = {
   addDirEnv: {},
   // Cursor's hooks live in ~/.cursor/hooks.json (installed by SessionSignalHooksInstaller).
   signalArgs: () => [],
+  pluginArgs: (dir) => ['--plugin-dir', dir],
 };
 
 /**
@@ -99,4 +103,5 @@ export const LMSTUDIO_PROFILE: CliProfile = {
   supportsAddDir: false,
   addDirEnv: {},
   signalArgs: () => [],
+  pluginArgs: null,
 };

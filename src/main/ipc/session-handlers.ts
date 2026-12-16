@@ -1,7 +1,7 @@
 import type { IpcHandlers } from './dispatcher.js';
 import type { SessionService } from '../application/services/session-service.js';
 import type { SessionAnchor } from '../../shared/session.js';
-import { asObject, asString, asStringArray } from './_validators.js';
+import { asBoolean, asObject, asString, asStringArray } from './_validators.js';
 import { CHANNEL_IDS, isChannelId, type ChannelId } from '../../shared/channel.js';
 import { DomainError } from '../domain/errors.js';
 
@@ -89,6 +89,10 @@ export function buildSessionHandlers(service: SessionService): IpcHandlers {
       if (decision !== 'allow' && decision !== 'deny') throw new DomainError('validation', "Invalid 'decision': expected 'allow' | 'deny'");
       await service.answerPermission(asString(raw['sessionId'], 'sessionId'), decision);
       return null;
+    },
+    'session.setReviewEnabled': async (params) => {
+      const raw = asObject(params, 'session.setReviewEnabled');
+      return service.setReviewEnabled(asString(raw['sessionId'], 'sessionId'), asBoolean(raw['enabled'], 'enabled'));
     },
     'session.list': async () => service.list(),
     'session.availableHarnesses': async () => service.availableHarnesses(),

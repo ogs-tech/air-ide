@@ -86,3 +86,10 @@ describe('labels', () => {
     expect(attentionLabel({ kind: 'question' })).toBe('Pergunta');
   });
 });
+
+describe('attentionLabel for a review', () => {
+  it('names the file under review', () => {
+    expect(attentionLabel({ kind: 'review', detail: 'a.ts' })).toBe('Revisão: a.ts');
+    expect(attentionLabel({ kind: 'review' })).toBe('Revisão');
+  });
+});

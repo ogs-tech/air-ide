@@ -35,6 +35,8 @@ Only ever read from `~/.air-ide/`, whichever workspace is open.
 | `signals/external/<conversation id>.jsonl` | global hooks in `~/.claude/settings.json` and `~/.cursor/hooks.json` | One file per Claude / Cursor conversation started **outside** the app, read by `FsExternalSignalAdapter`. Written only while the consent marker below exists. |
 | `signals/external-enabled` | `ExternalHooksInstaller` | Consent marker for external-session hooks. Deleted when consent is revoked or set to "só estimado". |
 | `signals/inline-answer-enabled` | session settings | Present only while the *inline answer* setting is on; the blocking `PermissionRequest` hook is a no-op without it. |
+| `agent-plugin/claude/`, `agent-plugin/cursor/` | `AgentPluginInstaller` | The static `air` plugin sessions are started with (hook and MCP config). Rewritten on start. |
+| `session-bridge/<session>/` | `FsIdeBridgeAdapter` | Mailbox between a session's hook / MCP server and the app: `state.json`, `<uuid>.request.json`, `<uuid>.answer.json`. Mode `0700` / `0600`; removed with the session; what a closed app left behind is removed on the next start. |
 | `merge-index.json` | `MergeMaterializer` | Per harness file, which JSON entries the app wrote and a hash of each — how it tells its own entries from the user's. |
 | `_backups/<timestamp>/…` | `SymlinkManager`, `FileMaterializer` | Copies of whatever a sync overwrote — always here, whichever workspace is open. Never pruned automatically. |
 | `_backups/migration-v2-<timestamp>/` | `WorkspaceModelMigration` | Pre-migration copies of the project-era files (absolute paths preserved beneath it) plus `log.json`. Written once, by the boot migration. |

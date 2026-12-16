@@ -81,6 +81,11 @@ describe('claudeSignalSettings', () => {
     expect(settings.hooks['Stop']?.[0]?.hooks[0]?.command).toBe(SIGNAL_HOOK_COMMANDS.idle);
   });
 
+  it('allows the plugin’s own MCP server, so the editor tools never prompt', () => {
+    const settings = JSON.parse(claudeSignalSettings()) as { permissions: { allow: string[] } };
+    expect(settings.permissions.allow).toEqual(['mcp__plugin_air_ide']);
+  });
+
   it('hook commands are no-ops without the env var', () => {
     for (const command of Object.values(SIGNAL_HOOK_COMMANDS)) expect(command.startsWith('[ -z "$AIR_IDE_SIGNAL_FILE" ] ||')).toBe(true);
   });

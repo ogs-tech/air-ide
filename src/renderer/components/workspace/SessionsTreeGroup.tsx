@@ -10,6 +10,7 @@ import { useSettings } from '../../hooks/use-settings.js';
 import { resolveSessionSettings } from '../../../shared/settings.js';
 import { ExternalConsentBanner, ExternalSessionRows, externalStateOf } from './ExternalSessionsBlock.js';
 import { useExternalSessions } from '../../hooks/use-external-sessions.js';
+import { openReview } from '../../lib/review-opener.js';
 import { SessionRow } from './SessionRow.js';
 import { StateGlyph } from '../SessionStateMark.js';
 import { useSessions, sessionsQueryKey } from '../../hooks/use-sessions.js';
@@ -442,6 +443,8 @@ export function SessionsTreeGroup({
               scopeName={scopeNameOf(row.live, scope, workspaces)}
               state={row.state}
               attention={row.live?.attention}
+              pendingReviews={row.live?.pendingReviews?.length ?? 0}
+              onOpenReview={row.live?.pendingReviews?.length ? () => openReview(row.live!.sessionId) : undefined}
               waitingSince={row.waitingSince}
               idleSince={row.idleSince}
               workingSince={row.workingSince}

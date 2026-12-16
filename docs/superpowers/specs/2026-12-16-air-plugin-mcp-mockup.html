@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Revisão de edições do agente — mockups</title>
+<style>
+  /* Values from src/renderer/tokens.ts */
+  :root{--canvas:#F7F4EE;--paper:#FFFFFF;--rail:#F2EEE5;--input:#FBFAF6;--strip:#E6E0D2;--footer:#F3F0E7;--muted:#5A6573;--text:#142036;--line:rgba(20,32,54,.11);--add:rgba(17,147,80,.12);--del:rgba(192,57,43,.12);--azul:#3D5CC2;--verde:#119350;--ambar:#D9A12C;--erro:#C0392B}
+  [data-theme=dark]{--canvas:#0F1828;--paper:#16223A;--rail:#1B2944;--input:#16223A;--strip:#0B1320;--footer:#1A2740;--muted:#9AA0A8;--text:#F2EEE5;--line:rgba(255,255,255,.08);--add:rgba(63,185,122,.16);--del:rgba(226,103,90,.16);--azul:#5B79E0;--verde:#3FB97A;--ambar:#E5B547;--erro:#E2675A}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;background:var(--canvas);color:var(--text);font:13px/1.5 "Space Grotesk",-apple-system,sans-serif}
+  h1{font-size:18px;margin:0} h2{font-size:15px;margin:32px 0 8px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .col>p{margin:0 0 6px;color:var(--muted)} .col>p b{color:var(--text)}
+  .rec{color:var(--paper);background:var(--azul);border-radius:999px;padding:1px 8px;font-size:11px;margin-left:6px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:10px}
+  .tabs{display:flex;background:var(--strip);padding:4px 4px 0;gap:2px}
+  .tab{padding:4px 10px;border-radius:6px 6px 0 0;color:var(--muted);font-size:12px}
+  .tab.on{background:var(--paper);color:var(--text)}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ambar);margin-right:6px}
+  .bar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+  .bar.bottom{border-bottom:0;border-top:1px solid var(--line);background:var(--footer)}
+  .grow{margin-left:auto} .muted{color:var(--muted);font-size:12px} .mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:12px}
+  button{font:inherit;font-size:12px;font-weight:600;border-radius:6px;padding:3px 12px;border:1px solid var(--line);background:transparent;color:var(--text)}
+  button.primary{background:var(--azul);border-color:var(--azul);color:#fff}
+  .warn{padding:5px 10px;font-size:12px;border-bottom:1px solid var(--line);box-shadow:inset 3px 0 0 var(--ambar);background:var(--input)}
+  pre{margin:0;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:12px;line-height:1.6;padding:4px 0}
+  pre span{display:block;padding:0 10px;white-space:pre}
+  .a{background:var(--add)} .d{background:var(--del)} .h{color:var(--muted)}
+  .empty{padding:18px 10px;color:var(--muted)}
+  .row{display:flex;align-items:center;gap:8px;padding:6px 10px}
+  .row.sel{background:var(--rail)}
+  .pill{font-size:11px;font-weight:600;color:var(--ambar);border:1px solid var(--ambar);border-radius:999px;padding:0 8px}
+  .sub{padding:3px 10px 3px 30px;font-size:12px}
+  .status{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;background:var(--footer);font-size:12px}
+  .switch{display:inline-flex;align-items:center;gap:6px}
+  .track{width:26px;height:14px;border-radius:999px;background:var(--line);position:relative}
+  .track::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+  .track.on{background:var(--verde)} .track.on::after{left:14px;background:#fff}
+  .menu{width:220px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:4px 0}
+  .menu div{padding:4px 12px}
+  #theme{float:right}
+</style>
+</head>
+<body>
+<button id="theme" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Claro / escuro</button>
+<h1>Revisão de edições do agente</h1>
+<p class="muted">Três escolhas, cada uma com A e B. O diff é o <span class="mono">DiffBody</span> do controle de versão nas duas.</p>
+
+<h2>1 · Aba do diff</h2>
+<div class="cols" id="diff"></div>
+
+<h2>2 · Sessão aguardando, e como reabrir um diff fechado</h2>
+<div class="cols">
+  <div class="col">
+    <p><b>A · Selo na linha</b><span class="rec">recomendado</span><br>Mesmo selo de “Permissão”. Clicar no selo abre o diff; clicar na linha abre a sessão, como hoje.</p>
+    <div class="card">
+      <div class="row sel"><span class="dot"></span><span>Ajustar carrinho</span><span class="grow pill">Revisão: cart.ts</span></div>
+      <div class="row"><span class="muted">◌ Escrever testes</span><span class="grow muted">há 3min</span></div>
+    </div>
+    <p class="muted">Com vários: “Revisão: cart.ts +2”. O selo abre o mais antigo.</p>
+  </div>
+  <div class="col">
+    <p><b>B · Arquivos sob a linha</b><br>Cada edição pendente vira um item clicável.</p>
+    <div class="card">
+      <div class="row sel"><span class="dot"></span><span>Ajustar carrinho</span><span class="grow muted">precisa de você · 2min</span></div>
+      <div class="sub mono">↳ src/cart.ts</div>
+      <div class="sub mono">↳ src/price.ts</div>
+      <div class="row"><span class="muted">◌ Escrever testes</span><span class="grow muted">há 3min</span></div>
+    </div>
+    <p class="muted">Acesso direto a cada arquivo; a lista cresce e empurra as outras sessões.</p>
+  </div>
+</div>
+
+<h2>3 · Chave “revisar edições” (por sessão)</h2>
+<div class="cols">
+  <div class="col">
+    <p><b>A · Na linha de status da sessão</b><span class="rec">recomendado</span><br>Sempre visível sob o terminal: dá para ver se a sessão está protegida.</p>
+    <div class="card"><div class="status"><span>◌ Ocioso</span><span class="grow switch">Revisar edições <span class="track on"></span></span><span>Claude</span></div></div>
+    <div class="card"><div class="status"><span>◌ Ocioso</span><span class="grow switch muted">Revisar edições <span class="track"></span></span><span>Claude</span></div></div>
+    <div class="card"><div class="status"><span>◌ Ocioso</span><span class="grow muted" title="Atualize a CLI para revisar edições">Revisão indisponível</span><span>Cursor</span></div></div>
+    <p class="muted">Ligada · desligada · indisponível (CLI antiga; dica no hover). LM Studio não mostra nada.</p>
+  </div>
+  <div class="col">
+    <p><b>B · No menu da sessão</b><br>Sem ruído no rodapé, mas o estado fica escondido.</p>
+    <div class="menu"><div>✓ Revisar edições</div><div>Renomear</div><div>Encerrar</div></div>
+    <p class="muted">Indisponível: item desabilitado, “Revisar edições (atualize a CLI)”.</p>
+  </div>
+</div>
+
+<script>
+  const code = '<pre><span class="h">@@ -12,4 +12,5 @@</span><span>  const items = cart.items;</span><span class="d">- const total = sum(items);</span><span class="a">+ const total = sum(items.filter(isActive));</span><span class="a">+ const count = items.length;</span><span>  return { total };</span></pre>';
+  const file = '<span class="mono">src/cart.ts</span><span class="muted">Ajustar carrinho · Claude</span>';
+  const tabs = '<div class="tabs"><span class="tab">cart.ts</span><span class="tab on"><span class="dot"></span>Revisão: cart.ts</span></div>';
+  const buttons = (accept) => '<button>Recusar</button>' + (accept ? '<button class="primary">Aceitar</button>' : '');
+  const variants = [
+    { label: 'Normal', queue: '' },
+    { label: 'Várias na fila', queue: '1 de 3' },
+    { label: 'Arquivo mudou no disco: só Recusar', warn: 'O arquivo mudou no disco depois desta proposta. Recuse e peça de novo.', noAccept: true },
+    { label: 'Alterações não salvas no editor', warn: 'Há alterações não salvas neste arquivo. Aceitar grava por cima do disco, não do que está no editor.' },
+    { label: 'Binário ou grande demais', body: '<div class="empty">Diff grande demais para exibir (1240 KB).</div>' },
+  ];
+  const panel = (v, top) => {
+    const actions = '<span class="grow muted">' + (v.queue || '') + '</span>' + buttons(!v.noAccept);
+    const warn = v.warn ? '<div class="warn">' + v.warn + '</div>' : '';
+    const bar = top ? '<div class="bar">' + file + actions + '</div>' : '';
+    const foot = top ? '' : '<div class="bar bottom">' + file + actions + '</div>';
+    return '<p class="muted">' + v.label + '</p><div class="card">' + tabs + bar + warn + (v.body || code) + foot + '</div>';
+  };
+  const column = (title, top) => '<div class="col"><p>' + title + '</p>' + variants.map((v) => panel(v, top)).join('') + '</div>';
+  document.getElementById('diff').innerHTML =
+    column('<b>A · Ações no topo</b><span class="rec">recomendado</span><br>Arquivo e decisão lidos juntos, antes do diff; o aviso fica colado nos botões.', true) +
+    column('<b>B · Ações no rodapé</b><br>Decide depois de ler, como a linha de status da sessão; o aviso fica longe dos botões.', false);
+</script>
+</body>
+</html>

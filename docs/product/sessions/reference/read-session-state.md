@@ -12,7 +12,7 @@ In session tabs and in the Sessões list the state is a badge on the corner of t
 
 | State | Mark | Meaning |
 |---|---|---|
-| **Pergunta** | `!` yellow, pulses (a soft ring on its tab when that tab is not the active one) | Blocked on you: a permission prompt or a question. Never shown for a session that merely finished its turn. |
+| **Pergunta** | `!` yellow, pulses (a soft ring on its tab when that tab is not the active one) | Blocked on you: a permission prompt, a question, or a [proposed edit](../how-to/review-agent-edits.md) awaiting review (**Revisão: arquivo**). Never shown for a session that merely finished its turn. |
 | **Trabalhando** | `✻` green, spins | A turn is running. The detail shows the current tool and elapsed time. |
 | **Ocioso** | dashed ring, grey | Alive and waiting at the prompt, or no signal yet. A session just started shows "iniciando…" beside it for up to 5 seconds. |
 | **Fechado** | ring with a slash, grey | The process is gone. Its tab is dimmed. |

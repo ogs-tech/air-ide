@@ -16,6 +16,8 @@ import type { SessionAnchor } from '../../../../src/shared/session.js';
 import { DomainError } from '../../../../src/main/domain/errors.js';
 import type { SessionSignalPort } from '../../../../src/main/application/ports/session-signal-port.js';
 import { FakeSessionSignalPort } from '../../../../src/main/application/services/__fixtures__/fake-session-signal-port.js';
+import type { AgentBridge, PendingChangeListener } from '../../../../src/main/application/services/review-service.js';
+import type { PendingReview } from '../../../../src/shared/review.js';
 import { scopedRepository } from '../../helpers/scoped-repository.js';
 
 const WORKSPACE = '/home/user/.air-ide';
@@ -60,6 +62,7 @@ const setup = (options?: {
   extraFolders?: string[];
   signals?: SessionSignalPort;
   titles?: ConversationTitleSource;
+  bridge?: AgentBridge;
 }) => {
   const repo = new InMemoryEntityRepository();
   const adapterManager = {
@@ -1471,5 +1474,181 @@ describe('SessionService titles and /clear without hooks', () => {
     service.write(session.sessionId, '/clear\r');
     await Promise.resolve();
     expect(replaced).toEqual([]);
+  });
+});
+
+class FakeAgentBridge implements AgentBridge {
+  prepared: Array<[string, string, boolean]> = [];
+  switched: Array<[string, boolean]> = [];
+  ended: string[] = [];
+  released: string[] = [];
+  failPrepare = false;
+  private listener: PendingChangeListener = () => {};
+
+  async prepare(sessionId: string, channel: 'claude' | 'cursor', enabled: boolean) {
+    if (this.failPrepare) throw new Error('disk full');
+    this.prepared.push([sessionId, channel, enabled]);
+    return { pluginDir: '/plugin', bridgeDir: `/bridge/${sessionId}` };
+  }
+  async setReviewEnabled(sessionId: string, enabled: boolean) {
+    this.switched.push([sessionId, enabled]);
+  }
+  end(sessionId: string) {
+    this.ended.push(sessionId);
+  }
+  async release(sessionId: string) {
+    this.released.push(sessionId);
+  }
+  onPendingChange(listener: PendingChangeListener) {
+    this.listener = listener;
+  }
+  emit: PendingChangeListener = (sessionId, reviews, outcome) => this.listener(sessionId, reviews, outcome);
+}
+
+const review = (path = '/repos/ws/a.ts', id = 'r1'): PendingReview => ({ id, path, tool: 'Write', requestedAt: 1 });
+const workspaceAnchor: SessionAnchor = { kind: 'workspace', workspaceId: 'w1' };
+
+describe('SessionService agent plugin and review', () => {
+  const start = async () => {
+    const bridge = new FakeAgentBridge();
+    const signals = new FakeSessionSignalPort();
+    const context = setup({ bridge, signals });
+    const session = await context.service.spawn(workspaceAnchor);
+    const id = session.sessionId;
+    const now = () => context.service.status(id)!;
+    const tool = (path = '/repos/ws/a.ts') =>
+      signals.emit(id, { event: 'tool', payload: { tool_name: 'Write', tool_input: { file_path: path } } });
+    return { ...context, bridge, signals, session, id, now, tool };
+  };
+
+  it('starts a session with review on and the plugin attached', async () => {
+    const { bridge, claudeSession, session, id } = await start();
+    expect(session.reviewEnabled).toBe(true);
+    expect(bridge.prepared).toEqual([[id, 'claude', true]]);
+    expect(claudeSession.spawnCalls[0]?.opts.plugin).toEqual({ pluginDir: '/plugin', bridgeDir: `/bridge/${id}` });
+  });
+
+  it('starts without the plugin when the CLI does not support it, leaving reviewEnabled absent', async () => {
+    const bridge = new FakeAgentBridge();
+    const { service, claudeSession } = setup({ bridge });
+    claudeSession.plugin = false;
+    const session = await service.spawn(workspaceAnchor);
+    expect(session.reviewEnabled).toBeUndefined();
+    expect(claudeSession.spawnCalls[0]?.opts.plugin).toBeUndefined();
+    await expect(service.setReviewEnabled(session.sessionId, true)).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('fails the spawn when the bridge cannot be prepared, instead of running unreviewed', async () => {
+    const bridge = new FakeAgentBridge();
+    bridge.failPrepare = true;
+    const { service, claudeSession } = setup({ bridge });
+    await expect(service.spawn(workspaceAnchor)).rejects.toMatchObject({ details: { reason: 'session_spawn_failed' } });
+    expect(claudeSession.spawnCalls).toEqual([]);
+  });
+
+  it('shows needs-input with attention review while a review is pending', async () => {
+    const { bridge, id, now, tool } = await start();
+    tool();
+    bridge.emit(id, [review()]);
+    expect(now()).toMatchObject({ activity: 'needs-input', attention: { kind: 'review', detail: 'a.ts' } });
+    expect(now().pendingReviews).toHaveLength(1);
+    expect(now().editingFile).toBeUndefined();
+    expect(now().changedFiles).toBeUndefined();
+  });
+
+  it('announces a second review even though the label does not change', async () => {
+    const { service, bridge, id, now } = await start();
+    const heard: string[] = [];
+    bridge.emit(id, [review()]);
+    service.onActivity((sessionId) => heard.push(sessionId));
+    bridge.emit(id, [review(), review('/repos/ws/b.ts', 'r2')]);
+    expect(heard).toEqual([id]);
+    expect(now().pendingReviews).toHaveLength(2);
+  });
+
+  it('keeps waiting when a working or idle signal or an answer key arrives during a review', async () => {
+    const { service, bridge, signals, id, now, tool } = await start();
+    bridge.emit(id, [review()]);
+    signals.emit(id, { event: 'working' });
+    signals.emit(id, { event: 'idle' });
+    tool();
+    service.write(id, '1');
+    expect(now()).toMatchObject({ activity: 'needs-input', attention: { kind: 'review' } });
+    expect(now().editingFile).toBeUndefined();
+  });
+
+  it('returns to waiting for the review after a permission prompt raised meanwhile is answered', async () => {
+    const { service, bridge, signals, id, now } = await start();
+    bridge.emit(id, [review()]);
+    signals.emit(id, { event: 'notification', payload: { notification_type: 'permission_prompt' } });
+    expect(now().attention?.kind).toBe('permission');
+    service.write(id, '1');
+    expect(now().attention?.kind).toBe('review');
+  });
+
+  it('goes back to working with the file marked as being edited once accepted, keeping the turn’s changes', async () => {
+    const { bridge, id, now, tool } = await start();
+    tool('/repos/ws/first.ts');
+    tool();
+    bridge.emit(id, [review()]);
+    bridge.emit(id, [], { accepted: '/repos/ws/a.ts' });
+    expect(now()).toMatchObject({ activity: 'working', editingFile: '/repos/ws/a.ts', changedFiles: ['/repos/ws/first.ts'] });
+    expect(now().pendingReviews).toBeUndefined();
+    expect(now().attention).toBeUndefined();
+  });
+
+  it('lists a file accepted while another review is still pending', async () => {
+    const { bridge, id, now } = await start();
+    bridge.emit(id, [review(), review('/repos/ws/b.ts', 'r2')]);
+    bridge.emit(id, [review('/repos/ws/b.ts', 'r2')], { accepted: '/repos/ws/a.ts' });
+    expect(now()).toMatchObject({ activity: 'needs-input', attention: { detail: 'b.ts' }, changedFiles: ['/repos/ws/a.ts'] });
+  });
+
+  it('does not list a rejected file as changed', async () => {
+    const { bridge, signals, id, now, tool } = await start();
+    tool();
+    bridge.emit(id, [review()]);
+    bridge.emit(id, [], { accepted: null });
+    signals.emit(id, { event: 'idle' });
+    expect(now().changedFiles).toBeUndefined();
+  });
+
+  it('goes idle when the pending review is withdrawn', async () => {
+    const { bridge, id, now } = await start();
+    bridge.emit(id, [review()]);
+    bridge.emit(id, []);
+    expect(now().activity).toBe('idle');
+  });
+
+  it('ends pending reviews on kill, exit, remove and browser restart', async () => {
+    const killed = await start();
+    killed.bridge.emit(killed.id, [review()]);
+    killed.service.kill(killed.id);
+    expect(killed.bridge.ended).toEqual([killed.id]);
+    expect(killed.now().pendingReviews).toBeUndefined();
+
+    const exited = await start();
+    exited.claudeSession.simulateExit(exited.id, 0);
+    expect(exited.bridge.ended).toEqual([exited.id]);
+
+    const removed = await start();
+    await removed.service.remove(removed.id);
+    expect(removed.bridge.released).toEqual([removed.id]);
+
+    const restarted = await start();
+    await restarted.service.setBrowserEnabled(restarted.id, true);
+    expect(restarted.bridge.ended).toEqual([restarted.id]);
+  });
+
+  it('keeps the review setting across resume and the /clear replacement', async () => {
+    const { service, bridge, signals, id } = await start();
+    await service.setReviewEnabled(id, false);
+    expect(bridge.switched).toEqual([[id, false]]);
+    service.kill(id);
+    await expect(service.resume(id)).resolves.toMatchObject({ reviewEnabled: false });
+    expect(bridge.prepared.at(-1)).toEqual([id, 'claude', false]);
+    const replaced = new Promise<boolean | undefined>((resolve) => service.onReplaced((_old, next) => resolve(next.reviewEnabled)));
+    signals.emit(id, { event: 'session-start', payload: { source: 'clear' } });
+    await expect(replaced).resolves.toBe(false);
   });
 });

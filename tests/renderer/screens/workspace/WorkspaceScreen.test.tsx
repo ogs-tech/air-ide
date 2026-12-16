@@ -7,6 +7,7 @@ import { ThemeProvider } from '@mui/material';
 import { queryClient } from '../../../../src/renderer/lib/query-client.js';
 import * as ipc from '../../../../src/renderer/lib/ipc.js';
 import { createAppTheme } from '../../../../src/renderer/theme.js';
+import { resetEditorStateReporterForTests } from '../../../../src/renderer/lib/editor-state-reporter.js';
 import { WorkspaceScreen } from '../../../../src/renderer/screens/workspace/WorkspaceScreen.js';
 import { navigateWorkspaceHistory, resetWorkspaceHistoryForTests } from '../../../../src/renderer/lib/workspace-history-store.js';
 import { PROFILE_COLORS } from '../../../../src/shared/account.js';
@@ -1944,5 +1945,173 @@ describe('WorkspaceScreen instruction part tabs', () => {
     await openPart(user, 'workspace:tests');
     act(() => emitPartsRemoved((p) => p.level.scope === 'workspace'));
     await waitFor(() => expect(tabIds()).toEqual([]));
+  });
+});
+
+describe('WorkspaceScreen edit reviews', () => {
+  const pending = (id: string, name: string) => ({ id, path: `/repos/acme/${name}`, tool: 'Write', requestedAt: 1 });
+  const session = (sessionId: string, over: Record<string, unknown> = {}) => ({
+    sessionId,
+    harness: 'claude',
+    conversationId: `conv-${sessionId}`,
+    anchor: { kind: 'workspace', workspaceId: 'w1' },
+    scopeId: 'w1',
+    cwd: '/repos/acme',
+    label: `Sessão ${sessionId}`,
+    status: 'running',
+    browserEnabled: false,
+    reviewEnabled: true,
+    ...over,
+  });
+
+  let list: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    list = [session('s1'), session('s2')];
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, params: unknown) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'workspace.listDir') return [];
+      if (method === 'session.list') return list;
+      if (method === 'browser.list') return [];
+      if (method === 'review.get') {
+        const id = (params as { reviewId: string }).reviewId;
+        return { ...pending(id, `${id}.ts`), sessionId: 's1', workspacePath: `${id}.ts`, stale: false, diff: { kind: 'binary', path: id } };
+      }
+      return undefined;
+    });
+  });
+
+  /** What main does when a session's state changes: the list is re-read. */
+  const update = async (next: Array<Record<string, unknown>>) => {
+    list = next;
+    await act(() => queryClient.invalidateQueries({ queryKey: ['sessions'] }));
+  };
+
+  const openSessionRow = async (sessionId: string) => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId(`tree-session-${sessionId}`));
+    await screen.findByTestId(`workbench-tab-session:${sessionId}`);
+    return user;
+  };
+
+  const tab = (id: string) => screen.queryByTestId(`workbench-tab-review:${id}`);
+
+  it('opens a new review of the session in front, and focuses it', async () => {
+    renderScreen();
+    await openSessionRow('s1');
+    await update([session('s1', { pendingReviews: [pending('r1', 'a.ts')] }), session('s2')]);
+    expect(await screen.findByTestId('workbench-tab-review:r1')).toHaveAttribute('aria-pressed', 'true');
+    expect(tab('r1')).toHaveTextContent('Revisão: a.ts');
+  });
+
+  it('opens a review of another session of this scope without taking focus', async () => {
+    renderScreen();
+    await openSessionRow('s2');
+    await update([session('s1', { pendingReviews: [pending('r1', 'a.ts')] }), session('s2')]);
+    expect(await screen.findByTestId('workbench-tab-review:r1')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('workbench-tab-session:s2')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opens nothing for a session of another scope that has no tab here', async () => {
+    renderScreen();
+    await screen.findByTestId('tree-session-s1');
+    await update([session('s1'), session('s2', { scopeId: 'other', pendingReviews: [pending('r9', 'z.ts')] })]);
+    expect(tab('r9')).not.toBeInTheDocument();
+  });
+
+  it('does not reopen a closed review by itself, but does from the session row', async () => {
+    renderScreen();
+    const user = await openSessionRow('s1');
+    const waiting = session('s1', { activity: 'needs-input', attention: { kind: 'review', detail: 'a.ts' }, pendingReviews: [pending('r1', 'a.ts')] });
+    await update([waiting, session('s2')]);
+    await user.click(await screen.findByTestId('workbench-tab-close-review:r1'));
+    await update([{ ...waiting, activitySince: 2 }, session('s2')]);
+    expect(tab('r1')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('tree-session-s1-review'));
+    expect(await screen.findByTestId('workbench-tab-review:r1')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('closes the tab when the review ends, moving to the next one, then to the session', async () => {
+    renderScreen();
+    await openSessionRow('s1');
+    await update([session('s1', { pendingReviews: [pending('r1', 'a.ts'), pending('r2', 'b.ts')] }), session('s2')]);
+    expect(await screen.findByTestId('workbench-tab-review:r1')).toHaveAttribute('aria-pressed', 'true');
+    await update([session('s1', { pendingReviews: [pending('r2', 'b.ts')] }), session('s2')]);
+    await waitFor(() => expect(tab('r1')).not.toBeInTheDocument());
+    expect(tab('r2')).toHaveAttribute('aria-pressed', 'true');
+    await update([session('s1'), session('s2')]);
+    await waitFor(() => expect(tab('r2')).not.toBeInTheDocument());
+    expect(screen.getByTestId('workbench-tab-session:s1')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('WorkspaceScreen editor bridge', () => {
+  let emit: (event: { sessionId: string; path: string; line?: number }) => void;
+  const live = {
+    sessionId: 's1', harness: 'claude', conversationId: 'c1', anchor: { kind: 'workspace', workspaceId: 'w1' },
+    scopeId: 'w1', cwd: '/repos/acme', label: 'Sessão', status: 'running', browserEnabled: false,
+  };
+
+  beforeEach(() => {
+    // The reporter is module state and skips what it already sent.
+    resetEditorStateReporterForTests();
+    (window.api as unknown as { ide: unknown }).ide = {
+      onOpenFile: (listener: typeof emit) => {
+        emit = listener;
+        return () => {};
+      },
+    };
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'workspace.listDir') return [];
+      if (method === 'session.list') return [live];
+      if (method === 'browser.list') return [];
+      if (method === 'workspace.readFile') return { previewable: true, kind: 'text', truncated: false, content: 'one\ntwo\nthree' };
+      return undefined;
+    });
+  });
+
+  const selectedLine = (): number => {
+    const view = EditorView.findFromDOM(document.querySelector('[data-testid="body-editor"] .cm-editor') as HTMLElement)!;
+    return view.state.doc.lineAt(view.state.selection.main.from).number;
+  };
+
+  const openSession = async () => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('tree-session-s1'));
+    await screen.findByTestId('workbench-tab-session:s1');
+    return user;
+  };
+
+  it('opens the asked file at its line, taking focus when the asking session is in front', async () => {
+    renderScreen();
+    await openSession();
+    act(() => emit({ sessionId: 's1', path: 'a.txt', line: 2 }));
+    expect(await screen.findByTestId('workbench-tab-file:a.txt')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(selectedLine()).toBe(2));
+  });
+
+  it('opens it in the background for another session, and reveals when the user goes there', async () => {
+    renderScreen();
+    const user = await openSession();
+    act(() => emit({ sessionId: 'other', path: 'a.txt', line: 3 }));
+    const tab = await screen.findByTestId('workbench-tab-file:a.txt');
+    expect(tab).toHaveAttribute('aria-pressed', 'false');
+    await screen.findByText('three');
+    await user.click(tab);
+    await waitFor(() => expect(selectedLine()).toBe(3));
+  });
+
+  it('reports the open files', async () => {
+    renderScreen();
+    await openSession();
+    act(() => emit({ sessionId: 's1', path: 'a.txt' }));
+    await waitFor(() =>
+      expect(ipc.callIpc).toHaveBeenCalledWith('ide.setEditorState', {
+        workspaceId: 'w1',
+        selection: null,
+        openFiles: [{ path: 'a.txt', external: false, unsaved: false }],
+      }),
+    );
   });
 });

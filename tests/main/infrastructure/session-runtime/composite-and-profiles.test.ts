@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompositeTranscriptAdapter } from '../../../../src/main/infrastructure/session-runtime/composite-transcript-adapter.js';
-import { CLAUDE_PROFILE, CURSOR_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
+import { CLAUDE_PROFILE, CURSOR_PROFILE, LMSTUDIO_PROFILE } from '../../../../src/main/infrastructure/session-runtime/cli-profiles.js';
 import { isExecutableAvailable } from '../../../../src/main/infrastructure/session-runtime/find-executable.js';
 import type { SessionTranscriptPort, TranscriptRef } from '../../../../src/main/application/ports/session-transcript-port.js';
 
@@ -86,5 +86,13 @@ describe('isExecutableAvailable', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('plugin args', () => {
+  it('passes --plugin-dir for Claude and Cursor, and nothing for LM Studio', () => {
+    expect(CLAUDE_PROFILE.pluginArgs?.('/p')).toEqual(['--plugin-dir', '/p']);
+    expect(CURSOR_PROFILE.pluginArgs?.('/p')).toEqual(['--plugin-dir', '/p']);
+    expect(LMSTUDIO_PROFILE.pluginArgs).toBeNull();
   });
 });
