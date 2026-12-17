@@ -6,7 +6,7 @@ import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
   {
-    ignores: ['out/**', '**/out/**', 'node_modules/**', 'coverage/**', 'dist/**', '.claude/worktrees/**'],
+    ignores: ['out/**', '**/out/**', 'node_modules/**', 'coverage/**', 'dist/**', '.claude/worktrees/**', '.superpowers/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

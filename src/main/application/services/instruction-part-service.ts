@@ -78,6 +78,11 @@ export class InstructionPartService {
     return out;
   }
 
+  /** Where an open level's main instruction lives, whether or not it has been written. */
+  mainPath(level: PartLevel): string {
+    return join(this.openLevel(level).dataDir, INSTRUCTIONS_DIR, MAIN_INSTRUCTION_FILE);
+  }
+
   async save(input: { level: PartLevel; name: string; content: string; isCreate: boolean }): Promise<InstructionPart> {
     const level = this.openLevel(input.level);
     const existing = (await this.deps.store.list(level.dataDir)).some((p) => p.name === input.name);

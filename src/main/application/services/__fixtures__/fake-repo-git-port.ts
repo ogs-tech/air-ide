@@ -104,26 +104,8 @@ export class FakeRepoGitPort implements RepoGitPort {
     await this.record({ op: 'removeWorktree', root, path });
   }
 
-  stagedStatText = '';
-  stagedDiffResult = { diff: '', truncated: false };
   subjects: string[] = [];
   template: string | null = null;
-
-  async stagedDiff(): Promise<{ diff: string; truncated: boolean }> {
-    return this.stagedDiffResult;
-  }
-
-  async stagedStat(): Promise<string> {
-    return this.stagedStatText;
-  }
-
-  async recentSubjects(): Promise<string[]> {
-    return this.subjects;
-  }
-
-  async commitTemplate(): Promise<string | null> {
-    return this.template;
-  }
 
   async init(root: string): Promise<void> {
     await this.record({ op: 'init', root });

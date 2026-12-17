@@ -15,6 +15,7 @@ import type { PluginListItemIpc } from '../../shared/plugin-ipc-types.js';
 import type { Hook } from '../hooks/use-hooks.js';
 import { describeHookHandler, hookRowLabel } from './describe-hook-handler.js';
 import { matchesQuery } from './control-panel-filter.js';
+import { AGENT_PLUGIN_TITLE, type AgentPluginInfo } from '../../shared/agent-plugin-info.js';
 import type { CustomizationStatus, ItemStatus } from '../../shared/customization-status.js';
 
 /** The state chips: everything, or one status (`installed` · `draft` · `error`). */
@@ -51,6 +52,8 @@ export type TreeEntity =
   | { kind: 'hook'; value: Hook }
   /** A plugin row expands to what it ships (`items`, search- and chip-filtered); those are never listed in the kind groups. */
   | { kind: 'plugin'; value: PluginListItemIpc; items: TreeItem[] }
+  /** The app's own plugin: listed like one, but in no registry, and its items are read-only. */
+  | { kind: 'app-plugin'; items: TreeItem[] }
   /** A detected skill/agent; detected MCP servers and hooks keep their own kind. */
   | { kind: 'detected'; value: DetectedEntity };
 
@@ -110,6 +113,8 @@ export interface CustomizationTree {
   matched: number;
   /** The app's own items with no search and no chip — what the header names. Detected ones are not counted. */
   grandTotal: number;
+  /** Nothing is listed besides what ships with the app and empty slots, whatever the search and chip. */
+  blank: boolean;
 }
 
 export interface TreeInput {
@@ -126,6 +131,7 @@ export interface TreeInput {
   parts: readonly InstructionPart[];
   /** urn → status, from `customization.status`. */
   status: Readonly<Record<string, ItemStatus>>;
+  agentPlugin?: AgentPluginInfo;
 }
 
 export interface TreeOptions {
@@ -331,6 +337,36 @@ function pluginOrigin(plugin: PluginListItemIpc | undefined, options: TreeOption
     : 'global';
 }
 
+/** The app's plugin row and what it ships. The items keep their own urns, apart from a user's same-named ones. */
+function appPluginCandidates(input: TreeInput, options: TreeOptions): Candidate[] {
+  const air = input.agentPlugin;
+  if (air === undefined) return [];
+  const origin = pluginOrigin(undefined, options);
+  const row = (urn: string, name: string, entity: TreeEntity): TreeItem => makeItem({ identity: urn, urn, name, origin, entity }, input, options);
+  const child = (group: TreeGroupId, urn: string, name: string, entity: TreeEntity, haystack: Candidate['haystack']): Candidate => ({
+    item: row(urn, name, entity),
+    group,
+    parent: AGENT_PLUGIN_TITLE,
+    haystack,
+  });
+  return [
+    {
+      item: row(`urn:app-plugin:${AGENT_PLUGIN_TITLE}`, AGENT_PLUGIN_TITLE, { kind: 'app-plugin', items: [] }),
+      group: 'plugin',
+      haystack: [AGENT_PLUGIN_TITLE],
+    },
+    ...air.skills.map((value) => child('skill', value.urn, value.name, { kind: 'skill', value }, [value.name, value.description])),
+    ...air.mcps.map((value) => child('mcp', value.id, value.name, { kind: 'mcp', value }, [value.name])),
+    ...air.hooks.map((value) => {
+      const hook: Hook = { ...value, source: { kind: 'plugin', pluginId: value.source.pluginId } };
+      return child('hook', value.id, hookRowLabel(hook), { kind: 'hook', value: hook }, [describeHookHandler(hook.handler), hook.event]);
+    }),
+  ];
+}
+
+const isPluginRowItem = (item: TreeItem): item is TreeItem & { entity: { items: TreeItem[] } } =>
+  item.entity.kind === 'plugin' || item.entity.kind === 'app-plugin';
+
 function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
   const out: Candidate[] = instructionCandidates(input, options);
   const pluginsById = new Map(input.plugins.map((p) => [p.id, p]));
@@ -473,6 +509,7 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
       haystack: [value.id],
     });
   }
+  out.push(...appPluginCandidates(input, options));
   return out;
 }
 
@@ -527,8 +564,12 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
   const counted = (c: Candidate): boolean =>
     c.placeholder === undefined &&
     !(c.item.entity.kind === 'instruction' && c.item.entity.context === true);
-  const owned = (item: TreeItem): boolean => item.origin !== 'detected';
-  const isPluginRow = (c: Candidate): boolean => c.item.entity.kind === 'plugin';
+  // What ships with the app is listed, but the panel's totals name the user's own customizations.
+  const isShipped = (c: Candidate): boolean =>
+    c.item.entity.kind === 'app-plugin' || c.parent === AGENT_PLUGIN_TITLE;
+  const shipped = new Set(all.filter(isShipped).map((c) => c.item.key));
+  const owned = (item: TreeItem): boolean => item.origin !== 'detected' && !shipped.has(item.key);
+  const isPluginRow = (c: Candidate): boolean => isPluginRowItem(c.item);
 
   const ownMatch = (c: Candidate): boolean =>
     c.placeholder !== undefined
@@ -589,7 +630,7 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
     const { status: _rolledUp, ...rest } = item;
     return rest;
   };
-  const totals = totalsOf(searched.filter(counted).map((c) => forCounting(c.item)));
+  const totals = totalsOf(searched.filter((c) => counted(c) && !isShipped(c)).map((c) => forCounting(c.item)));
   for (const c of all) {
     const parts = searchedParts(c).length;
     totals.all += parts;
@@ -610,7 +651,7 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
         (isPluginRow(c) && childrenOf.has(c.item.name)),
     )
     .map((c): Candidate => {
-      if (c.item.entity.kind !== 'plugin') return c;
+      if (c.item.entity.kind !== 'plugin' && c.item.entity.kind !== 'app-plugin') return c;
       const items = (childrenOf.get(c.item.name) ?? [])
         .sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || compare(a, b))
         .map((k) => k.item);
@@ -631,7 +672,7 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
       // Plugins header names plugins: 3 plugins shipping 40 skills read "3", not "43".
       const rowItems = inGroup.filter(counted).map((c) => c.item);
       const countedItems = rowItems.flatMap((item) =>
-        item.entity.kind === 'plugin' ? [item, ...item.entity.items] : [item],
+        isPluginRowItem(item) ? [item, ...item.entity.items] : [item],
       );
       const parts = partCount(inGroup.map((c) => c.item));
       sectionCount += countedItems.filter(owned).length + parts;
@@ -639,7 +680,7 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
         id: groupId,
         label,
         items: inGroup.map((c) => c.item),
-        count: rowItems.filter(owned).length + parts,
+        count: rowItems.filter((item) => item.origin !== 'detected').length + parts,
         rows: countedItems.length + parts,
         problems: countedItems.map(forCounting).filter((i) => i.status?.status === 'error').length,
       });
@@ -672,6 +713,9 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
     matched: sections.reduce((sum, s) => sum + s.rows, 0),
     grandTotal:
       all.filter((c) => counted(c) && owned(c.item)).length + partCount(all.map((c) => c.item)),
+    blank:
+      partCount(all.map((c) => c.item)) === 0 &&
+      all.every((c) => c.placeholder !== undefined || isShipped(c)),
   };
 }
 

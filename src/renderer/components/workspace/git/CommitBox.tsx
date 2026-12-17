@@ -1,52 +1,42 @@
 import { useState } from 'react';
-import { Box, Button, Checkbox, FormControlLabel, TextField, Typography } from '@mui/material';
-import { GitErrorAlert } from './GitErrorAlert.js';
-import { toReport, type ErrorReport } from './use-git-actions.js';
+import { Box, Button, Checkbox, CircularProgress, FormControlLabel, TextField } from '@mui/material';
+import type { CommitDraft } from '../../../../shared/session.js';
 
 interface CommitBoxProps {
   stagedCount: number;
+  /** The repo has something to commit, staged or not — what the ✦ needs. */
+  hasChanges: boolean;
   busy: boolean;
   /** Resolves on success (the box then clears), rejects on failure (the message is kept). */
   onCommit: (message: string, amend: boolean) => Promise<void>;
-  /** Resolves with a message generated from the staged diff; rejects with the reason it could not. */
-  onGenerate: () => Promise<string>;
+  /** Starts a session that proposes the message; absent = no channel can run it, so no button. */
+  onCommitWithAi?: () => void;
+  /** What the `commit` skill is doing for this repo, if anything. */
+  draft?: CommitDraft;
+  /** Opens the tab of the draft's session. */
+  onOpenDraft?: () => void;
 }
 
-/**
- * Message field + "✦ Gerar" + "Commit" — ⌘/Ctrl+Enter submits. Amend lifts the
- * "something staged" requirement but disables Gerar: the staged diff is not
- * what an amend would commit. Generating only fills the field; it never commits.
- */
-export function CommitBox({ stagedCount, busy, onCommit, onGenerate }: CommitBoxProps): React.ReactElement {
-  const [message, setMessage] = useState('');
-  const [amend, setAmend] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [generated, setGenerated] = useState(false);
-  const [confirmReplace, setConfirmReplace] = useState(false);
-  const [generateError, setGenerateError] = useState<ErrorReport | null>(null);
-  const canCommit = !busy && !generating && message.trim().length > 0 && (amend || stagedCount > 0);
-  const canGenerate = !busy && !generating && !amend && stagedCount > 0;
+const aiButtonSx = { textTransform: 'none', minWidth: 0, ml: 'auto' } as const;
 
-  const generate = (): void => {
-    setConfirmReplace(false);
-    setGenerateError(null);
-    setGenerating(true);
-    onGenerate().then(
-      (text) => {
-        setMessage(text);
-        setGenerated(true);
-        setGenerating(false);
-      },
-      (err: unknown) => {
-        setGenerateError(toReport(err));
-        setGenerating(false);
-      },
-    );
-  };
-  const requestGenerate = (): void => {
-    if (message.trim().length > 0) setConfirmReplace(true);
-    else generate();
-  };
+/** Message field + "✦ Commit com IA" (or the state of the draft it started) + "Commit" — ⌘/Ctrl+Enter submits. Amend lifts the "something staged" requirement. */
+export function CommitBox({ stagedCount, hasChanges, busy, onCommit, onCommitWithAi, draft, onOpenDraft }: CommitBoxProps): React.ReactElement {
+  const proposed = draft?.message;
+  const [message, setMessage] = useState(proposed ?? '');
+  const [seen, setSeen] = useState(proposed);
+  const [amend, setAmend] = useState(false);
+  const canCommit = !busy && message.trim().length > 0 && (amend || stagedCount > 0);
+
+  // Set when a proposal arrived over text the user typed: it waits for "Usar sugestão".
+  const [held, setHeld] = useState(false);
+
+  // A new proposal fills the field, but never over the user's own text; a discarded one leaves with it.
+  if (proposed !== seen) {
+    setSeen(proposed);
+    const untouched = message.trim() === '' || message === seen;
+    if (untouched) setMessage(proposed ?? '');
+    setHeld(!untouched && proposed !== undefined);
+  }
 
   const submit = (): void => {
     if (!canCommit) return;
@@ -54,9 +44,43 @@ export function CommitBox({ stagedCount, busy, onCommit, onGenerate }: CommitBox
       () => {
         setMessage('');
         setAmend(false);
-        setGenerated(false);
       },
       () => undefined, // reported by the caller; keep the message for a retry
+    );
+  };
+
+  const aiButton = (): React.ReactNode => {
+    if (draft?.state === 'generating') {
+      return (
+        <Button size="small" onClick={onOpenDraft} data-testid="git-commit-ai-generating" startIcon={<CircularProgress size={10} />} sx={aiButtonSx}>
+          Gerando… · Abrir
+        </Button>
+      );
+    }
+    if (draft?.state === 'needs-you') {
+      return (
+        <Button size="small" color="warning" onClick={onOpenDraft} data-testid="git-commit-ai-answer" sx={aiButtonSx}>
+          ● Responder
+        </Button>
+      );
+    }
+    if (held && proposed !== undefined && message !== proposed) {
+      return (
+        <Button
+          size="small"
+          onClick={() => {
+            setMessage(proposed);
+            setHeld(false);
+          }} data-testid="git-commit-ai-use" sx={aiButtonSx}>
+          ✦ Usar sugestão
+        </Button>
+      );
+    }
+    if (!onCommitWithAi) return null;
+    return (
+      <Button size="small" disabled={busy || !hasChanges} onClick={onCommitWithAi} data-testid="git-commit-ai" sx={aiButtonSx}>
+        {draft ? '✦ Gerar de novo' : '✦ Commit com IA'}
+      </Button>
     );
   };
 
@@ -69,10 +93,7 @@ export function CommitBox({ stagedCount, busy, onCommit, onGenerate }: CommitBox
         maxRows={8}
         placeholder="Mensagem do commit (⌘↵ para commitar)"
         value={message}
-        onChange={(e) => {
-          setMessage(e.target.value);
-          setConfirmReplace(false);
-        }}
+        onChange={(e) => setMessage(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
@@ -83,25 +104,6 @@ export function CommitBox({ stagedCount, busy, onCommit, onGenerate }: CommitBox
           htmlInput: { 'data-testid': 'git-commit-message', 'aria-label': 'Mensagem do commit' },
         }}
       />
-      {confirmReplace && (
-        <Box data-testid="git-generate-confirm" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
-          <Typography variant="caption" sx={{ flex: 1 }}>
-            Substituir o texto atual pela mensagem gerada?
-          </Typography>
-          <Button size="small" color="warning" data-testid="git-generate-replace" onClick={generate} sx={{ textTransform: 'none', minWidth: 0 }}>
-            Substituir
-          </Button>
-          <Button size="small" data-testid="git-generate-cancel" onClick={() => setConfirmReplace(false)} sx={{ textTransform: 'none', minWidth: 0 }}>
-            Cancelar
-          </Button>
-        </Box>
-      )}
-      {generateError && <GitErrorAlert report={generateError} onClose={() => setGenerateError(null)} />}
-      {stagedCount === 0 && !amend && (
-        <Typography variant="caption" color="text.secondary" data-testid="git-generate-hint">
-          Faça stage de ao menos um arquivo para gerar.
-        </Typography>
-      )}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
         <FormControlLabel
           control={
@@ -119,15 +121,7 @@ export function CommitBox({ stagedCount, busy, onCommit, onGenerate }: CommitBox
           label="Amend"
           slotProps={{ typography: { variant: 'caption' } }}
         />
-        <Button
-          size="small"
-          disabled={!canGenerate}
-          onClick={requestGenerate}
-          data-testid="git-generate-btn"
-          sx={{ textTransform: 'none', minWidth: 0, ml: 'auto' }}
-        >
-          {generating ? '◌ Gerando…' : generated ? '✦ Regerar' : '✦ Gerar'}
-        </Button>
+        {aiButton()}
         <Button
           size="small"
           variant="contained"

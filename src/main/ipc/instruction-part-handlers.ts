@@ -21,6 +21,9 @@ function asPartRef(params: unknown, method: string): { raw: Record<string, unkno
 export function buildInstructionPartHandlers(service: InstructionPartService): IpcHandlers {
   return {
     'instructionPart.list': async () => service.list(),
+    'instructionPart.mainPath': async (params) => ({
+      absolutePath: service.mainPath(asLevel(asObject(params, 'instructionPart.mainPath')['level'])),
+    }),
     'instructionPart.save': async (params) => {
       const { raw, level, name } = asPartRef(params, 'instructionPart.save');
       return service.save({

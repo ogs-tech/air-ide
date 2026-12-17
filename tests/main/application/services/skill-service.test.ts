@@ -36,6 +36,14 @@ describe('SkillService', () => {
     await expect(service.save({ skill: pluginSkill })).rejects.toMatchObject({ kind: 'validation' });
   });
 
+  it('a user’s skill named commit is listed, saved and deleted', async () => {
+    const { service } = setup();
+    await service.save({ skill: skill('commit'), isCreate: true });
+    expect((await service.list()).map((s) => s.urn)).toEqual(['urn:skill:commit']);
+    await service.delete({ id: skillId('commit'), removeSymlinks: true });
+    expect(await service.list()).toEqual([]);
+  });
+
   it('gets by branded id', async () => {
     const { service } = setup();
     await service.save({ skill: skill(), isCreate: true });

@@ -1,6 +1,7 @@
-import { Box, Typography } from '@mui/material';
+import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
-import { Download, Folder, ScrollText } from 'lucide-react';
+import { Download, Folder, ScrollText, Sparkles } from 'lucide-react';
+import { Icon } from '../ds/Icon.js';
 import { TreeRow } from '../ds/TreeRow.js';
 import { RowMenuButton } from './RowMenuButton.js';
 import { treeIndent } from './TreeGroup.js';
@@ -73,9 +74,33 @@ interface InstructionTreeRowProps {
   item?: TreeItem;
   /** Given only when the instruction has parts: the chevron that folds them, apart from the name that opens. */
   partsToggle?: { count: number; expanded: boolean; onToggle: () => void };
+  /** The row's ✦: a session that edits this level's instructions. Absent = no channel can run it. */
+  onAskAi?: () => void;
 }
 
 const TAG_SX = { flexShrink: 0, fontSize: '0.75rem', whiteSpace: 'nowrap', mr: 0.5 } as const;
+
+const AI_LABEL = 'Editar instruções com IA';
+
+/** The "✦" a tree row reveals on hover, beside its "⋯". */
+function AskAiButton({ testId, onClick }: { testId: string; onClick: () => void }): React.ReactElement {
+  return (
+    <Tooltip title={AI_LABEL}>
+      <IconButton
+        size="small"
+        data-testid={testId}
+        aria-label={AI_LABEL}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        sx={{ p: 0.25 }}
+      >
+        <Icon glyph={Sparkles} size={14} />
+      </IconButton>
+    </Tooltip>
+  );
+}
 
 /** How many references to missing parts this instruction holds; their names are the tooltip. */
 function BrokenReferences({ names }: { names: string[] }): React.ReactElement {
@@ -97,7 +122,7 @@ function BrokenReferences({ names }: { names: string[] }): React.ReactElement {
  * same trailing action-icon treatment) so it reads as one more node rather
  * than a distinct UI concept.
  */
-export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item, partsToggle }: InstructionTreeRowProps): React.ReactElement {
+export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item, partsToggle, onAskAi }: InstructionTreeRowProps): React.ReactElement {
   const copy = ROW_COPY[kind];
   const rowTestId = testId ?? `${kind}-instruction-row`;
   const invalidate = useInvalidateInstructions();
@@ -204,11 +229,20 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
           if (instruction) rowMenu.openMenu(e, instruction);
           else if (offered) offeredMenu.openMenu(e, offered);
         }}
-        {...(instruction
-          ? { actions: <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => rowMenu.openMenu(e, instruction)} /> }
-          : offered
-            ? { actions: <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => offeredMenu.openMenu(e, offered)} /> }
-            : {})}
+        {...(onAskAi || instruction || offered
+          ? {
+              actions: (
+                <>
+                  {onAskAi && <AskAiButton testId={`row-ai-${rowTestId}`} onClick={onAskAi} />}
+                  {instruction ? (
+                    <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => rowMenu.openMenu(e, instruction)} />
+                  ) : offered ? (
+                    <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => offeredMenu.openMenu(e, offered)} />
+                  ) : null}
+                </>
+              ),
+            }
+          : {})}
         badge={
           <>
             {partsToggle && !partsToggle.expanded && (

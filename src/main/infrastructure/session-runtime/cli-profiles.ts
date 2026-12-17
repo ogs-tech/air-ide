@@ -52,7 +52,8 @@ export const CLAUDE_PROFILE: CliProfile = {
   supportsAddDir: true,
   addDirEnv: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' },
   signalArgs: () => ['--settings', claudeSignalSettings()],
-  pluginArgs: (dir) => ['--plugin-dir', dir],
+  // `propose_commit` only fills a field the user still has to act on, and a session without a tab cannot be asked.
+  pluginArgs: (dir) => ['--plugin-dir', dir, '--allowedTools', 'mcp__plugin_air_ide__propose_commit'],
 };
 
 /**

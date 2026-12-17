@@ -66,7 +66,20 @@ export interface SessionUsage {
   name: string;
 }
 
+/**
+ * The commit a session's `commit` skill is preparing: what the Git view's commit box shows while the session's tab
+ * stays closed. `needs-you` = a prompt is up, or the turn ended without a message.
+ */
+export interface CommitDraft {
+  /** Started by the ✦, with no tab: the app ends the session once the draft is used. */
+  background: boolean;
+  state: 'generating' | 'needs-you' | 'ready';
+  /** Set when `state` is `ready`. */
+  message?: string;
+}
+
 export interface SessionSnapshot {
+  commitDraft?: CommitDraft;
   sessionId: string;
   /** The harness whose CLI runs this session. */
   harness: ChannelId;

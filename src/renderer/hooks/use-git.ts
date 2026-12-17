@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { callIpc } from '../lib/ipc.js';
 import { useFolderRouting } from './use-folder-routing.js';
-import type { GitBranchesResult, GitCommitResult, GitDiffSource, GitFileDiff, GitGenerateCommitMessageResult, GitStatus, GitSwitchResult, GitSyncResult } from '../../shared/git.js';
+import type { GitBranchesResult, GitCommitResult, GitDiffSource, GitFileDiff, GitStatus, GitSwitchResult, GitSyncResult } from '../../shared/git.js';
 
 /** How often status refetches while the Git view is on screen. */
 export const GIT_STATUS_POLL_MS = 5_000;
@@ -82,9 +82,3 @@ export const useGitSwitch = () =>
 export const useGitCreateBranch = () => useGitMutation<{ name: string; folder?: string }>('git.createBranch');
 
 export const useGitRemoveWorktree = () => useGitMutation<{ path: string; folder?: string }>('git.removeWorktree');
-
-/** Reads the staged diff only — never changes the repo, so no invalidation. */
-export const useGitGenerateCommitMessage = () =>
-  useMutation<GitGenerateCommitMessageResult, Error, { folder?: string } | void>({
-    mutationFn: (args) => callIpc<GitGenerateCommitMessageResult>('git.generateCommitMessage', args ?? {}),
-  });

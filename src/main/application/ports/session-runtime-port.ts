@@ -36,6 +36,8 @@ export interface SessionSpawnOptions {
   signalFile?: string;
   /** The app's plugin and this session's bridge directory (`AIR_IDE_BRIDGE_DIR`). Only for a CLI that {@link SessionRuntimePort.supportsPlugin}. */
   plugin?: { pluginDir: string; bridgeDir: string };
+  /** The first prompt of a new conversation, handed to the CLI as its last argument — never typed into the PTY. */
+  initialPrompt?: string;
 }
 
 export type SessionDataListener = (sessionId: string, chunk: string) => void;

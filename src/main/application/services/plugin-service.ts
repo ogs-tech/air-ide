@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { AGENT_PLUGIN_NAME } from '../../../shared/ide-bridge.js';
 import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.js';
 import type { PluginId } from '../../domain/plugin-id.js';
 import type { PluginManifest } from '../../domain/plugin-manifest.js';
@@ -410,8 +411,18 @@ export class PluginService {
    */
   async remove(id: PluginId, scope: Scope): Promise<void> {
     const { installer } = this.deps;
+    await this.assertNotAppPlugin(id, scope, 'remove');
     await this.assertNotClaudeOnly(id, scope, 'remove');
     await installer.uninstall(id, scope);
+  }
+
+  /** The app's own `air` plugin is in no registry; a real plugin of that name is an ordinary one. */
+  private async assertNotAppPlugin(id: PluginId, scope: Scope, operation: string): Promise<void> {
+    if (id !== AGENT_PLUGIN_NAME) return;
+    const meta = await this.deps.cache.readMeta(scope);
+    if (meta.plugins.some((p) => p.id === id)) return;
+    if ([...(await this.claudeDescriptors(scope)).values()].some((d) => d.pluginId === id)) return;
+    throw new OperationNotAllowedForOriginError(`Plugin '${id}' is part of the app and cannot be changed`, { origin: 'app', operation });
   }
 
   /** A plugin only Claude Code installed has no app registry entry — the app must not change it. */
@@ -433,6 +444,7 @@ export class PluginService {
   async toggle(id: PluginId, scope: Scope, enabled: boolean): Promise<void> {
     const { settings, cache } = this.deps;
 
+    await this.assertNotAppPlugin(id, scope, 'toggle');
     await this.assertNotClaudeOnly(id, scope, 'toggle');
     // Read meta first to honor the plugin's marketplace attribution
     const meta = await cache.readMeta(scope);
@@ -469,6 +481,7 @@ export class PluginService {
    */
   async update(id: PluginId, scope: Scope): Promise<PluginSummary> {
     const { cache, git, parser } = this.deps;
+    await this.assertNotAppPlugin(id, scope, 'update');
 
     // 1. Read meta, find entry
     const meta = await cache.readMeta(scope);
@@ -556,6 +569,7 @@ export class PluginService {
    * Delete an owned plugin.
    */
   async deleteOwned(id: PluginId, scope: Scope): Promise<void> {
+    await this.assertNotAppPlugin(id, scope, 'deleteOwned');
     return this.deps.author.delete(id, scope);
   }
 
@@ -570,6 +584,7 @@ export class PluginService {
     version: SemVer;
     commitMessage?: string;
   }): Promise<PluginPublishInfo> {
+    await this.assertNotAppPlugin(input.id, input.scope, 'publish');
     return this.deps.publisher.publish(input);
   }
 }

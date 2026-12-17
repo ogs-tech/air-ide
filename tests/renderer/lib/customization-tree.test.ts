@@ -840,3 +840,71 @@ describe('buildCustomizationTree instruction parts', () => {
     expect(partsUnder(tree)).toEqual([['Instruções', ['zeta', 'alpha']]]);
   });
 });
+
+describe('buildCustomizationTree: the AIR plugin', () => {
+  const app = { kind: 'plugin' as const, pluginId: 'air', provenance: 'app' as const };
+  const airSkill = (name: string): Skill => ({ ...skill(name), urn: `urn:skill:air:${name}`, description: `${name} help`, source: app });
+  const agentPlugin = {
+    skills: [airSkill('commit'), airSkill('instructions')],
+    mcps: [{ id: 'urn:mcp:air:ide', name: 'ide', def: {}, scope: 'plugin' as const, source: app, enabled: true }],
+    hooks: [
+      { id: 'urn:hook:air:review', event: 'PreToolUse', matcher: 'Write', handler: { type: 'command' as const, command: 'review', timeout: 1 }, source: { kind: 'plugin' as const, pluginId: 'air' } },
+    ],
+  };
+  const air = (tree: Tree, id: 'local' | 'global' = 'local') => group(tree, 'plugin', id)?.items.find((i) => i.name === 'AIR');
+  const nested = (tree: Tree, id: 'local' | 'global' = 'local'): TreeItem[] => {
+    const entity = air(tree, id)?.entity;
+    return entity?.kind === 'app-plugin' ? entity.items : [];
+  };
+
+  it.each([
+    ['at Início', HOME, 'local'],
+    ['inside a workspace', WS, 'global'],
+  ] as const)('lists AIR once in Plugins, with its four items nested, %s', (_where, options, id) => {
+    const tree = buildCustomizationTree(input({ agentPlugin }), options);
+    expect(air(tree, id)?.origin).toBe(id);
+    expect(nested(tree, id).map((i) => i.urn)).toEqual(['urn:skill:air:commit', 'urn:skill:air:instructions', 'urn:mcp:air:ide', 'urn:hook:air:review']);
+    expect(group(tree, 'plugin', id)?.count).toBe(1);
+    for (const kind of ['mcp', 'hook']) expect(group(tree, kind, id)).toBeUndefined();
+    expect(group(tree, 'skill', id)?.items ?? []).toEqual([]);
+  });
+
+  it.each([
+    ['at Início', HOME, 'local'],
+    ['inside a workspace', WS, 'global'],
+  ] as const)('leaves AIR out of the totals that name the user’s customizations, %s', (_where, options, id) => {
+    const tree = buildCustomizationTree(input({ agentPlugin, skills: [skill('mine')] }), options);
+    expect([tree.grandTotal, tree.shown, tree.totals.all, section(tree, id)?.count]).toEqual([1, 1, 1, 1]);
+    expect(group(tree, 'plugin', id)?.count).toBe(1);
+  });
+
+  it('keeps a user’s commit skill beside AIR’s, and neither shows the other’s state', () => {
+    const tree = buildCustomizationTree(
+      input({ agentPlugin, skills: [skill('commit')], status: { 'urn:skill:commit': err('claude'), 'urn:mcp:ide': err('claude') } }),
+      HOME,
+    );
+    const own = group(tree, 'skill')!.items[0]!;
+    const theirs = nested(tree)[0]!;
+    expect([own.urn, theirs.urn]).toEqual(['urn:skill:commit', 'urn:skill:air:commit']);
+    expect(own.key).not.toBe(theirs.key);
+    expect(nested(tree).map((i) => i.status)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('searching "commit" shows AIR with only its commit skill', () => {
+    const tree = buildCustomizationTree(input({ agentPlugin }), { ...HOME, query: 'commit' });
+    expect(nested(tree).map((i) => i.name)).toEqual(['commit']);
+  });
+
+  it('an installed plugin called air keeps its own row and items', () => {
+    const tree = buildCustomizationTree(input({ agentPlugin, plugins: [plugin('air')], skills: [skill('deploy', { plugin: 'air' })] }), HOME);
+    const installed = group(tree, 'plugin')!.items.find((i) => i.entity.kind === 'plugin')!;
+    expect(installed.name).toBe('air');
+    expect(installed.entity.kind === 'plugin' && installed.entity.items.map((i) => i.name)).toEqual(['deploy']);
+    expect(nested(tree)).toHaveLength(4);
+  });
+
+  it('blank is true with only AIR, false with one user skill', () => {
+    expect(buildCustomizationTree(input({ agentPlugin }), HOME).blank).toBe(true);
+    expect(buildCustomizationTree(input({ agentPlugin, skills: [skill('mine')] }), HOME).blank).toBe(false);
+  });
+});

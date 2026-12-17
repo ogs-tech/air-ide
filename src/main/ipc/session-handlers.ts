@@ -4,6 +4,7 @@ import type { SessionAnchor } from '../../shared/session.js';
 import { asBoolean, asObject, asString, asStringArray } from './_validators.js';
 import { CHANNEL_IDS, isChannelId, type ChannelId } from '../../shared/channel.js';
 import { DomainError } from '../domain/errors.js';
+import { APP_SKILL_NAMES, type SessionSkill } from '../../shared/app-skills.js';
 
 function asRawString(value: unknown, field: string): string {
   if (typeof value !== 'string') {
@@ -40,12 +41,25 @@ function asHarness(value: unknown, field: string): ChannelId {
   throw new DomainError('validation', `Invalid '${field}': expected one of ${CHANNEL_IDS.join(' | ')}`);
 }
 
+function asSkill(value: unknown, field: string): SessionSkill {
+  const obj = asObject(value, field);
+  const name = APP_SKILL_NAMES.find((candidate) => candidate === obj['name']);
+  if (!name) throw new DomainError('validation', `Invalid '${field}.name': expected one of ${APP_SKILL_NAMES.join(' | ')}`);
+  return {
+    name,
+    ...(obj['args'] !== undefined ? { args: asString(obj['args'], `${field}.args`) } : {}),
+    ...(obj['background'] !== undefined ? { background: asBoolean(obj['background'], `${field}.background`) } : {}),
+  };
+}
+
 export function buildSessionHandlers(service: SessionService): IpcHandlers {
   return {
     'session.spawn': async (params) => {
       const raw = asObject(params, 'session.spawn');
       const anchor = asSessionAnchor(raw['anchor'], 'anchor');
-      return raw['harness'] === undefined ? service.spawn(anchor) : service.spawn(anchor, asHarness(raw['harness'], 'harness'));
+      const harness = raw['harness'] === undefined ? undefined : asHarness(raw['harness'], 'harness');
+      if (raw['skill'] !== undefined) return service.spawn(anchor, harness ?? 'claude', asSkill(raw['skill'], 'skill'));
+      return harness === undefined ? service.spawn(anchor) : service.spawn(anchor, harness);
     },
     'session.write': async (params) => {
       const raw = asObject(params, 'session.write');
@@ -93,6 +107,11 @@ export function buildSessionHandlers(service: SessionService): IpcHandlers {
     'session.setReviewEnabled': async (params) => {
       const raw = asObject(params, 'session.setReviewEnabled');
       return service.setReviewEnabled(asString(raw['sessionId'], 'sessionId'), asBoolean(raw['enabled'], 'enabled'));
+    },
+    'session.dismissCommitDraft': async (params) => {
+      const raw = asObject(params, 'session.dismissCommitDraft');
+      service.dismissCommitDraft(asString(raw['sessionId'], 'sessionId'));
+      return null;
     },
     'session.list': async () => service.list(),
     'session.availableHarnesses': async () => service.availableHarnesses(),

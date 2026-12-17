@@ -23,7 +23,13 @@ export function useRunChannels(): { options: RunHarnessOption[]; refresh: () => 
     staleTime: 0,
   });
   const options = CHANNEL_IDS.filter(
-    (id) => channelSupports(id, 'run') && (settings?.adapters[id]?.enabled ?? id === 'claude'),
+    (id) => channelSupports(id, 'run') && (settings?.adapters?.[id]?.enabled ?? id === 'claude'),
   ).map((id) => ({ id, available: Array.isArray(installed) ? installed.includes(id) : id === 'claude' }));
   return { options, refresh: () => void refetch() };
+}
+
+/** Where a ✦ starts its session: the first available of Claude and Cursor, or `null` (hide the ✦). */
+export function useAppSkillChannel(): 'claude' | 'cursor' | null {
+  const { options } = useRunChannels();
+  return (['claude', 'cursor'] as const).find((id) => options.some((option) => option.id === id && option.available)) ?? null;
 }

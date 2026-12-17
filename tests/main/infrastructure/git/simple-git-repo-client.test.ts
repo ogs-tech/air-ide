@@ -182,44 +182,6 @@ describe('SimpleGitRepoClient', () => {
     expect(status).toMatchObject({ isRepo: true, state: 'merging' });
     expect(filesOf(status)[0]).toMatchObject({ path: 'a.txt', conflicted: true });
   });
-  describe('commit-message inputs', () => {
-    it('lists recent subjects newest first, and none on an unborn branch', async () => {
-      expect(await client.recentSubjects(repo, 5)).toEqual([]);
-      await commitFile(repo, 'a.txt', '1');
-      await commitFile(repo, 'b.txt', '2');
-      expect(await client.recentSubjects(repo, 1)).toEqual(['add b.txt']);
-      expect(await client.recentSubjects(repo, 5)).toEqual(['add b.txt', 'add a.txt']);
-    });
-
-    it('keeps lockfiles out of the staged diff but in the stat', async () => {
-      await writeFile(path.join(repo, 'src.ts'), 'code\n');
-      await writeFile(path.join(repo, 'package-lock.json'), '{}\n');
-      await client.stage(repo, ['src.ts', 'package-lock.json']);
-      const { diff, truncated } = await client.stagedDiff(repo, 10_000);
-      expect(truncated).toBe(false);
-      expect(diff).toContain('src.ts');
-      expect(diff).not.toContain('package-lock.json');
-      expect(await client.stagedStat(repo)).toContain('package-lock.json');
-    });
-
-    it('truncates the staged diff on a file boundary', async () => {
-      await writeFile(path.join(repo, 'a.txt'), 'a'.repeat(500) + '\n');
-      await writeFile(path.join(repo, 'b.txt'), 'b'.repeat(500) + '\n');
-      await client.stage(repo, ['a.txt', 'b.txt']);
-      const { diff, truncated } = await client.stagedDiff(repo, 800);
-      expect(truncated).toBe(true);
-      expect(diff).toContain('a.txt');
-      expect(diff).not.toContain('b.txt');
-    });
-
-    it('reads commit.template, relative or absolute, and null when unset', async () => {
-      expect(await client.commitTemplate(repo)).toBeNull();
-      await writeFile(path.join(repo, 'tpl.txt'), 'TEMPLATE');
-      await simpleGit(repo).addConfig('commit.template', 'tpl.txt');
-      expect(await client.commitTemplate(repo)).toBe('TEMPLATE');
-    });
-  });
-
   describe('remote sync', () => {
     let remote: string;
     beforeEach(async () => {

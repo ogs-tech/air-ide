@@ -93,6 +93,8 @@ export class NodePtySessionAdapter implements SessionRuntimePort {
       ...this.addDirsOf(opts).flatMap((dir) => ['--add-dir', dir]),
       ...(opts.signalFile ? this.profile.signalArgs() : []),
       ...(opts.plugin && this.profile.pluginArgs ? this.profile.pluginArgs(opts.plugin.pluginDir) : []),
+      // Last, and behind `--`: `--add-dir` and `--mcp-config` take many values and would swallow it.
+      ...(opts.initialPrompt !== undefined ? ['--', opts.initialPrompt] : []),
     ];
     if (mode === 'start') {
       return this.spawnWithArgs(sessionId, cwd, opts, withExtras(this.profile.startArgs(conversationId)), null);

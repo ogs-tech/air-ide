@@ -15,6 +15,7 @@ import { openManualTab, openSessionTab, resetBrowserTabsForTests } from '../../.
 import { toggleWorkspacePanel, type WorkspacePanelSide } from '../../../../src/renderer/lib/workspace-shell-store.js';
 import { setShowHiddenFiles } from '../../../../src/renderer/lib/show-hidden-files-store.js';
 import { mockApi } from '../../test-utils.js';
+import { startAppSkill } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
 import { confirmDiscardUnsavedTabs } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
@@ -445,6 +446,55 @@ describe('WorkspaceScreen', () => {
         expect(dot).toHaveStyle({ backgroundColor: PROFILE_COLORS[0] as string });
       });
     });
+  });
+
+  it('a double ✦ Commit starts one session, with the skill invoked and no tab', async () => {
+    const session = {
+      sessionId: 's-commit', harness: 'claude', conversationId: 'c', anchor: { kind: 'workspace', workspaceId: 'w1' },
+      cwd: '/repos/acme', label: 'Commit', status: 'running', outputBuffer: '', browserEnabled: false,
+    };
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'session.spawn' || method === 'session.status') return session;
+      if (method === 'session.list' || method === 'workspace.listDir' || method === 'browser.list') return [];
+      return undefined;
+    });
+    renderScreen();
+    await screen.findByTestId('workspace-files-panel');
+    await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('workspace.listDir', expect.anything()));
+
+    act(() => {
+      startAppSkill({ name: 'commit' });
+      startAppSkill({ name: 'commit' });
+    });
+
+    await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('session.spawn', expect.anything()));
+    await act(() => Promise.resolve());
+    expect(screen.queryByTestId('workbench-tab-session:s-commit')).not.toBeInTheDocument();
+    const spawns = (ipc.callIpc as ReturnType<typeof vi.fn>).mock.calls.filter(([method]) => method === 'session.spawn');
+    expect(spawns).toEqual([['session.spawn', { anchor: { kind: 'workspace', workspaceId: 'w1' }, harness: 'claude', skill: { name: 'commit', background: true } }]]);
+  });
+
+  it('✦ on an instruction level passes that file to the skill', async () => {
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'instructionPart.mainPath') return { absolutePath: '/h/.air-ide/instructions/instructions.md' };
+      if (method === 'session.list' || method === 'workspace.listDir' || method === 'browser.list') return [];
+      return undefined;
+    });
+    renderScreen();
+    await screen.findByTestId('workspace-files-panel');
+    await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('workspace.listDir', expect.anything()));
+
+    act(() => startAppSkill({ name: 'instructions', level: { scope: 'personal' } }));
+
+    await waitFor(() =>
+      expect(ipc.callIpc).toHaveBeenCalledWith('session.spawn', {
+        anchor: { kind: 'personal' },
+        harness: 'claude',
+        skill: { name: 'instructions', args: '/h/.air-ide/instructions/instructions.md' },
+      }),
+    );
   });
 
   describe('"Nova sessão" context menu', () => {

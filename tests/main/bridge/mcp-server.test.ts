@@ -21,11 +21,12 @@ describe('createMcpServer', () => {
     });
   });
 
-  it('lists the three tools with their schemas', async () => {
+  it('lists the tools with their schemas', async () => {
     const { send } = setup();
     const response = await send({ id: 2, method: 'tools/list' });
     const tools = response?.result?.['tools'] as Array<{ name: string; inputSchema: { required?: string[]; properties: Record<string, unknown> } }>;
-    expect(tools.map((t) => t.name)).toEqual(['get_selection', 'list_open_files', 'open_file']);
+    expect(tools.map((t) => t.name)).toEqual(['get_selection', 'list_open_files', 'open_file', 'propose_commit']);
+    expect(tools[3]?.inputSchema.required).toEqual(['message']);
     expect(tools[2]?.inputSchema.required).toEqual(['path']);
     expect(tools[2]?.inputSchema.properties['line']).toMatchObject({ type: 'integer', minimum: 1 });
   });

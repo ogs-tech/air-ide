@@ -30,6 +30,12 @@ import { WorkspaceOverview } from '../../components/workspace/overview/Workspace
 import { DiffView } from '../../components/workspace/git/DiffView.js';
 import { ReviewTab } from '../../components/workspace/review/ReviewTab.js';
 import { registerReviewOpener } from '../../lib/review-opener.js';
+import { workspaceFolders } from '../../../shared/workspace.js';
+import { useDraftAnnouncements } from '../../hooks/use-commit-draft.js';
+import { registerDraftSessionOpener, requestCommitPopover } from '../../lib/commit-draft.js';
+import { setFocusedRepo } from '../../lib/repo-focus-store.js';
+import { appSkillAnchor, registerAppSkillStarter, type AppSkillRequest } from '../../lib/app-skill-starter.js';
+import { useAppSkillChannel } from '../../hooks/use-run-channels.js';
 import { reportOpenFiles } from '../../lib/editor-state-reporter.js';
 import type { IdeOpenFileEvent } from '../../../shared/editor-state.js';
 import type { GitDiffSource } from '../../../shared/git.js';
@@ -997,6 +1003,47 @@ export function WorkspaceScreen(): React.ReactElement {
     })();
   };
 
+  // A ✦: a new session with the skill already invoked. One at a time, so a double click opens one.
+  const skillChannel = useAppSkillChannel();
+  const startingSkillRef = useRef(false);
+  const startSkillSession = useEffectEvent((request: AppSkillRequest): void => {
+    if (!skillChannel || startingSkillRef.current || activeWorkspace === undefined) return;
+    startingSkillRef.current = true;
+    const open = activeWorkspace ? { workspaceId: activeWorkspace.id, folders: workspaceFolders(activeWorkspace) } : null;
+    void (async () => {
+      try {
+        const level = request.name === 'instructions' ? request.level : undefined;
+        const args = level ? (await callIpc<{ absolutePath: string }>('instructionPart.mainPath', { level })).absolutePath : undefined;
+        const session = await callIpc<SessionSnapshotWithOutput>('session.spawn', {
+          anchor: appSkillAnchor(request, open),
+          harness: skillChannel,
+          skill: { name: request.name, ...(args !== undefined ? { args } : {}), ...(request.name === 'commit' ? { background: true } : {}) },
+        });
+        // The commit runs without a tab: its progress and its message show in the commit box.
+        if (request.name !== 'commit') openSessionTab(session);
+        void queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
+      } catch (err) {
+        setToast({ variant: 'error', message: errorMessage(err) });
+      } finally {
+        startingSkillRef.current = false;
+      }
+    })();
+  });
+  useEffect(() => {
+    registerAppSkillStarter((request) => startSkillSession(request));
+    return () => registerAppSkillStarter(null);
+  }, []);
+
+  const onOpenDraftSession = useEffectEvent((sessionId: string): void => {
+    const session = sessions?.find((s) => s.sessionId === sessionId);
+    if (session) openSessionTab(session);
+  });
+  useEffect(() => {
+    registerDraftSessionOpener((sessionId) => onOpenDraftSession(sessionId));
+    return () => registerDraftSessionOpener(null);
+  }, []);
+
+
   const newActionFromResolvedPath = (anchor: SessionAnchor, resolvePath: () => Promise<string>): void => {
     void (async () => {
       try {
@@ -1778,6 +1825,21 @@ export function WorkspaceScreen(): React.ReactElement {
     setExplorerView(view);
     if (explorerCollapsed) toggleExplorerPanel();
   };
+  /** Brings up the commit popover of the repo at `cwd`. */
+  const showCommitDraft = (cwd: string): void => {
+    setToast(null);
+    if (folderRouting.multi) setFocusedRepo(activeWorkspace?.id, cwd);
+    showExplorerView('git');
+    requestCommitPopover(cwd);
+  };
+  useDraftAnnouncements(sessions, (session, draft) => {
+    if (session.scopeId !== activeScopeId || activeTabId === `session:${session.sessionId}`) return;
+    setToast(
+      draft.state === 'ready'
+        ? { variant: 'success', message: 'Mensagem de commit pronta', action: { label: 'Ver', onClick: () => showCommitDraft(session.cwd) } }
+        : { variant: 'success', message: 'O commit precisa de você', action: { label: 'Abrir', onClick: () => { setToast(null); openSessionTab(session); } } },
+    );
+  });
   useMenuCommand('view-files', () => showExplorerView('files'));
   useMenuCommand('reopen-closed-tab', reopenClosedTab);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);

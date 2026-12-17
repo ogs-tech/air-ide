@@ -75,7 +75,7 @@ function RepoGitView({ folder, folderLabel, dismissKey, toWorkspacePath, leading
         )}
         {data && !data.isRepo && dismissKey !== undefined && <GitInitCard workspaceId={dismissKey} busy={actions.busy} onInit={actions.init} />}
       </Box>
-      {repo && <CommitBar stagedCount={staged.length} actions={actions} />}
+      {repo && <CommitBar stagedCount={staged.length} changedCount={repo.files.length} actions={actions} {...(folder !== undefined ? { folder } : {})} />}
       <DiscardConfirmDialog files={actions.pendingDiscard} onCancel={actions.cancelDiscard} onConfirm={actions.confirmDiscard} />
     </>
   );

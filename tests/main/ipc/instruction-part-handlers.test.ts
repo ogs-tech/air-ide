@@ -8,12 +8,19 @@ const setup = () => {
     usage: vi.fn(async () => 'usage'),
     rename: vi.fn(async () => 'renamed'),
     delete: vi.fn(async () => undefined),
+    mainPath: vi.fn(() => '/h/.air-ide/instructions/instructions.md'),
   };
   return { service, handlers: buildInstructionPartHandlers(service as never) };
 };
 const level = { scope: 'workspace', folder: '/w/api' };
 
 describe('instructionPart handlers', () => {
+  it('instructionPart.mainPath answers the level’s file', async () => {
+    const { service, handlers } = setup();
+    await expect(handlers['instructionPart.mainPath']!({ level })).resolves.toEqual({ absolutePath: '/h/.air-ide/instructions/instructions.md' });
+    expect(service.mainPath).toHaveBeenCalledWith(level);
+  });
+
   it('passes each method its parameters', async () => {
     const { service, handlers } = setup();
     await handlers['instructionPart.list']!(undefined);

@@ -245,6 +245,31 @@ describe('NodePtySessionAdapter', () => {
     expect(await run(lms, 'sess-add-dir-lms')).not.toContain('--add-dir');
   });
 
+  const argvOf = async (sessionId: string, extras: Partial<Parameters<NodePtySessionAdapter['spawn']>[2]>): Promise<string> => {
+    const adapter = new NodePtySessionAdapter(stub('stub-echo-args.sh'));
+    const chunks: string[] = [];
+    adapter.onData((_sessionId, chunk) => chunks.push(chunk));
+    adapter.onExit(() => undefined);
+    await adapter.spawn(sessionId, process.cwd(), { cols: 200, rows: 24, conversation: { mode: 'start', conversationId: 'c-1' }, ...extras });
+    await vi.waitFor(() => expect(chunks.join('')).toContain('ARGV:'));
+    adapter.write(sessionId, '\r');
+    return chunks.join('');
+  };
+
+  it('puts the initial prompt last, after --', async () => {
+    const output = await argvOf('sess-prompt', {
+      addDirs: ['/r/a'],
+      mcpConfigPath: '/m.json',
+      plugin: { pluginDir: '/p', bridgeDir: '/b' },
+      initialPrompt: '/air:commit',
+    });
+    expect(output.split('\n')[0]?.trim()).toMatch(/ -- \/air:commit$/);
+  });
+
+  it('passes no -- without an initial prompt', async () => {
+    expect(await argvOf('sess-no-prompt', {})).not.toContain(' -- ');
+  });
+
   it('asks Claude to load the CLAUDE.md of added folders, only when folders are added', async () => {
     const env = (): NodeJS.ProcessEnv => ({ PATH: process.env['PATH'] });
     const run = async (addDirs?: string[]): Promise<string> => {
@@ -303,6 +328,7 @@ describe('NodePtySessionAdapter agent plugin', () => {
     await adapter.spawn('s', dir, { cols: 80, rows: 24, conversation: { mode, conversationId: 'c' }, plugin });
     await vi.waitFor(() => expect(output).toContain('DIR:/bridge/s'));
     expect(output).toContain('--plugin-dir /plugins/air');
+    expect(output.includes('--allowedTools mcp__plugin_air_ide__propose_commit')).toBe(!cursorStyle);
     adapter.kill('s');
   });
 

@@ -5,7 +5,6 @@ import {
   useGitCreateBranch,
   useGitDiscard,
   useGitFetch,
-  useGitGenerateCommitMessage,
   useGitInit,
   useGitPull,
   useGitPush,
@@ -53,7 +52,6 @@ export function useGitActions(defaultFolder?: string) {
   const discard = useGitDiscard();
   const commit = useGitCommit();
   const init = useGitInit();
-  const generate = useGitGenerateCommitMessage();
   const push = useGitPush();
   const pull = useGitPull();
   const fetch = useGitFetch();
@@ -105,8 +103,6 @@ export function useGitActions(defaultFolder?: string) {
     createBranch: (name: string): Promise<void> => run(create.mutateAsync({ name, ...at() })),
     removeWorktree: (path: string): Promise<void> => run(removeWt.mutateAsync({ path, ...at() })),
     init: () => fireAndReport(init.mutateAsync(at())),
-    /** Errors are not routed to the shared alert: the commit box shows them next to the field. */
-    generateCommitMessage: () => generate.mutateAsync(at()).then((r) => r.message),
     commit: (message: string, amend: boolean) => run(commit.mutateAsync({ message, amend, ...at() })).then(() => undefined),
   };
 }

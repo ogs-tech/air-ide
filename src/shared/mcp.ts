@@ -11,7 +11,7 @@ export interface McpHealth {
 
 export type McpProvenance =
   | { kind: 'workspace' }
-  | { kind: 'plugin'; pluginId: string; provenance: 'workspace-managed' | 'claude-code' }
+  | { kind: 'plugin'; pluginId: string; provenance: 'workspace-managed' | 'claude-code' | 'app' }
   // Found in a harness's own files (or only in the Claude Code runtime): read-only until imported.
   | {
       kind: 'detected';

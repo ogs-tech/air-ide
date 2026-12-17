@@ -134,8 +134,17 @@ describe('SessionsTreeGroup', () => {
       expect(within(row).queryByText('Acme')).not.toBeInTheDocument();
     });
 
+    it('keeps the name a ✦ session started with until the CLI titles it', async () => {
+      route({ 'session.list': ok([{ ...runningSession, label: 'Commit' }]), 'sessionHistory.list': ok(page([])) });
+
+      render();
+
+      const row = await screen.findByTestId('tree-session-workspace:w1');
+      expect(within(row).getByText('Commit')).toBeInTheDocument();
+    });
+
     it('labels a live workspace session "Untitled" until the CLI titles it', async () => {
-      route({ 'session.list': ok([runningSession]), 'sessionHistory.list': ok(page([])) });
+      route({ 'session.list': ok([{ ...runningSession, label: 'Untitled' }]), 'sessionHistory.list': ok(page([])) });
 
       render();
 

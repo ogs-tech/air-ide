@@ -91,10 +91,6 @@ export interface GitCommitResult {
   sha: string;
 }
 
-export interface GitGenerateCommitMessageResult {
-  message: string;
-}
-
 /** `GitStatus.files` cap — beyond it the list is cut and `truncated` is set. */
 export const GIT_STATUS_FILE_LIMIT = 5_000;
 

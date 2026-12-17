@@ -44,6 +44,10 @@ To start a session focused on one item instead, right-click a file, folder, skil
 instruction row → **Nova sessão**. The session starts in that item's scope with `@<path>` already
 typed (not sent) as your first message.
 
+### Start a session with a skill
+
+**✦** (in the commit popover, or on an **Instructions** row) starts a session with one of the app's skills already running, in Claude or, when Claude is not available, Cursor. On an **Instructions** row the session opens in a tab. From the commit popover it runs without one: see [Use the Git panel](../../source-control/how-to/use-the-git-panel.md). In any session you started here you can also type `/air:commit` or `/air:instructions` (Claude), `/air-commit` or `/air-instructions` (Cursor). The same skills are listed under **Plugins → AIR** in **Customizações**.
+
 ## Work in the terminal
 
 - Type as you would in a normal terminal; the CLI's own UI and slash-commands work unchanged.

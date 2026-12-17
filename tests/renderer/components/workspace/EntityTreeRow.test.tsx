@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EntityTreeRow, seedNewEntity, type EntityRowHandlers } from '../../../../src/renderer/components/workspace/EntityTreeRow.js';
+import { registerAppSkillStarter } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
 import { rowId, treeItem } from './tree-item-fixture.js';
 import type { Skill } from '../../../../src/shared/entity.js';
@@ -130,5 +131,44 @@ describe('EntityTreeRow — registry menu', () => {
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Visualizar', 'Nova sessão']);
+  });
+});
+
+describe('EntityTreeRow: an AIR skill', () => {
+  const commit = skill({ name: 'commit', urn: 'urn:skill:air:commit', source: { kind: 'plugin', pluginId: 'air', provenance: 'app' } });
+  const item = treeItem({ kind: 'skill', value: commit }, { urn: commit.urn, name: commit.name });
+  const starter = vi.fn();
+  beforeEach(() => {
+    starter.mockReset();
+    registerAppSkillStarter(starter);
+  });
+  afterEach(() => registerAppSkillStarter(null));
+
+  const menu = async (): Promise<string[]> => {
+    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
+    return within(await screen.findByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent ?? '');
+  };
+
+  it('a click opens its page', async () => {
+    const h = handlers();
+    renderWithShell(<EntityTreeRow item={item} handlers={h} />);
+    await userEvent.setup().click(screen.getByTestId(rowId(item)));
+    expect(h.onEdit).toHaveBeenCalledWith('skill', commit, false);
+  });
+
+  it('offers exactly Visualizar and Nova sessão, which runs the skill', async () => {
+    const h = handlers();
+    renderWithShell(<EntityTreeRow item={item} handlers={h} />);
+    expect(await menu()).toEqual(['Visualizar', 'Nova sessão']);
+    await userEvent.setup().click(screen.getByTestId('row-context-menu-new-action'));
+    expect(starter).toHaveBeenCalledExactlyOnceWith({ name: 'commit' });
+    expect(h.onNewAction).not.toHaveBeenCalled();
+  });
+
+  it('offers only Visualizar without a channel to run it', async () => {
+    call.mockImplementation(async (method: string) => ok(method === 'session.availableHarnesses' ? ['lmstudio'] : undefined));
+    renderWithShell(<EntityTreeRow item={item} handlers={handlers()} />);
+    await waitFor(async () => expect(call).toHaveBeenCalledWith('session.availableHarnesses', {}));
+    await waitFor(async () => expect(await menu()).toEqual(['Visualizar']));
   });
 });

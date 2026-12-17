@@ -207,6 +207,17 @@ describe('session-handlers', () => {
     await expect(h['session.spawn']!({ anchor: { kind: 'personal' }, harness: 'vim' })).rejects.toThrow(/harness/);
   });
 
+  it('session.spawn forwards a skill and rejects an unknown one', async () => {
+    const { service } = setup();
+    const spy = vi.spyOn(service, 'spawn').mockResolvedValue({} as never);
+    const h = buildSessionHandlers(service);
+    await h['session.spawn']!({ anchor: { kind: 'personal' }, harness: 'claude', skill: { name: 'instructions', args: '/x.md' } });
+    expect(spy).toHaveBeenLastCalledWith({ kind: 'personal' }, 'claude', { name: 'instructions', args: '/x.md' });
+    await h['session.spawn']!({ anchor: { kind: 'personal' }, skill: { name: 'commit' } });
+    expect(spy).toHaveBeenLastCalledWith({ kind: 'personal' }, 'claude', { name: 'commit' });
+    await expect(h['session.spawn']!({ anchor: { kind: 'personal' }, skill: { name: 'deploy' } })).rejects.toMatchObject({ kind: 'validation' });
+  });
+
   it('session.availableHarnesses lists the harnesses whose CLI is installed', async () => {
     const { service } = setup();
     const h = buildSessionHandlers(service);

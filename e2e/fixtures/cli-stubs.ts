@@ -22,7 +22,11 @@ export interface CliStub {
    *
    * With a `--plugin-dir`, `edit <file> <old> <new>`, `interrupt-edit <file> <old> <new>` and `tool <name> [json]` run
    * the app's real review hook and MCP server through `stub-agent.cjs`, printing `edit applied`, `edit denied: <why>`
-   * or `tool result|error: <text>`.
+   * or `tool result|error: <text>`; `write <file> <text>` does the same for a file that may not exist.
+   *
+   * A prompt after a final `--` is echoed (`> <first line>`) and handled like a typed one. The app's skills have a
+   * script: `/air:commit` (`/air-commit`) proposes a message through `propose_commit`, asking for a file first when nothing is staged;
+   * `/air:instructions <path>` prints `editing <path>`.
    */
   interactive?: boolean;
   /** `false` makes `--help` omit `--plugin-dir`, like a CLI too old for the app's plugin. */
@@ -119,7 +123,34 @@ transcript() {
   [ $first = 1 ] && printf '%s\\n' '{"type":"ai-title","aiTitle":"'"$title"'"}' >> "$f"
   return 0
 }
+PENDING=""
+# What the commit skill does with a staged diff: hand the message to the app through the plugin's MCP server.
+propose() {
+  git --no-pager diff --cached --name-only; agent tool "$PLUGIN" propose_commit '{"message":"Update notes"}'
+}
+# The app's skills: the CLI names the conversation after what the skill does, not after the command.
+prompt() {
+  case "$1" in
+    "/air:commit"|"/air-commit")
+      emit '{"event":"working"}'; transcript "Commit staged changes"
+      if git diff --cached --quiet; then echo "Nothing staged. Which files?"; PENDING=files; else propose; fi
+      emit '{"event":"idle"}' ;;
+    "/air:instructions "*|"/air-instructions "*)
+      emit '{"event":"working"}'; transcript "Edit the instructions"; echo "editing \${1#* }"; emit '{"event":"idle"}' ;;
+    *) emit '{"event":"working"}'; transcript "$1"; echo "echo: $1"; emit '{"event":"idle"}' ;;
+  esac
+}
+answer() {
+  PENDING=""; emit '{"event":"working"}'
+  git add -- "$1" && propose
+  emit '{"event":"idle"}'
+}
+FIRST=""; seen=0; for a in "$@"; do [ $seen = 1 ] && { FIRST="$a"; break; }; [ "$a" = "--" ] && seen=1; done
+if [ -n "$FIRST" ]; then
+  line=$(printf '%s\\n' "$FIRST" | head -n 1); echo "> $line"; prompt "$line"
+fi
 while IFS= read -r line; do
+  [ -n "$PENDING" ] && [ "$line" != /clear ] && { answer "$line"; continue; }
   case "$line" in
     ask) emit '{"event":"notification","payload":{"notification_type":"permission_prompt","message":"Allow Bash?"}}' ;;
     perm)
@@ -129,7 +160,7 @@ while IFS= read -r line; do
       D=$(cat "$F.decision" 2>/dev/null); rm -f "$F.decision"
       emit '{"event":"working"}'; echo "decision: \${D:-none}"; emit '{"event":"idle"}' ;;
     /clear) emit '{"event":"session-start","payload":{"source":"clear","session_id":"'"$(uuidgen)"'"}}' ;;
-    "edit "*|"interrupt-edit "*)
+    "edit "*|"interrupt-edit "*|"write "*)
       emit '{"event":"working"}'; transcript "$line"
       set -f; set -- $line; set +f; action=$1; shift
       # In the background, so \`/clear\` can still arrive while the review is pending.
@@ -138,7 +169,7 @@ while IFS= read -r line; do
       emit '{"event":"working"}'; transcript "$line"
       rest=\${line#tool }; name=\${rest%% *}; args=\${rest#"$name"}; args=\${args# }
       agent tool "$PLUGIN" "$name" "$args"; emit '{"event":"idle"}' ;;
-    *) emit '{"event":"working"}'; transcript "$line"; echo "echo: $line"; emit '{"event":"idle"}' ;;
+    *) prompt "$line" ;;
   esac
 done
 exit 0

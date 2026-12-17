@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useAgentPlugin } from './use-agent-plugin.js';
 import { useCustomizationList } from './use-customization-list.js';
 import { useDetected } from './use-detected.js';
 import { useCustomizationStatus } from './use-customization-status.js';
@@ -49,6 +50,7 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
   const projectPlugins = usePluginList('project', !isHome).data;
   const detected = useDetected(DETECTED_KINDS).data;
   const status = useCustomizationStatus();
+  const agentPlugin = useAgentPlugin();
   const routing = useFolderRouting();
   // `useFolderRouting` builds fresh objects every render; key them by the folders so the build memoizes.
   const foldersKey = routing.folders.join('\n');
@@ -69,6 +71,7 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
         detected: detected ?? EMPTY,
         parts: parts ?? EMPTY,
         status,
+        ...(agentPlugin ? { agentPlugin } : {}),
       },
       {
         isHome,
@@ -82,5 +85,5 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
         ...(channel !== undefined ? { channel } : {}),
       },
     );
-  }, [skills, agents, instructions, personalInstruction, parts, mcps, hooks, personalPlugins, projectPlugins, detected, status, stableRouting, isHome, scopeId, mcpMatchPath, query, filter, channel]);
+  }, [skills, agents, instructions, personalInstruction, parts, mcps, hooks, personalPlugins, projectPlugins, detected, status, agentPlugin, stableRouting, isHome, scopeId, mcpMatchPath, query, filter, channel]);
 }

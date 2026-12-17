@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Folder } from 'lucide-react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExplorerPanelContent } from '../../../../src/renderer/components/workspace/ExplorerPanelContent.js';
+import { registerAppSkillStarter } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { resetFocusedRepo } from '../../../../src/renderer/lib/repo-focus-store.js';
 import { fail, mockApi, ok, renderWithQuery, type CallSpy } from '../../test-utils.js';
 import type { GitFileChange, GitStatus } from '../../../../src/shared/git.js';
@@ -321,7 +322,7 @@ describe('Explorer status actions', () => {
     expect(screen.queryByTestId('git-group-staged')).not.toBeInTheDocument();
     expect(screen.queryByTestId('git-group-changes')).not.toBeInTheDocument();
     expect(screen.queryByTestId('git-unstage-all')).not.toBeInTheDocument();
-    expect(screen.getByTestId('git-commit-open')).toBeDisabled();
+    expect(screen.getByTestId('git-commit-open')).toBeDisabled(); // nothing to commit, by hand or with AI
   });
 
   it('unstages every staged file from the toolbar', async () => {
@@ -377,94 +378,50 @@ describe('Explorer status actions', () => {
   });
 });
 
-describe('AI commit message', () => {
-  const staged = (): GitStatus => repo([file('a.ts', 'added', 'unmodified')]);
+describe('✦ Commit com IA', () => {
+  const starter = vi.fn();
+  beforeEach(() => {
+    starter.mockReset();
+    registerAppSkillStarter(starter);
+  });
+  afterEach(() => registerAppSkillStarter(null));
 
-  async function openPopover(): Promise<void> {
-    await userEvent.click(await screen.findByTestId('git-commit-open'));
-  }
+  const openPopover = async (): Promise<void> => userEvent.click(await screen.findByTestId('git-commit-open'));
 
-  it('fills the editable field without committing, then offers Regerar', async () => {
-    route({ 'git.status': ok(staged()), 'git.generateCommitMessage': ok({ message: 'feat: add a' }) });
+  it('starts the skill in the background and keeps the popover, where the draft shows', async () => {
+    route({ 'git.status': ok(repo([file('a.ts', 'added', 'unmodified')])) });
     renderPanel(false, 'git');
     await openPopover();
 
-    await userEvent.click(screen.getByTestId('git-generate-btn'));
-    await waitFor(() => expect(screen.getByTestId('git-commit-message')).toHaveValue('feat: add a'));
-    expect(screen.getByTestId('git-generate-btn')).toHaveTextContent('Regerar');
-    expect(call).not.toHaveBeenCalledWith('git.commit', expect.anything());
+    await userEvent.click(screen.getByTestId('git-commit-ai'));
+
+    await waitFor(() => expect(starter).toHaveBeenCalledExactlyOnceWith({ name: 'commit' }));
+    expect(screen.getByTestId('git-commit-message')).toBeInTheDocument();
   });
 
-  it('disables Gerar and Commit while generating', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    route({ 'git.status': ok(staged()) });
-    const base = call.getMockImplementation() as (method: string, params: unknown) => Promise<unknown>;
-    call.mockImplementation(async (method: string, params: unknown) => {
-      if (method === 'git.generateCommitMessage') {
-        await gate;
-        return ok({ message: 'feat: x' });
-      }
-      return base(method, params);
-    });
-    renderPanel(false, 'git');
-    await openPopover();
-    await userEvent.type(screen.getByTestId('git-commit-message'), 'draft');
-    await userEvent.clear(screen.getByTestId('git-commit-message'));
-    await userEvent.click(screen.getByTestId('git-generate-btn'));
-
-    expect(screen.getByTestId('git-generate-btn')).toHaveTextContent('Gerando');
-    expect(screen.getByTestId('git-generate-btn')).toBeDisabled();
-    expect(screen.getByTestId('git-commit-btn')).toBeDisabled();
-    release();
-    await waitFor(() => expect(screen.getByTestId('git-generate-btn')).toBeEnabled());
-  });
-
-  it('asks before replacing existing text, and cancel keeps it', async () => {
-    route({ 'git.status': ok(staged()), 'git.generateCommitMessage': ok({ message: 'feat: new' }) });
-    renderPanel(false, 'git');
-    await openPopover();
-    await userEvent.type(screen.getByTestId('git-commit-message'), 'mine');
-
-    await userEvent.click(screen.getByTestId('git-generate-btn'));
-    expect(screen.getByTestId('git-generate-confirm')).toBeInTheDocument();
-    expect(call).not.toHaveBeenCalledWith('git.generateCommitMessage', expect.anything());
-    await userEvent.click(screen.getByTestId('git-generate-cancel'));
-    expect(screen.getByTestId('git-commit-message')).toHaveValue('mine');
-
-    await userEvent.click(screen.getByTestId('git-generate-btn'));
-    await userEvent.click(screen.getByTestId('git-generate-replace'));
-    await waitFor(() => expect(screen.getByTestId('git-commit-message')).toHaveValue('feat: new'));
-  });
-
-  it('shows the error inline and leaves the field untouched', async () => {
-    route({
-      'git.status': ok(staged()),
-      'git.generateCommitMessage': { ok: false, error: { kind: 'not_found', message: 'Command not found: claude' } },
-    });
-    renderPanel(false, 'git');
-    await openPopover();
-    await userEvent.click(screen.getByTestId('git-generate-btn'));
-
-    expect(await screen.findByTestId('git-error')).toHaveTextContent('Command not found: claude');
-    expect(screen.getByTestId('git-commit-message')).toHaveValue('');
-    expect(screen.getByTestId('git-generate-btn')).toBeEnabled();
-  });
-
-  it('keeps Commit disabled until something is staged', async () => {
+  it('the commit popover opens with changes and nothing staged', async () => {
     route({ 'git.status': ok(repo([file('b.md', 'unmodified', 'modified')])) });
     renderPanel(false, 'git');
-    expect(await screen.findByTestId('git-commit-open')).toBeDisabled();
-    expect(screen.getByTestId('git-commit-open')).toHaveTextContent('Commit (0)');
+    expect(await screen.findByTestId('git-commit-open')).toHaveTextContent(/^Commit$/);
+    await openPopover();
+    expect(screen.getByTestId('git-commit-ai')).toBeEnabled();
+    expect(screen.getByTestId('git-commit-ai')).toHaveTextContent('✦ Commit com IA');
+    expect(screen.getByTestId('git-commit-btn')).toBeDisabled();
   });
 
-  it('disables Gerar while Amend is ticked', async () => {
-    route({ 'git.status': ok(staged()) });
+  it('the ✦ is hidden without Claude and Cursor; message, Amend and Commit still work', async () => {
+    route({
+      'git.status': ok(repo([file('a.ts', 'added', 'unmodified')])),
+      'git.commit': ok({ sha: 'x' }),
+      'session.availableHarnesses': ok(['lmstudio']),
+    });
     renderPanel(false, 'git');
     await openPopover();
-    expect(screen.getByTestId('git-generate-btn')).toBeEnabled();
+    await waitFor(() => expect(screen.queryByTestId('git-commit-ai')).not.toBeInTheDocument());
     await userEvent.click(screen.getByTestId('git-commit-amend'));
-    expect(screen.getByTestId('git-generate-btn')).toBeDisabled();
+    await userEvent.type(screen.getByTestId('git-commit-message'), 'fix: x');
+    await userEvent.click(screen.getByTestId('git-commit-btn'));
+    await waitFor(() => expect(call).toHaveBeenCalledWith('git.commit', { message: 'fix: x', amend: true }));
   });
 });
 
@@ -712,7 +669,7 @@ describe('Multi-folder workspace', () => {
     expect(screen.getByTestId('git-repo-selector-more')).toHaveTextContent('+1');
     expect(screen.queryByTestId('git-change-staged-x.ts')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('git-commit-open')).toHaveLength(1);
-    expect(screen.getByTestId('git-commit-open')).toHaveTextContent('Commit (0)');
+    expect(screen.getByTestId('git-commit-open')).toHaveTextContent(/^Commit$/);
 
     await userEvent.click(screen.getByTestId('git-repo-selector'));
     await userEvent.click(await screen.findByTestId('git-repo-option-api'));
@@ -720,6 +677,17 @@ describe('Multi-folder workspace', () => {
     expect(screen.queryByTestId('git-change-changes-index.ts')).not.toBeInTheDocument();
     expect(screen.getByTestId('git-commit-open')).toHaveTextContent('Commit (1)');
     expect(screen.getByTestId('git-commit-open')).toBeEnabled();
+  });
+
+  it('✦ starts the skill in the folder of the repo in focus', async () => {
+    const starter = vi.fn();
+    registerAppSkillStarter(starter);
+    routeMulti(statuses);
+    renderMulti('git');
+    await userEvent.click(await screen.findByTestId('git-commit-open'));
+    await userEvent.click(screen.getByTestId('git-commit-ai'));
+    expect(starter).toHaveBeenCalledExactlyOnceWith({ name: 'commit', folder: '/r/web' });
+    registerAppSkillStarter(null);
   });
 
   it('a clean repo in focus says so', async () => {

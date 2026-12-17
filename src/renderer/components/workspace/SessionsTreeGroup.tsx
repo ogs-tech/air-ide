@@ -30,7 +30,6 @@ import {
   matchesFilter,
   rowStateOf,
   SESSION_FILTERS,
-  UNTITLED_LABEL,
   type SessionFilter,
   type SessionRowState,
 } from '../../lib/session-attention.js';
@@ -592,7 +591,7 @@ export function currentScopeId(scope: HistoryScope): string | null {
 
 function liveLabelOf(session: SessionSnapshot, entry: SessionHistoryEntry | null): string {
   const generic = session.anchor.kind === 'workspace' || session.anchor.kind === 'personal';
-  return generic ? (entry?.title ?? UNTITLED_LABEL) : session.label;
+  return generic ? (entry?.title ?? session.label) : session.label;
 }
 
 function mergeRows(

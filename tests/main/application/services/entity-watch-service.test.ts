@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { FsEntityRepository } from '../../../../src/main/infrastructure/entity/fs-entity-repository.js';
 import { EntityWatchService } from '../../../../src/main/application/services/entity-watch-service.js';
 import type { FileWatcherPort } from '../../../../src/main/application/ports/file-watcher-port.js';
 import { WORKSPACE_SOURCE, type Skill } from '../../../../src/shared/entity.js';
@@ -118,6 +121,25 @@ describe('EntityWatchService', () => {
 
     trigger(main);
     await vi.waitFor(() => expect(syncEntity).toHaveBeenCalledWith({ entity: instruction }));
+  });
+
+  it('syncs a first instructions.md written without meta.json', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'watch-'));
+    const { watcher, trigger } = fakeWatcher();
+    const syncEntity = vi.fn(async () => []);
+    const service = new EntityWatchService([dir], new FsEntityRepository(dir, 'workspace', 'ws-1'), { syncEntity }, watcher);
+    const listener = vi.fn();
+    service.onEntityChanged(listener);
+    service.start();
+
+    const main = join(dir, 'instructions', 'instructions.md');
+    await mkdir(dirname(main), { recursive: true });
+    await writeFile(main, '# Rules\n', 'utf8');
+    trigger(main);
+
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    expect(syncEntity).toHaveBeenCalledWith({ entity: expect.objectContaining({ kind: 'instruction', scopeId: 'ws-1' }) });
+    await rm(dir, { recursive: true, force: true });
   });
 
   it('stop() closes the underlying watcher handle', async () => {

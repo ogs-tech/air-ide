@@ -2,7 +2,7 @@ import { brand } from '../../../shared/brand.js';
 import { existsSync } from 'node:fs';
 import { lstat, mkdtemp, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { simpleGit, GitPluginError, type SimpleGit } from 'simple-git';
 import type { RepoGitPort } from '../../application/ports/repo-git-port.js';
 import {
@@ -16,7 +16,6 @@ import { DomainError } from '../../domain/errors.js';
 import { GitCommandError } from '../../domain/git-errors.js';
 import { classifyGitError, truncateStderr } from './classify-git-error.js';
 import { addedFileDiff, parseFileDiff } from './parsers/diff.js';
-import { truncateDiff } from './parsers/truncate-diff.js';
 import { parseStatus } from './parsers/status.js';
 
 const LOCAL_TIMEOUT_MS = 30_000;
@@ -36,21 +35,6 @@ const GIT_ENV: Record<string, string> = {
   GIT_OPTIONAL_LOCKS: '0',
   LC_ALL: 'C',
 };
-
-/** Lockfiles and generated output: they appear in `--stat` but never in the diff sent to a model. */
-const DIFF_EXCLUDES = [
-  '*.lock',
-  '*lock.json',
-  '*lock.yaml',
-  'go.sum',
-  '*.min.js',
-  '*.min.css',
-  '*.map',
-  '*.snap',
-  'dist/**',
-  'build/**',
-  'out/**',
-].map((glob) => `:(exclude,glob)**/${glob}`);
 
 /** Marker files under the git dir that name an in-progress operation, checked in this order. */
 const STATE_MARKERS: ReadonlyArray<[string, GitRepoState]> = [
@@ -239,39 +223,6 @@ export class SimpleGitRepoClient implements RepoGitPort {
 
   async init(root: string): Promise<void> {
     await this.run(root, ['init']);
-  }
-
-  async stagedDiff(root: string, maxChars: number): Promise<{ diff: string; truncated: boolean }> {
-    const output = await this.run(root, [
-      '--no-optional-locks', 'diff', '--cached', '--no-color', '--no-ext-diff', '-U3',
-      '--', '.', ...DIFF_EXCLUDES,
-    ]);
-    return truncateDiff(output, maxChars);
-  }
-
-  async stagedStat(root: string): Promise<string> {
-    return this.run(root, ['--no-optional-locks', 'diff', '--cached', '--no-color', '--stat']);
-  }
-
-  async recentSubjects(root: string, count: number): Promise<string[]> {
-    if (!(await this.hasHead(root))) return [];
-    const output = await this.run(root, ['--no-optional-locks', 'log', `-${count}`, '--format=%s']);
-    return output.split('\n').filter((line) => line.length > 0);
-  }
-
-  async commitTemplate(root: string): Promise<string | null> {
-    let path: string;
-    try {
-      path = (await this.run(root, ['config', '--path', '--get', 'commit.template'])).trim();
-    } catch {
-      return null; // unset
-    }
-    if (path.length === 0) return null;
-    try {
-      return await readFile(isAbsolute(path) ? path : join(root, path), 'utf8');
-    } catch {
-      return null;
-    }
   }
 
   /** The target itself must be the top level — a subfolder of a larger repo is not a repo here. */

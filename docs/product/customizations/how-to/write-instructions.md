@@ -15,6 +15,10 @@ Each level has an **Instructions** row at the top of its group in the **Customiz
 a chip per enabled harness (**Claude**, **Cursor**), green once that harness's file is in sync, and a status
 dot: synced, pending, not created, or detected. Hover the dot for its meaning.
 
+## Write them with AI
+
+**✦** on any **Instructions** row starts a session with the app's `instructions` skill for that level: it reads the file, proposes the change and edits it, and each edit opens as a diff for you to **Aceitar** or **Recusar**. The **Global** row edits your home file even from inside a workspace. To run it by hand, type `/air:instructions` in Claude or `/air-instructions` in Cursor.
+
 ## Edit the personal instruction
 
 1. Go to **Início** (the logo button at the left of the header).

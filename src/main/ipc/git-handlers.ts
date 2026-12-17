@@ -1,6 +1,5 @@
 import type { IpcHandlers } from './dispatcher.js';
 import type { GitService } from '../application/services/git-service.js';
-import type { CommitMessageService } from '../application/services/commit-message-service.js';
 import type { GitDiffSource } from '../../shared/git.js';
 import { DomainError } from '../domain/errors.js';
 import {
@@ -30,7 +29,7 @@ function folderOf(params: unknown, method: string): string | undefined {
   return raw['folder'] === undefined ? undefined : asString(raw['folder'], 'folder');
 }
 
-export function buildGitHandlers(service: GitService, commitMessages: CommitMessageService): IpcHandlers {
+export function buildGitHandlers(service: GitService): IpcHandlers {
   return {
     'git.status': async (params) => {
       optParams(params, 'git.status');
@@ -59,10 +58,6 @@ export function buildGitHandlers(service: GitService, commitMessages: CommitMess
         raw['amend'] === undefined ? false : asBoolean(raw['amend'], 'amend'),
         folderOf(raw, 'git.commit'),
       );
-    },
-    'git.generateCommitMessage': async (params) => {
-      optParams(params, 'git.generateCommitMessage');
-      return commitMessages.generate(undefined, folderOf(params, 'git.generateCommitMessage'));
     },
     'git.push': async (params) => {
       optParams(params, 'git.push');

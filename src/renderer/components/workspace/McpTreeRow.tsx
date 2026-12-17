@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Typography } from '@mui/material';
+import { Tooltip, Typography } from '@mui/material';
 import { KeyRound } from 'lucide-react';
 import { TreeGroupRow } from './TreeGroup.js';
 import { RowLabel, RowSignal, rowMuted, rowMutedStyle, rowTestId } from './RowBadgeSlot.js';
@@ -15,7 +15,11 @@ import { openMcpPage } from '../../lib/workspace-area-store.js';
 import { McpEditorDialog } from '../../screens/mcps/McpEditorDialog.js';
 import { needsAuth, type McpServer } from '../../../shared/mcp.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
-import { entityUrn } from '../../../shared/entity.js';
+import { entityUrn, isAppSource } from '../../../shared/entity.js';
+import { AGENT_PLUGIN_NAME } from '../../../shared/ide-bridge.js';
+
+/** The app's server exists only inside a session, so it has no page of its own. */
+const APP_SERVER_HINT = 'Ferramentas do editor, disponíveis dentro das sessões';
 
 const MCP_SCOPE_LABEL: Record<McpServer['scope'], string> = {
   global: 'usuário',
@@ -53,6 +57,7 @@ export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowPro
   const rowMenu = useRowContextMenu<McpServer>();
   if (item.entity.kind !== 'mcp') return null;
   const server = item.entity.value;
+  const fromApp = server.source.kind === 'plugin' && isAppSource(server.source);
   const onMutationError = (err: unknown): void => setToast({ variant: 'error', message: errorMessage(err) });
   const detectedId = server.source.kind === 'detected' && server.source.importable === true ? server.source.detectedId : undefined;
   const runImport = detectedId !== undefined ? (): void => importer.mutate({ id: detectedId, kind: 'mcp' }, { onError: onMutationError }) : undefined;
@@ -97,8 +102,18 @@ export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowPro
         depth={depth}
         muted={rowMuted(item)}
         mutedStyle={rowMutedStyle(item)}
-        primary={<RowLabel item={item} />}
-        onClick={() => openMcpPage(server)}
+        primary={
+          fromApp ? (
+            <Tooltip title={APP_SERVER_HINT}>
+              <span>
+                <RowLabel item={item} />
+              </span>
+            </Tooltip>
+          ) : (
+            <RowLabel item={item} />
+          )
+        }
+        {...(fromApp ? {} : { onClick: () => openMcpPage(server) })}
         {...(hasMenu ? { onContextMenu: (e: React.MouseEvent) => rowMenu.openMenu(e, server) } : {})}
         badge={
           <>
@@ -107,7 +122,7 @@ export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowPro
                 {MCP_SCOPE_LABEL[server.scope]}
               </Typography>
             )}
-            <RowSignal item={item} usage={{ kind: 'mcp', name: server.name }} {...(authPending ? { authChannel: 'claude' as const } : {})} />
+            <RowSignal item={item} usage={{ kind: 'mcp', name: fromApp ? `plugin_${AGENT_PLUGIN_NAME}_${server.name}` : server.name }} {...(authPending ? { authChannel: 'claude' as const } : {})} />
           </>
         }
       />

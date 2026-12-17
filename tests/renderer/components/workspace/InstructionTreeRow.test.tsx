@@ -263,3 +263,31 @@ describe('InstructionTreeRow — registry menu', () => {
     await vi.waitFor(() => expect(call).toHaveBeenCalledWith('entity.setEnabled', { urn: 'urn:instruction:acme', enabled: false }));
   });
 });
+
+describe('InstructionTreeRow ✦', () => {
+  const detected = { id: 'd1', kind: 'instruction', name: 'CLAUDE.md', description: '', scope: 'workspace', preview: { file: 'CLAUDE.md' } } as unknown as DetectedEntity;
+
+  it.each([
+    ['a saved row', instruction(), undefined],
+    ['a placeholder', null, undefined],
+    ['a row offering a detected file', null, detected],
+  ])('shows on %s and asks without opening the row', (_what, saved, found) => {
+    const onOpen = vi.fn();
+    const onAskAi = vi.fn();
+    renderWithShell(
+      <InstructionTreeRow kind="personal" instruction={saved} detected={found} seed={() => instruction()} onOpen={onOpen} onAskAi={onAskAi} />,
+    );
+
+    const button = screen.getByTestId('row-ai-personal-instruction-row');
+    expect(button).toHaveAccessibleName('Editar instruções com IA');
+    fireEvent.click(button);
+
+    expect(onAskAi).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('is absent without a channel to run it', () => {
+    renderWithShell(<InstructionTreeRow kind="personal" instruction={instruction()} seed={() => instruction()} onOpen={vi.fn()} />);
+    expect(screen.queryByTestId('row-ai-personal-instruction-row')).not.toBeInTheDocument();
+  });
+});

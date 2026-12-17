@@ -8,10 +8,12 @@ interface PathLineProps {
   path: string;
   /** Present while the scope is still a choice (a draft with an open workspace). */
   onScopeChange?: ((scope: Scope) => void) | undefined;
+  /** Names where the file comes from when it is not a scope (the app's plugin). */
+  origin?: string | undefined;
 }
 
 /** Where the file lives: the scope, then the path. */
-export function PathLine({ scope, path, onScopeChange }: PathLineProps): React.ReactElement {
+export function PathLine({ scope, path, onScopeChange, origin }: PathLineProps): React.ReactElement {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
       {onScopeChange ? (
@@ -20,7 +22,7 @@ export function PathLine({ scope, path, onScopeChange }: PathLineProps): React.R
           <ToggleButton value="workspace">{SCOPE_LABEL.workspace}</ToggleButton>
         </ToggleButtonGroup>
       ) : (
-        <Chip size="small" variant="outlined" label={SCOPE_LABEL[scope]} />
+        <Chip size="small" variant="outlined" label={origin ?? SCOPE_LABEL[scope]} />
       )}
       <Typography
         component="span"

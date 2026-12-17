@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Box, TextField } from '@mui/material';
-import { entityUrn, isWorkspaceSource, type Scope } from '../../../../shared/entity.js';
+import { entityUrn, isAppSource, isWorkspaceSource, type Scope } from '../../../../shared/entity.js';
+import { AGENT_PLUGIN_TITLE } from '../../../../shared/agent-plugin-info.js';
 import type { SyncResult } from '../../../../shared/sync-result.js';
 import { invalidateHealth } from '../../../hooks/use-health-report.js';
 import { useRegisterSave } from '../../../hooks/use-register-save.js';
@@ -87,6 +88,7 @@ export function CustomizationPage({
 }: CustomizationPageProps): React.ReactElement {
   const readOnly = !isWorkspaceSource(initial.source);
   const pluginSource = initial.source.kind === 'plugin' ? initial.source : null;
+  const fromApp = isAppSource(initial.source);
   const kind = initial.kind;
   const queryClient = useQueryClient();
   const { wordWrap } = useUiPreferences();
@@ -256,10 +258,11 @@ export function CustomizationPage({
           onModeChange={setMode}
           enabled={readOnly ? undefined : { value: enabled, onChange: setEnabled }}
         />
-        {pluginSource && <ReadOnlyNotice pluginId={pluginSource.pluginId} />}
+        {pluginSource && <ReadOnlyNotice pluginId={pluginSource.pluginId} app={fromApp} />}
         <PathLine
           scope={scope}
-          path={displayPath(kind, name, scope, scope === 'workspace' ? initial.folder : undefined)}
+          path={fromApp ? String(initial.ext?.['path'] ?? '') : displayPath(kind, name, scope, scope === 'workspace' ? initial.folder : undefined)}
+          origin={fromApp ? `Plugin ${AGENT_PLUGIN_TITLE}` : undefined}
           onScopeChange={isCreate && workspaceId !== null && kind !== 'instruction' ? setScope : undefined}
         />
         {named && (
@@ -308,7 +311,7 @@ export function CustomizationPage({
       </Box>
 
       <PageFooter
-        sync={isCreate ? undefined : { urn: entityUrn(kind, base.name), entityEnabled: baseline.enabled }}
+        sync={isCreate || fromApp ? undefined : { urn: entityUrn(kind, base.name), entityEnabled: baseline.enabled }}
         status={status}
         action={
           readOnly

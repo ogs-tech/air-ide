@@ -52,8 +52,6 @@ import type { CredentialStorePort } from './application/ports/credential-store-p
 import { SafeStorageCredentials } from './infrastructure/credentials/safe-storage-credentials.js';
 import { SimpleGitClient } from './infrastructure/git/simple-git-client.js';
 import { SimpleGitRepoClient } from './infrastructure/git/simple-git-repo-client.js';
-import { FsConventionSource } from './infrastructure/git/fs-convention-source.js';
-import { ClaudeCliCommitMessageGenerator } from './infrastructure/claude-cli/claude-cli-commit-message-generator.js';
 import { augmentPath } from './infrastructure/system/augment-path.js';
 import { PluginCacheFile } from './infrastructure/plugins/plugin-cache-file.js';
 import { ClaudeSettingsFile } from './infrastructure/settings/claude-settings-file.js';
@@ -502,8 +500,6 @@ async function wireIpc(): Promise<void> {
     launchConfigReaderPort: new FsLaunchConfigReader(),
     terminalPort: new NodePtyTerminalAdapter(),
     repoGitPort: new SimpleGitRepoClient(),
-    conventionSourcePort: new FsConventionSource(),
-    commitMessageGeneratorFor: (cwd: string) => new ClaudeCliCommitMessageGenerator({ cwd }),
   };
 
   if (migration.migrated || globalInstructionsMoved) await syncAfterMigration(migration.touchedWorkspaceIds);
@@ -533,7 +529,10 @@ async function wireIpc(): Promise<void> {
     const handled =
       request.kind === 'review'
         ? reviewService.handleRequest(sessionId, request)
-        : editorBridge.handle(sessionId, request.tool, request.args).then((answer) => ideBridge.answer(sessionId, request.id, answer));
+        : (request.tool === 'propose_commit'
+            ? Promise.resolve(sessionService.proposeCommit(sessionId, request.args['message']))
+            : editorBridge.handle(sessionId, request.tool, request.args)
+          ).then((answer) => ideBridge.answer(sessionId, request.id, answer));
     void handled.catch((error: unknown) => console.error('[ide-bridge]', error));
   });
   ideBridge.onWithdrawn((sessionId, requestId) => reviewService.handleWithdrawn(sessionId, requestId));
@@ -798,7 +797,6 @@ async function wireIpc(): Promise<void> {
   const buildDeps = () => ({
     settingsService,
     gitService: workspaceScoped.gitService,
-    commitMessageService: workspaceScoped.commitMessageService,
     adapterManager: workspaceScoped.adapterManager,
     dialogPort,
     pluginService,

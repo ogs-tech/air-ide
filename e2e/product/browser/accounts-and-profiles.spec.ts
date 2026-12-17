@@ -41,7 +41,7 @@ test.describe.serial('Browser › account and profiles', () => {
   test('Editing the account puts its initials on the rail avatar', async () => {
     const { page } = session;
     await openAccountPage(session);
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByTestId('account-block').getByRole('button', { name: 'Editar' }).click();
     const name = page.getByTestId('account-name-input').locator('input');
     await name.fill('Maria Silva');
     await page.getByTestId('account-email-input').locator('input').fill('maria@example.com');

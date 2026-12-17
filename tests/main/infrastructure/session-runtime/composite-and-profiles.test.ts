@@ -91,7 +91,7 @@ describe('isExecutableAvailable', () => {
 
 describe('plugin args', () => {
   it('passes --plugin-dir for Claude and Cursor, and nothing for LM Studio', () => {
-    expect(CLAUDE_PROFILE.pluginArgs?.('/p')).toEqual(['--plugin-dir', '/p']);
+    expect(CLAUDE_PROFILE.pluginArgs?.('/p')).toEqual(['--plugin-dir', '/p', '--allowedTools', 'mcp__plugin_air_ide__propose_commit']);
     expect(CURSOR_PROFILE.pluginArgs?.('/p')).toEqual(['--plugin-dir', '/p']);
     expect(LMSTUDIO_PROFILE.pluginArgs).toBeNull();
   });

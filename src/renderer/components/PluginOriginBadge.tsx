@@ -3,7 +3,7 @@ import { StatusPill } from './ds/StatusPill.js';
 
 interface PluginOriginBadgeProps {
   pluginId: string;
-  provenance?: 'workspace-managed' | 'claude-code';
+  provenance?: 'workspace-managed' | 'claude-code' | 'app';
 }
 
 export function PluginOriginBadge({

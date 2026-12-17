@@ -4,11 +4,11 @@
  * The agent half of the channel stubs: what `claude` / `cursor-agent` do with a `--plugin-dir`. Reads the hook command
  * and the MCP entry from that folder, sends the channel's real payload shape, and writes the file only on allow.
  *
- * Run as `"$AIR_IDE_NODE" stub-agent.cjs <edit|interrupt-edit|tool> <pluginDir> ...` with ELECTRON_RUN_AS_NODE=1.
+ * Run as `"$AIR_IDE_NODE" stub-agent.cjs <edit|interrupt-edit|write|tool> <pluginDir> ...` with ELECTRON_RUN_AS_NODE=1.
  */
 const { spawn } = require('node:child_process');
-const { existsSync, readFileSync, writeFileSync } = require('node:fs');
-const { join, resolve } = require('node:path');
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { dirname, join, resolve } = require('node:path');
 const { createInterface } = require('node:readline');
 
 const [action, pluginDir, ...rest] = process.argv.slice(2);
@@ -45,14 +45,12 @@ function verdictOf(code, stdout) {
   return { allow: out.permission === 'allow', reason: out.agent_message };
 }
 
-function edit([file, oldString, newString], interrupt) {
-  const path = resolve(process.cwd(), file);
-  const before = readFileSync(path, 'utf8');
-  const after = before.replace(oldString, () => newString);
+/** The app's review hook, asked about one tool call; `interrupt` kills the shell over it while it waits. */
+function review(call, apply, interrupt) {
   const hook = spawn('/bin/sh', ['-c', hookCommand()], { stdio: ['pipe', 'pipe', 'inherit'] });
   let stdout = '';
   hook.stdout.on('data', (chunk) => (stdout += chunk));
-  hook.stdin.end(JSON.stringify(payload(path, before, after, oldString, newString)));
+  hook.stdin.end(JSON.stringify(call));
   if (interrupt) {
     setTimeout(() => {
       // Only the shell, the harder case: the hook under it must notice by itself.
@@ -64,8 +62,35 @@ function edit([file, oldString, newString], interrupt) {
   hook.on('close', (code) => {
     const verdict = verdictOf(code, stdout);
     if (!verdict.allow) return console.log(`edit denied: ${verdict.reason}`);
-    writeFileSync(path, after);
-    console.log('edit applied');
+    apply();
+  });
+}
+
+function edit([file, oldString, newString], interrupt) {
+  const path = resolve(process.cwd(), file);
+  const before = readFileSync(path, 'utf8');
+  const after = before.replace(oldString, () => newString);
+  review(
+    payload(path, before, after, oldString, newString),
+    () => {
+      writeFileSync(path, after);
+      console.log('edit applied');
+    },
+    interrupt,
+  );
+}
+
+function write([file, ...words]) {
+  const path = resolve(process.cwd(), file);
+  const content = `${words.join(' ')}\n`;
+  const cwd = process.cwd();
+  const call = isClaude
+    ? { session_id: 'stub', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default', tool_name: 'Write', tool_input: { file_path: path, content } }
+    : payload(path, '', content);
+  review(call, () => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    console.log('file written');
   });
 }
 
@@ -92,4 +117,5 @@ function tool([name, json]) {
 }
 
 if (action === 'tool') tool(rest);
+else if (action === 'write') write(rest);
 else edit(rest, action === 'interrupt-edit');

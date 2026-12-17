@@ -3,7 +3,8 @@ export type EntityKind = 'skill' | 'agent' | 'mcp' | 'instruction' | 'hook';
 /** `personal` = Global (`~/.air-ide`); `workspace` = one open folder, identified by `scopeId`. */
 export type Scope = 'personal' | 'workspace';
 
-export type EntityProvenance = 'workspace-managed' | 'claude-code';
+/** `app` = shipped with AIR IDE itself, in its `air` agent plugin. */
+export type EntityProvenance = 'workspace-managed' | 'claude-code' | 'app';
 
 export type EntitySource =
   | { kind: 'workspace' }
@@ -15,6 +16,10 @@ export function isPluginSource(
   source: EntitySource,
 ): source is { kind: 'plugin'; pluginId: string; provenance: EntityProvenance } {
   return source.kind === 'plugin';
+}
+
+export function isAppSource(source: EntitySource): boolean {
+  return source.kind === 'plugin' && source.provenance === 'app';
 }
 
 export function isWorkspaceSource(source: EntitySource): source is { kind: 'workspace' } {

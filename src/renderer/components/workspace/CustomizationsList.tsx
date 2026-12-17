@@ -24,6 +24,7 @@ import { usePartRename } from './use-part-rename.js';
 import { useInstructionParts } from '../../hooks/use-instruction-parts.js';
 import { McpTreeRow } from './McpTreeRow.js';
 import { PluginTreeRow } from './PluginTreeRow.js';
+import { AppPluginTreeRow } from './AppPluginTreeRow.js';
 import { PersistedGroup } from './TreeGroup.js';
 import { TreeFilterChips } from './TreeFilterChips.js';
 import { ScopeSection } from './ScopeSection.js';
@@ -35,6 +36,8 @@ import { PluginImportDialog } from '../../screens/plugins/PluginImportDialog.js'
 import { usePersonalInstruction, useInstructionsList } from '../../hooks/use-instructions.js';
 import { pluginsQueryKey } from '../../hooks/use-plugins.js';
 import { blankCustomization } from '../../lib/blank-customization.js';
+import { useAppSkillChannel } from '../../hooks/use-run-channels.js';
+import { startAppSkill } from '../../lib/app-skill-starter.js';
 import type { TreeFilter, TreeGroup, TreeItem, TreeSection } from '../../lib/customization-tree.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
 import type { InstructionPart } from '../../../shared/instruction-parts.js';
@@ -108,6 +111,7 @@ export function CustomizationsList({
   const { data: personalInstruction } = usePersonalInstruction();
   const { data: instructions } = useInstructionsList();
   const rename = usePartRename(useInstructionParts().data ?? []);
+  const skillChannel = useAppSkillChannel();
 
   const [query, setQuery] = useState('');
   const [filter, setFilterState] = useState<TreeFilter>('all');
@@ -178,6 +182,18 @@ export function CustomizationsList({
       instruction: value,
       detected,
       onPreview: onPreviewEntity,
+      ...(skillChannel
+        ? {
+            onAskAi: () =>
+              startAppSkill({
+                name: 'instructions',
+                level:
+                  placement === 'personal'
+                    ? { scope: 'personal' }
+                    : { scope: 'workspace', ...(placement === 'folder' && folder !== undefined ? { folder } : {}) },
+              }),
+          }
+        : {}),
     };
     const withParts = (rowDepth: number, render: (toggle: PartsToggle | undefined) => React.ReactNode): React.ReactNode => (
       <InstructionParts
@@ -283,12 +299,14 @@ export function CustomizationsList({
             renderChild={(child, d) => itemRow(child, d)}
           />
         );
+      case 'app-plugin':
+        return <AppPluginTreeRow key={item.key} item={item} depth={depth} forceOpen={filtered} renderChild={(child, d) => itemRow(child, d)} />;
     }
   };
 
   const scopeKey = localScope?.scopeId ?? 'home';
   const isEmpty = filtered && tree.matched === 0;
-  const isBlank = !filtered && tree.matched === 0;
+  const isBlank = !filtered && tree.blank;
   // Inside a workspace, Global's items follow the workspace's own under their own header.
   const sectioned = !isHome && localScope !== undefined;
   const localSection = tree.sections.find((s) => s.id === 'local');

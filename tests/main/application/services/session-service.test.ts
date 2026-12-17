@@ -1546,6 +1546,68 @@ describe('SessionService agent plugin and review', () => {
     expect(claudeSession.spawnCalls).toEqual([]);
   });
 
+  it('starts a session with the skill as its initial prompt and name', async () => {
+    const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+    const session = await service.spawn(workspaceAnchor, 'claude', { name: 'commit' });
+    expect(claudeSession.spawnCalls[0]?.opts.initialPrompt).toBe('/air:commit');
+    expect(session.label).toBe('Commit');
+    expect(claudeSession.writes).toEqual([]);
+  });
+
+  it('invokes the Cursor name of the skill on Cursor', async () => {
+    const { base, embeddedBrowser, fs, claudeSession } = setup();
+    const cursorRuntime = new FakeSessionRuntimePort();
+    const service = new SessionService(
+      base,
+      { claude: claudeSession, cursor: cursorRuntime },
+      embeddedBrowser,
+      WORKSPACE,
+      { workspaceService: { get: async (id: string) => ({ id, name: 'W', rootPath: '/repos/ws', createdAt: '' }) }, activeWorkspace: null, homedir: '/home/u' },
+      fs,
+      { bridge: new FakeAgentBridge() },
+    );
+    await service.spawn({ kind: 'personal' }, 'cursor', { name: 'commit' });
+    expect(cursorRuntime.spawnCalls[0]?.opts.initialPrompt).toBe('/air-commit');
+  });
+
+  it.each([
+    ['the CLI cannot load the plugin', new FakeAgentBridge(), false],
+    ['there is no bridge', undefined, true],
+  ])('sends the skill text when %s', async (_why, bridge, plugin) => {
+    const { service, claudeSession } = setup(bridge ? { bridge } : {});
+    claudeSession.plugin = plugin;
+    await service.spawn(workspaceAnchor, 'claude', { name: 'commit' });
+    expect(claudeSession.spawnCalls[0]?.opts.initialPrompt).toMatch(/^Prepare one commit/);
+  });
+
+  it.each([
+    ['resume', async (service: SessionService, id: string) => { service.kill(id); await service.resume(id); }],
+    ['the browser toggle', async (service: SessionService, id: string) => { await service.setBrowserEnabled(id, true); }],
+  ])('does not run the skill again on %s', async (_when, act) => {
+    const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+    const session = await service.spawn(workspaceAnchor, 'claude', { name: 'commit' });
+    await act(service, session.sessionId);
+    expect(claudeSession.spawnCalls).toHaveLength(2);
+    expect(claudeSession.spawnCalls[1]?.opts.initialPrompt).toBeUndefined();
+  });
+
+  it('does not run the skill again after /clear, and the new session is Untitled', async () => {
+    const signals = new FakeSessionSignalPort();
+    const { service, claudeSession } = setup({ bridge: new FakeAgentBridge(), signals });
+    const session = await service.spawn(workspaceAnchor, 'claude', { name: 'commit' });
+    const replaced = new Promise<string>((resolve) => service.onReplaced((_old, next) => resolve(next.label)));
+    signals.emit(session.sessionId, { event: 'session-start', payload: { source: 'clear' } });
+    await expect(replaced).resolves.toBe('Untitled');
+    expect(claudeSession.spawnCalls[1]?.opts.initialPrompt).toBeUndefined();
+  });
+
+  it('refuses a skill on LM Studio and on an entity anchor', async () => {
+    const { service, claudeSession } = setup();
+    await expect(service.spawn(workspaceAnchor, 'lmstudio', { name: 'commit' })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(service.spawn(entityAnchor('urn:skill:foo'), 'claude', { name: 'commit' })).rejects.toMatchObject({ kind: 'validation' });
+    expect(claudeSession.spawnCalls).toEqual([]);
+  });
+
   it('shows needs-input with attention review while a review is pending', async () => {
     const { bridge, id, now, tool } = await start();
     tool();
@@ -1650,5 +1712,74 @@ describe('SessionService agent plugin and review', () => {
     const replaced = new Promise<boolean | undefined>((resolve) => service.onReplaced((_old, next) => resolve(next.reviewEnabled)));
     signals.emit(id, { event: 'session-start', payload: { source: 'clear' } });
     await expect(replaced).resolves.toBe(false);
+  });
+});
+
+describe('SessionService commit draft', () => {
+  const anchor: SessionAnchor = { kind: 'workspace', workspaceId: 'w1' };
+  const start = async (background = true) => {
+    const signals = new FakeSessionSignalPort();
+    const context = setup({ signals });
+    const session = await context.service.spawn(anchor, 'claude', { name: 'commit', ...(background ? { background: true } : {}) });
+    const draft = () => context.service.status(session.sessionId)?.commitDraft;
+    const emit = (event: 'working' | 'idle') => signals.emit(session.sessionId, { event });
+    return { ...context, session, draft, emit };
+  };
+
+  it('is generating until the message is proposed', async () => {
+    const { service, session, draft, emit } = await start();
+    expect(draft()).toEqual({ background: true, state: 'generating' });
+    emit('working');
+    expect(service.proposeCommit(session.sessionId, '  feat: x\n')).toMatchObject({ ok: true });
+    emit('idle');
+    expect(draft()).toEqual({ background: true, state: 'ready', message: 'feat: x' });
+  });
+
+  it('needs the user when a turn ends without a message, and generates again once they answer', async () => {
+    const { draft, emit } = await start();
+    emit('working');
+    emit('idle');
+    expect(draft()?.state).toBe('needs-you');
+    emit('working');
+    expect(draft()?.state).toBe('generating');
+  });
+
+  it('is not created for a skill started in a tab', async () => {
+    const { draft } = await start(false);
+    expect(draft()).toBeUndefined();
+  });
+
+  it('takes a proposal typed in any session, and dismissing it keeps that session running', async () => {
+    const { service } = setup();
+    const { sessionId } = await service.spawn(anchor);
+    service.proposeCommit(sessionId, 'fix: y');
+    expect(service.status(sessionId)?.commitDraft).toEqual({ background: false, state: 'ready', message: 'fix: y' });
+    service.dismissCommitDraft(sessionId);
+    expect(service.status(sessionId)).toMatchObject({ status: 'running' });
+    expect(service.status(sessionId)?.commitDraft).toBeUndefined();
+  });
+
+  it('ends the background session once its draft is dismissed', async () => {
+    const { service, session } = await start();
+    service.proposeCommit(session.sessionId, 'fix: y');
+    service.dismissCommitDraft(session.sessionId);
+    expect(service.status(session.sessionId)).toMatchObject({ status: 'exited' });
+    expect(service.status(session.sessionId)?.commitDraft).toBeUndefined();
+  });
+
+  it('drops a draft that will never get a message, and keeps a proposed one', async () => {
+    const pending = await start();
+    pending.claudeSession.simulateExit(pending.session.sessionId, 0);
+    expect(pending.draft()).toBeUndefined();
+    const ready = await start();
+    ready.service.proposeCommit(ready.session.sessionId, 'fix: y');
+    ready.claudeSession.simulateExit(ready.session.sessionId, 0);
+    expect(ready.draft()?.message).toBe('fix: y');
+  });
+
+  it.each([['', true], [42, true], ['fix', false]])('refuses %j (running: %s)', async (message, running) => {
+    const { service, session } = await start();
+    if (!running) service.kill(session.sessionId);
+    expect(service.proposeCommit(session.sessionId, message)).toMatchObject({ ok: false });
   });
 });

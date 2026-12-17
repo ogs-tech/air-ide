@@ -77,6 +77,15 @@ describe('McpRuntimeCollector', () => {
     },
   );
 
+  it('never reports the app’s own server, which only runs inside a session', async () => {
+    const { runtime, collector } = setup();
+    runtime.seedRuntimeLogs([
+      { server: 'plugin:air:ide', state: 'error' },
+      { server: 'plugin-air-ide', state: 'error' },
+    ]);
+    expect(await collector.collect()).toEqual([]);
+  });
+
   it('ignores logs left by a plugin that is not installed, keeping those of an installed one', async () => {
     const { runtime, collector } = setup(['plugin-figma-figma']);
     runtime.seedRuntimeLogs([

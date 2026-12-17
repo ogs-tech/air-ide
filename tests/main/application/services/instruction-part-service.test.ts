@@ -202,6 +202,24 @@ describe('InstructionPartService.rename', () => {
   });
 });
 
+describe('InstructionPartService.mainPath', () => {
+  const main = (dataDir: string): string => fileIn(dataDir, 'instructions');
+
+  it('gives each open level its own file, without creating it', async () => {
+    expect(service().mainPath(personalLevel)).toBe(main(globalDataDir));
+    expect(service().mainPath(workspaceLevel)).toBe(main(apiDir()));
+    await expect(readdir(apiDir())).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const multi: Workspace = { ...api, extraFolders: [other.rootPath] };
+    expect(service({ workspace: multi }).mainPath({ scope: 'workspace', folder: other.rootPath })).toBe(main(webDir()));
+    expect(service({ workspace: multi }).mainPath(workspaceLevel)).toBe(main(join(home, '.air-ide', 'workspaces', 'ws-api', 'data')));
+  });
+
+  it('refuses a level that is not open', () => {
+    expect(() => service({ workspace: null }).mainPath(workspaceLevel)).toThrow(expect.objectContaining({ kind: 'validation' }));
+  });
+});
+
 describe('InstructionPartService.delete and brokenReferences', () => {
   it('deletes the file', async () => {
     await put(apiDir(), 'a', '# a\n');

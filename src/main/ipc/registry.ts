@@ -34,6 +34,7 @@ import { DomainError } from '../domain/errors.js';
 import type { Settings } from '../../shared/settings.js';
 import type { IpcHandlers } from './dispatcher.js';
 import { buildPluginHandlers } from './plugin-handlers.js';
+import { buildAgentPluginHandlers } from './agent-plugin-handlers.js';
 import { buildCredentialsHandlers } from './credentials-handlers.js';
 import { buildSkillHandlers } from './skill-handlers.js';
 import { buildAgentHandlers } from './agent-handlers.js';
@@ -59,7 +60,6 @@ import { buildOpenEditorsHandlers } from './open-editors-handlers.js';
 import type { OpenEditorsService } from '../application/services/open-editors-service.js';
 import { buildGitHandlers } from './git-handlers.js';
 import { buildDesktopHandlers, type DesktopDeps } from './desktop-handlers.js';
-import type { CommitMessageService } from '../application/services/commit-message-service.js';
 import type { LaunchConfigService } from '../application/services/launch-config-service.js';
 import type { TerminalService } from '../application/services/terminal-service.js';
 import type { McpService } from '../application/services/mcp-service.js';
@@ -70,7 +70,6 @@ import { asLanguagePreference } from './_validators.js';
 export interface IpcDeps {
   settingsService: SettingsService;
   gitService: GitService;
-  commitMessageService: CommitMessageService;
   adapterManager: AdapterManager;
   dialogPort: DialogPort;
   pluginService: PluginService;
@@ -132,7 +131,6 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
   const {
     settingsService,
     gitService,
-    commitMessageService,
     adapterManager,
     dialogPort,
     pluginService,
@@ -282,6 +280,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
 
 
     ...buildPluginHandlers(pluginService),
+    ...buildAgentPluginHandlers(),
     ...buildCredentialsHandlers(credentialStore),
     ...buildSkillHandlers(skillService),
     ...buildAgentHandlers(agentService),
@@ -317,7 +316,7 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     ...buildLaunchConfigHandlers(launchConfigService, terminalService),
     ...buildTerminalHandlers(terminalService),
     ...buildOpenEditorsHandlers(openEditorsService),
-    ...buildGitHandlers(gitService, commitMessageService),
+    ...buildGitHandlers(gitService),
     ...buildDesktopHandlers(desktop),
   };
 }

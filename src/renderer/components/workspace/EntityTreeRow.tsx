@@ -8,7 +8,11 @@ import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
 import { callIpc } from '../../lib/ipc.js';
 import { blankCustomization } from '../../lib/blank-customization.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
-import type { Agent, Skill } from '../../../shared/entity.js';
+import { isAppSource, type Agent, type Skill } from '../../../shared/entity.js';
+import { useAppSkillChannel } from '../../hooks/use-run-channels.js';
+import { startAppSkill } from '../../lib/app-skill-starter.js';
+import type { AppSkillName } from '../../../shared/app-skills.js';
+import { AGENT_PLUGIN_NAME } from '../../../shared/ide-bridge.js';
 
 interface LocalScope {
   scope: 'workspace';
@@ -46,7 +50,8 @@ interface EntityTreeRowProps {
 
 /**
  * One skill or agent of the tree; its menu comes from the kind registry. A plugin's is read-only (Visualizar), tagged
- * with the plugin; a Global one seen from a workspace is editable like any other.
+ * with the plugin; a Global one seen from a workspace is editable like any other. An app skill (`air`) opens its page,
+ * and its "Nova sessão" runs it.
  */
 export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps): React.ReactElement | null {
   const invalidate = useInvalidateCustomization();
@@ -54,10 +59,18 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
   const setEnabled = useSetEntityEnabled();
   const installOver = useInstallOver(item);
   const rowMenu = useRowContextMenu<Skill | Agent>();
+  const skillChannel = useAppSkillChannel();
   const { entity } = item;
   if (entity.kind !== 'skill' && entity.kind !== 'agent') return null;
   const { kind, value } = entity;
   const fromPlugin = value.source.kind === 'plugin';
+  const fromApp = isAppSource(value.source);
+  // A draft `@path` would resolve the name to the user's own skill, so an app skill's new session runs the skill.
+  const newSession = fromApp
+    ? skillChannel
+      ? () => startAppSkill({ name: value.name as AppSkillName })
+      : undefined
+    : handlers.onNewAction && ((target: Skill | Agent) => handlers.onNewAction?.(kind, target));
 
   // Hidden at once; the list's undo toast runs the delete when its window ends (errors surface there).
   const handleDelete = (target: Skill | Agent): void =>
@@ -71,7 +84,7 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
     });
 
   const target = rowMenu.state?.target;
-  const { onPreview, onNewAction } = handlers;
+  const { onPreview } = handlers;
   const actions = target
     ? toRowActions(
         customizationMenu({
@@ -81,7 +94,7 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
           detected: false,
           canInstallOver: installOver.available,
           hasUndo: false,
-          newAction: onNewAction !== undefined,
+          newAction: newSession !== undefined,
         }),
         {
           ...(onPreview ? { open: () => onPreview(target) } : {}),
@@ -89,12 +102,12 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
           toggle: () => setEnabled.mutate({ urn: target.urn, enabled: target.enabled === false }),
           delete: () => handleDelete(target),
           installOver: installOver.run,
-          ...(onNewAction ? { 'new-action': () => onNewAction(kind, target) } : {}),
+          ...(newSession ? { 'new-action': () => newSession(target) } : {}),
         },
       )
     : [];
   const open = (): void => {
-    if (fromPlugin) onPreview?.(value);
+    if (fromPlugin && !fromApp) onPreview?.(value);
     else handlers.onEdit(kind, value, false);
   };
 
@@ -108,7 +121,7 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
         mutedStyle={rowMutedStyle(item)}
         onClick={open}
         onContextMenu={(e) => rowMenu.openMenu(e, value)}
-        badge={<RowSignal item={item} usage={{ kind, name: value.name }} anchorUrn={value.urn} />}
+        badge={<RowSignal item={item} usage={{ kind, name: fromApp ? `${AGENT_PLUGIN_NAME}:${value.name}` : value.name }} anchorUrn={value.urn} />}
       />
       <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={actions} />
       {installOver.toast}

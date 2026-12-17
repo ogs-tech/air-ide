@@ -1,4 +1,4 @@
-/** A three-tool MCP server over newline-delimited JSON-RPC. Every request gets a response: a silent one hangs the CLI. */
+/** A small MCP server over newline-delimited JSON-RPC. Every request gets a response: a silent one hangs the CLI. */
 import { AGENT_PLUGIN_SERVER, type ToolAnswer } from '../../shared/ide-bridge.js';
 
 const DEFAULT_PROTOCOL = '2025-06-18';
@@ -24,6 +24,15 @@ const TOOLS = [
         line: { type: 'integer', minimum: 1 },
       },
       required: ['path'],
+    },
+  },
+  {
+    name: 'propose_commit',
+    description: 'Put a proposed commit message in the AIR IDE commit box, where the user reviews it and commits. Does not commit.',
+    inputSchema: {
+      type: 'object',
+      properties: { message: { type: 'string', description: 'The full commit message: subject, then a blank line and the body if it needs one.' } },
+      required: ['message'],
     },
   },
 ];

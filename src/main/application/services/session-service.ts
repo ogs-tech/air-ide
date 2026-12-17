@@ -9,8 +9,11 @@ import type { EntityService } from './entity-service.js';
 import type { AgentBridge, ReviewOutcome } from './review-service.js';
 import type { PendingReview } from '../../../shared/review.js';
 import type { BridgeChannel } from '../../../shared/ide-bridge.js';
+import { APP_SKILL_LABEL, type SessionSkill } from '../../../shared/app-skills.js';
+import { agentSkillPrompt } from '../agent-skills.js';
 import type { SessionSignalPort } from '../ports/session-signal-port.js';
 import { applyActivityChange, applyReviewHold, detectCursorApprovalPrompt, interpretSignal, isAnswerInput, type ActivityChange } from '../session-activity.js';
+import type { ToolAnswer } from '../../../shared/ide-bridge.js';
 import type { ConversationTarget, SessionRuntimePort } from '../ports/session-runtime-port.js';
 import type { EmbeddedBrowserPort } from '../ports/embedded-browser-port.js';
 import type { WorkspaceService } from './workspace-service.js';
@@ -27,6 +30,11 @@ import { CLEAR_COMMANDS, ClearCommandDetector } from '../session-clear-detector.
 
 /** What the session label starts as for a workspace / Início session, until the CLI names the conversation. */
 export const UNTITLED_LABEL = 'Untitled';
+
+interface LaunchOptions {
+  review?: boolean | undefined;
+  skill?: SessionSkill;
+}
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
@@ -186,6 +194,8 @@ export class SessionService {
   private markExited(session: SessionSnapshot): void {
     session.status = 'exited';
     session.endedAt = Date.now();
+    // A message already proposed stays usable; one that will never come does not.
+    if (session.commitDraft && session.commitDraft.state !== 'ready') delete session.commitDraft;
     delete session.pendingReviews;
     this.bridge?.end(session.sessionId);
     this.clearActivity(session);
@@ -222,9 +232,42 @@ export class SessionService {
     const session = this.sessions.get(sessionId);
     if (!session || session.status !== 'running') return;
     const reviews = session.pendingReviews;
+    const before = session.activity;
     const changed =
       reviews && change.activity !== 'needs-input' ? this.holdForReview(session, reviews, change) : applyActivityChange(session, change, Date.now());
-    if (changed) this.announceActivity(sessionId);
+    if (this.followCommitDraft(session, before) || changed) this.announceActivity(sessionId);
+  }
+
+  /** Until the message arrives, the draft mirrors the turn: a turn that ends without one is waiting on the user. */
+  private followCommitDraft(session: SessionSnapshot, before: SessionSnapshot['activity']): boolean {
+    const draft = session.commitDraft;
+    if (!draft || draft.state === 'ready') return false;
+    let state = draft.state;
+    if (session.activity === 'working') state = 'generating';
+    else if (session.activity === 'needs-input' || (session.activity === 'idle' && before === 'working')) state = 'needs-you';
+    if (state === draft.state) return false;
+    session.commitDraft = { ...draft, state };
+    return true;
+  }
+
+  /** The `commit` skill handing over its message (the plugin's `propose_commit` tool). */
+  proposeCommit(sessionId: string, message: unknown): ToolAnswer {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.status !== 'running') return { ok: false, error: 'This session is not running in AIR IDE.' };
+    if (typeof message !== 'string' || message.trim() === '') return { ok: false, error: "'message' is required." };
+    session.commitDraft = { background: session.commitDraft?.background ?? false, state: 'ready', message: message.trim() };
+    this.announceActivity(sessionId);
+    return { ok: true, text: 'The message is in the commit box of AIR IDE. The user reviews it and commits there; do not run git commit.' };
+  }
+
+  /** The draft was used or thrown away. Ends the session the ✦ started for it. */
+  dismissCommitDraft(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    const draft = session?.commitDraft;
+    if (!session || !draft) return;
+    delete session.commitDraft;
+    if (draft.background) this.kill(sessionId);
+    this.announceActivity(sessionId);
   }
 
   private announceActivity(sessionId: string): void {
@@ -326,8 +369,11 @@ export class SessionService {
     return { ...session, outputBuffer: (this.outputBuffers.get(session.sessionId) ?? []).join('') };
   }
 
-  async spawn(anchor: SessionAnchor, harness: ChannelId = 'claude'): Promise<SessionSnapshotWithOutput> {
-    if (anchor.kind !== 'entity') return this.launch(randomUUID(), anchor, harness);
+  async spawn(anchor: SessionAnchor, harness: ChannelId = 'claude', skill?: SessionSkill): Promise<SessionSnapshotWithOutput> {
+    if (skill && (anchor.kind === 'entity' || (harness !== 'claude' && harness !== 'cursor'))) {
+      throw new DomainError('validation', 'A skill can only start a new Claude or Cursor session', { harness, skill: skill.name });
+    }
+    if (anchor.kind !== 'entity') return this.launch(randomUUID(), anchor, harness, skill ? { skill } : {});
 
     const sessionId = sessionAnchorKey(anchor);
     const existing = this.sessions.get(sessionId);
@@ -371,7 +417,7 @@ export class SessionService {
         existing.harness,
         existing.cwd,
         { mode: 'resume', conversationId: existing.conversationId },
-        existing.reviewEnabled,
+        { review: existing.reviewEnabled },
       );
       this.setReviewState(existing, reviewEnabled);
       existing.status = 'running';
@@ -449,8 +495,8 @@ export class SessionService {
     sessionId: string,
     anchor: SessionAnchor,
     requested: ChannelId,
-    /** The review switch of the session this one replaces. */
-    inheritedReview?: boolean,
+    /** `review` is the switch of the session this one replaces; `skill` starts a brand-new conversation with it. */
+    { review: inheritedReview, skill }: LaunchOptions = {},
   ): Promise<SessionSnapshotWithOutput> {
     const { cwd, label, folders } = await this.resolveAnchor(anchor);
     if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
@@ -459,7 +505,8 @@ export class SessionService {
     // is the anchor key, so reopening an exited one reuses the same slot.
     // `workspace`/`personal` arrive with a freshly minted sessionId every time.
     const previous = this.sessions.get(sessionId);
-    const finalLabel = previous?.label ?? (anchor.kind === 'entity' ? label : UNTITLED_LABEL);
+    const newLabel = skill ? APP_SKILL_LABEL[skill.name] : UNTITLED_LABEL;
+    const finalLabel = previous?.label ?? (anchor.kind === 'entity' ? label : newLabel);
     // Reopening keeps the conversation it already had; a genuinely new
     // session names a brand-new one. Either way the id is known before the
     // process starts, so the transcript can be matched to the session.
@@ -472,7 +519,7 @@ export class SessionService {
       harness,
       cwd,
       { mode: previous ? 'resume' : 'start', conversationId },
-      previous?.reviewEnabled ?? inheritedReview,
+      { review: previous?.reviewEnabled ?? inheritedReview, ...(skill ? { skill } : {}) },
     );
 
     const session: SessionSnapshot = {
@@ -490,6 +537,7 @@ export class SessionService {
       browserEnabled: previous?.browserEnabled ?? false,
     };
     this.setReviewState(session, reviewEnabled);
+    if (skill?.name === 'commit' && skill.background) session.commitDraft = { background: true, state: 'generating' };
     this.sessions.set(sessionId, session);
     this.startActivity(session);
     return this.withOutput(session);
@@ -524,7 +572,7 @@ export class SessionService {
     harness: ChannelId,
     cwd: string,
     conversation: ConversationTarget,
-    review: boolean = true,
+    { review = true, skill }: LaunchOptions = {},
   ): Promise<boolean | undefined> {
     const mcpConfigPath = this.browserMcpConfigPaths.get(sessionId);
     const addDirs = this.sessionFolders.get(sessionId);
@@ -543,6 +591,8 @@ export class SessionService {
         ...(addDirs ? { addDirs } : {}),
         ...(signalFile ? { signalFile } : {}),
         ...(plugin ? { plugin } : {}),
+        // `spawn` only lets a skill through for the two channels that have one.
+        ...(skill ? { initialPrompt: agentSkillPrompt(harness as BridgeChannel, skill, plugin !== undefined) } : {}),
       });
       return plugin ? review : undefined;
     } catch (err) {
@@ -593,7 +643,7 @@ export class SessionService {
     const old = this.sessions.get(oldSessionId);
     if (!old || !this.isReplaceable(oldSessionId)) return;
     this.kill(oldSessionId);
-    const next = await this.launch(randomUUID(), old.anchor, old.harness, old.reviewEnabled);
+    const next = await this.launch(randomUUID(), old.anchor, old.harness, { review: old.reviewEnabled });
     for (const listener of this.replacedListeners) listener(oldSessionId, next);
   }
 
@@ -732,7 +782,7 @@ export class SessionService {
           session.harness,
           session.cwd,
           { mode: 'resume', conversationId: session.conversationId },
-          session.reviewEnabled,
+          { review: session.reviewEnabled },
         );
         this.setReviewState(session, reviewEnabled);
         this.startActivity(session);

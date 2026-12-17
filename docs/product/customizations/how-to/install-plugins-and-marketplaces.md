@@ -40,6 +40,10 @@ delete its cached clone. Removing a marketplace does not uninstall plugins alrea
    the default branch.
 3. Click **Importar**.
 
+## The app's own plugin
+
+**Plugins** always lists **AIR · Do app**: the skills (`commit`, `instructions`), the MCP server and the review hook the app adds to the sessions it starts. It is read-only, has no menu and writes nothing to `~/.claude` or `~/.cursor`. Open a skill to read it; **Nova sessão** on `commit` runs it.
+
 ## Manage installed plugins
 
 The **Plugins** group (after Skills, Agents, MCP and Hooks) has one row per plugin: its name and version, then only

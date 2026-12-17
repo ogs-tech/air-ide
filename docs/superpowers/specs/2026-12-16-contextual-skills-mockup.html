@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugin AIR: como listar</title>
+<style>
+  @font-face { font-family:"Space Grotesk"; font-weight:400; src:url("../../../node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-400-normal.woff2"); }
+  @font-face { font-family:"Space Grotesk"; font-weight:600; src:url("../../../node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff2"); }
+  @font-face { font-family:"JetBrains Mono"; font-weight:400; src:url("../../../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2"); }
+  /* Values copied from src/renderer/tokens.ts */
+  :root { --ink:#142036; --sec:#5A6573; --canvas:#F7F4EE; --paper:#fff; --rail:#F2EEE5; --input:#FBFAF6; --line:rgba(20,32,54,.11); --azul:#3D5CC2; --on:#fff; --verde:#0E7D44; }
+  [data-theme=dark] { --ink:#F2EEE5; --sec:#9AA0A8; --canvas:#0F1828; --paper:#16223A; --rail:#1B2944; --input:#16223A; --line:rgba(255,255,255,.08); --azul:#8DA3F0; --on:#0F1828; --verde:#3FB97A; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 28px 56px; background:var(--canvas); color:var(--ink); font:14px/1.45 "Space Grotesk",sans-serif; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:17px; margin:0; } p { margin:0; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+  button:focus-visible { outline:2px solid var(--azul); outline-offset:1px; }
+  .intro { color:var(--sec); max-width:76ch; }
+  .controls { display:flex; flex-wrap:wrap; gap:16px; margin:16px 0 22px; align-items:center; }
+  .seg { display:inline-flex; background:var(--rail); border-radius:10px; padding:3px; }
+  .seg button { padding:5px 12px; border-radius:7px; } .seg button[aria-pressed=true] { background:var(--paper); font-weight:600; }
+  .options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:28px; align-items:start; }
+  .rec { color:var(--verde); font-weight:600; font-size:13px; } .lead { color:var(--sec); margin:4px 0 14px; min-height:62px; }
+  .card { background:var(--paper); border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-bottom:14px; }
+  .head { padding:9px 12px; border-bottom:1px solid var(--line); font-weight:600; font-size:13px; display:flex; gap:6px; }
+  .head span, .num { color:var(--sec); font-weight:400; font-size:12px; }
+  .tree { padding:6px; }
+  .row { min-height:26px; display:flex; align-items:center; gap:6px; border-radius:6px; font-size:13px; padding-right:8px; }
+  .row.sel { background:var(--rail); } .row i { width:14px; flex:none; font-style:normal; color:var(--sec); text-align:center; font-size:10px; }
+  .row b { flex:1; font-weight:400; } .row.g b { font-size:12px; font-weight:600; color:var(--sec); }
+  .d0{padding-left:6px}.d1{padding-left:26px}.d2{padding-left:46px}.d3{padding-left:66px}
+  .tag { font-size:12px; color:var(--sec); }
+  .menu { border-top:1px solid var(--line); background:var(--input); padding:8px 12px; font-size:12.5px; color:var(--sec); }
+  .menu strong { color:var(--ink); font-weight:600; }
+  .ph { padding:12px 14px 10px; border-bottom:1px solid var(--line); display:grid; gap:8px; }
+  .line { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .grow { flex:1; }
+  .title { font-weight:600; font-size:16px; } .muted { color:var(--sec); font-size:13px; }
+  .chip { border:1px solid var(--line); border-radius:99px; padding:1px 9px; font-size:12px; } .path { font:12px "JetBrains Mono",monospace; color:var(--sec); }
+  .note { background:var(--rail); border-radius:10px; padding:8px 11px; font-size:13px; }
+  .link { color:var(--azul); padding:0; font-weight:600; }
+  pre { margin:0; padding:12px 14px; font:12px/1.6 "JetBrains Mono",monospace; white-space:pre-wrap; min-height:236px; } pre.ro { color:var(--sec); }
+  .own { border-top:1px solid var(--line); padding:12px 14px; } .own label { font-weight:600; font-size:13px; display:block; margin-bottom:6px; }
+  .field { background:var(--input); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:12px/1.6 "JetBrains Mono",monospace; min-height:54px; }
+  .foot { display:flex; align-items:center; justify-content:flex-end; gap:12px; border-top:1px solid var(--line); padding:8px 14px; font-size:12px; color:var(--sec); min-height:47px; }
+  .btn { background:var(--azul); color:var(--on); border-radius:6px; padding:5px 12px; font-weight:600; font-size:13px; } .btn.off { background:var(--rail); color:var(--sec); }
+  dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:5px 10px; font-size:13px; } dt { font-weight:600; } dd { margin:0; color:var(--sec); }
+</style>
+</head>
+<body>
+<h1>Plugin AIR: como listar</h1>
+<p class="intro">A lista como aparece no Início. Dentro de um workspace, o mesmo conteúdo fica na seção Global.</p>
+<div class="controls"><div class="seg"><button data-v="light" aria-pressed="true">Claro</button><button data-v="dark" aria-pressed="false">Escuro</button></div></div>
+<div class="options">
+<section><h2>A. Em Plugins</h2><span class="rec">Recomendado</span><p class="lead">AIR é mais um plugin, aberto do mesmo jeito que os outros. A etiqueta diz que ele vem com o app.</p>
+<div class="card"><div class="head">Customizações</div><div class="tree">
+<div class="row d0 g"><i>▼</i><b>Skills</b><span class="num">1</span></div>
+<div class="row d1"><i></i><b>review-pr</b></div>
+<div class="row d0 g"><i>▼</i><b>Plugins</b><span class="num">2</span></div>
+<div class="row d1"><i>▼</i><b>AIR</b><span class="tag">Do app</span></div>
+<div class="row d2 g"><i>▼</i><b>Skills</b><span class="num">2</span></div>
+<div class="row d3 sel"><i></i><b>commit</b></div>
+<div class="row d3"><i></i><b>instructions</b></div>
+<div class="row d2 g"><i>▶</i><b>MCP</b><span class="num">1</span></div>
+<div class="row d2 g"><i>▶</i><b>Hooks</b><span class="num">1</span></div>
+<div class="row d1"><i>▶</i><b>superpowers <span class="num">7.0.2</span></b></div>
+</div></div><dl><dt>Ganha</dt><dd>Nada novo para aprender: o plugin aparece como plugin, com tudo o que traz.</dd><dt>Custa</dt><dd>As skills ficam a dois cliques, dentro de AIR.</dd></dl></section>
+<section><h2>B. Seção própria</h2><span class="rec">&nbsp;</span><p class="lead">Um grupo AIR no fim da lista, separado do que você criou ou instalou.</p>
+<div class="card"><div class="head">Customizações</div><div class="tree">
+<div class="row d0 g"><i>▼</i><b>Skills</b><span class="num">1</span></div>
+<div class="row d1"><i></i><b>review-pr</b></div>
+<div class="row d0 g"><i>▼</i><b>Plugins</b><span class="num">1</span></div>
+<div class="row d1"><i>▶</i><b>superpowers <span class="num">7.0.2</span></b></div>
+<div class="row d0 g"><i>▼</i><b>AIR, do app</b><span class="num">4</span></div>
+<div class="row d1 g"><i>▼</i><b>Skills</b><span class="num">2</span></div>
+<div class="row d2 sel"><i></i><b>commit</b></div>
+<div class="row d2"><i></i><b>instructions</b></div>
+<div class="row d1 g"><i>▶</i><b>MCP</b><span class="num">1</span></div>
+<div class="row d1 g"><i>▶</i><b>Hooks</b><span class="num">1</span></div>
+</div></div><dl><dt>Ganha</dt><dd>Fica mais visível e separa bem o que é seu.</dd><dt>Custa</dt><dd>Uma seção permanente para algo em que você raramente mexe.</dd></dl></section>
+<section><h2>C. Junto das suas skills</h2><span class="rec">&nbsp;</span><p class="lead">As skills do AIR entram no grupo Skills, com etiqueta. MCP e hook também, cada um no seu grupo.</p>
+<div class="card"><div class="head">Customizações</div><div class="tree">
+<div class="row d0 g"><i>▼</i><b>Skills</b><span class="num">3</span></div>
+<div class="row d1 sel"><i></i><b>commit</b><span class="tag">AIR</span></div>
+<div class="row d1"><i></i><b>instructions</b><span class="tag">AIR</span></div>
+<div class="row d1"><i></i><b>review-pr</b></div>
+<div class="row d0 g"><i>▼</i><b>MCP</b><span class="num">1</span></div>
+<div class="row d1"><i></i><b>ide</b><span class="tag">AIR</span></div>
+<div class="row d0 g"><i>▼</i><b>Hooks</b><span class="num">1</span></div>
+<div class="row d1"><i></i><b>PreToolUse</b><span class="tag">AIR</span></div>
+<div class="row d0 g"><i>▼</i><b>Plugins</b><span class="num">1</span></div>
+<div class="row d1"><i>▶</i><b>superpowers <span class="num">7.0.2</span></b></div>
+</div></div><dl><dt>Ganha</dt><dd>As skills ficam à vista, a um clique.</dd><dt>Custa</dt><dd>Quebra a regra atual de que itens de plugin só aparecem dentro do plugin.</dd></dl></section>
+</div>
+<h2 style="margin:36px 0 4px">Ao clicar em commit, nas três opções</h2>
+<p class="intro" style="margin-bottom:14px">Abre somente leitura. O menu da skill tem Visualizar e Nova sessão. AIR não tem menu: não se desativa nem se remove.</p>
+<div class="card" style="max-width:760px"><div class="ph">
+<div class="line"><span class="title">commit</span><span class="muted">Skill</span><span class="grow"></span><span class="chip">Arquivo | Visualizar</span></div>
+<div class="note">Esta skill vem com o app e é somente leitura.</div>
+<div class="line"><span class="chip">Plugin AIR</span><span class="path">skills/commit/SKILL.md</span></div></div>
+<pre>---
+name: commit
+description: Commit the staged changes
+disable-model-invocation: true
+---
+
+1. Read the staged diff.
+2. Follow the project's commit convention.
+3. Propose a message.
+4. Commit only after an explicit yes.</pre></div>
+<script>
+  document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => {
+    document.documentElement.dataset.theme = b.dataset.v;
+    document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  }; });
+</script>
+</body>
+</html>

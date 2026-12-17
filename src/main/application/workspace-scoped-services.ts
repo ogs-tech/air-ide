@@ -49,9 +49,6 @@ import { WORKSPACE_REGISTRY_SCHEMA_VERSION, workspaceFolders } from '../../share
 import { projectWorkspacePath, workspaceHomePath } from '../../shared/brand-paths.js';
 import { DetectionService } from './services/detection-service.js';
 import { GitService } from './services/git-service.js';
-import type { ConventionSourcePort } from './ports/convention-source-port.js';
-import type { CommitMessageGeneratorPort } from './ports/commit-message-generator-port.js';
-import { CommitMessageService } from './services/commit-message-service.js';
 
 export interface WorkspaceScopedSharedDeps {
   clock: ClockPort;
@@ -69,8 +66,6 @@ export interface WorkspaceScopedSharedDeps {
   launchConfigReaderPort: LaunchConfigReaderPort;
   terminalPort: TerminalPort;
   repoGitPort: RepoGitPort;
-  conventionSourcePort: ConventionSourcePort;
-  commitMessageGeneratorFor: (root: string) => CommitMessageGeneratorPort;
 }
 
 export interface WorkspaceScopedServices {
@@ -92,7 +87,6 @@ export interface WorkspaceScopedServices {
   terminalService: TerminalService;
   openEditorsService: OpenEditorsService;
   gitService: GitService;
-  commitMessageService: CommitMessageService;
 }
 
 /** The workspace a graph is built for, with its already-bootstrapped `<rootPath>/.air-ide`. */
@@ -118,7 +112,6 @@ export function buildWorkspaceScopedServices(
     pluginProvenance, pluginService, claudeRuntimeReader,
     sessionTranscriptPort, fileWatcherPort,
     launchConfigReaderPort, terminalPort, repoGitPort,
-    conventionSourcePort, commitMessageGeneratorFor,
   } = shared;
 
   const globalDataDir = globalEntities.dataDir;
@@ -244,17 +237,11 @@ export function buildWorkspaceScopedServices(
   const openEditorsService = new OpenEditorsService(nodeFsAdapter, dataDir);
   // Its per-root mutation queues are dropped with the old graph on a switch.
   const gitService = new GitService(repoGitPort, { activeWorkspace });
-  const commitMessageService = new CommitMessageService(
-    repoGitPort,
-    conventionSourcePort,
-    commitMessageGeneratorFor,
-    { activeWorkspace },
-  );
 
   return {
     entityRepository, symlinkManager, fileMaterializer, adapterManager, gitIgnoreService, entityService, detectionService,
     skillService, agentService, instructionService, sessionHistoryService,
     healthService, entityWatchService, instructionPartService, launchConfigService, terminalService, openEditorsService,
-    gitService, commitMessageService,
+    gitService,
   };
 }

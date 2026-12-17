@@ -430,6 +430,42 @@ describe('PluginService', () => {
     });
   });
 
+  // ── the app's own plugin ────────────────────────────────────────────────────
+
+  describe('the app plugin', () => {
+    const AIR = pluginId('air');
+    const refusal = (operation: string) => ({ details: { origin: 'app', operation } });
+
+    it.each([
+      ['remove', () => service.remove(AIR, SCOPE)],
+      ['toggle', () => service.toggle(AIR, SCOPE, false)],
+      ['update', () => service.update(AIR, SCOPE)],
+      ['deleteOwned', () => service.deleteOwned(AIR, SCOPE)],
+      ['publish', () => service.publish({ id: AIR, scope: SCOPE, version: VERSION })],
+    ])('refuses to %s it, touching nothing', async (operation, run) => {
+      cache.seedMeta(SCOPE, { version: 2, plugins: [] });
+      const writeMeta = vi.spyOn(cache, 'writeMeta');
+      const mutate = vi.spyOn(settings, 'mutate');
+      const reach = [vi.spyOn(installer, 'uninstall'), vi.spyOn(author, 'delete'), vi.spyOn(publisher, 'publish')];
+
+      await expect(run()).rejects.toBeInstanceOf(OperationNotAllowedForOriginError);
+      await expect(run()).rejects.toMatchObject(refusal(operation));
+      for (const spy of [writeMeta, mutate, ...reach]) expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('leaves a real plugin that happens to be called air alone', async () => {
+      cache.seedMeta(SCOPE, { version: 2, plugins: [makeImportedEntry(AIR)] });
+      await service.toggle(AIR, SCOPE, false);
+      await service.remove(AIR, SCOPE);
+      expect(installer.uninstalled).toHaveLength(1);
+    });
+
+    it('is not an installed plugin', async () => {
+      cache.seedMeta(SCOPE, { version: 2, plugins: [] });
+      expect(await service.list(SCOPE)).toEqual([]);
+    });
+  });
+
   // ── get ─────────────────────────────────────────────────────────────────────
 
   describe('get', () => {

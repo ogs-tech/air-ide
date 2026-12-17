@@ -131,8 +131,6 @@ function buildShared(): WorkspaceScopedSharedDeps {
     launchConfigReaderPort: new FsLaunchConfigReader(),
     terminalPort: new FakeTerminalPort(),
     repoGitPort: new FakeRepoGitPort(),
-    conventionSourcePort: { list: async () => [], read: async () => null },
-    commitMessageGeneratorFor: () => ({ generate: async () => 'msg' }),
   };
 }
 

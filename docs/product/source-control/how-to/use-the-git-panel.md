@@ -73,14 +73,21 @@ Hover a row (or focus it with the keyboard) to get inline buttons: **+** stage, 
 
 ![The commit popover](../../../assets/screenshots/use-the-git-panel/04-commit-popover.png)
 
-### Generate the message with AI
+### Commit with AI
 
-Click **✦ Gerar** next to **Commit** to draft the message from the staged diff. It only fills the field — read and edit it, then commit yourself. If the field already has text, you are asked before it is replaced; after a generation the button reads **✦ Regerar**.
+Click **✦ Commit com IA** in the popover. A new session starts in that repository with the app's `commit` skill, **without opening a tab**, and the button shows what it is doing:
 
-- It runs your own `claude` CLI headless (`claude -p`), so `claude` must be on your `PATH`; otherwise the popover shows an inline error and leaves the field alone. There is no API key and nothing else leaves the machine.
-- It follows the **project's** commit convention, never your personal rules. In order, it adds up: commit sections of `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `docs/contributing*`; commitlint config or git's `commit.template`; and whether ≥ 60 % of the last 30 subjects are Conventional Commits. With none of those it imitates your last 10 subjects, and on an empty history it uses Conventional Commits.
-- **Gerar** is disabled with nothing staged, while **Amend** is ticked (the staged diff is not what an amend commits) and while a generation runs (**Commit** is disabled too). Generation takes a few seconds and times out after 60 s.
-- Very large diffs are cut at about 30,000 characters; lockfiles and generated files are listed by name only.
+| Button | Meaning |
+|---|---|
+| **Gerando… · Abrir** | The session is working. Click to watch it. |
+| **● Responder** | It is waiting for you: a question, a permission, or a turn that ended without a message. Click to open it. |
+| **✦ Gerar de novo** | The message is in the field. Edit it if you like, then click **Commit**. |
+
+When the message arrives, or the session stops to ask, a notice offers **Ver** or **Abrir**, and the **Commit** button keeps a mark. If you had already typed a message, it is kept and **✦ Usar sugestão** replaces it on request.
+
+- It reads what is staged (with nothing staged, it asks which files to include) and follows the **project's** commit convention. **The app makes the commit**, when you click **Commit**. The session then ends and stays in the history.
+- It runs in your own Claude session, or in Cursor when Claude is not available. With neither, the button is hidden.
+- To run it by hand in an open session, type `/air:commit` in Claude or `/air-commit` in Cursor. The proposed message lands in the same field.
 
 Your repository's Git hooks run. If one fails, the commit is aborted and the error shows the hook's
 output. Commits are made with your normal Git identity and config.

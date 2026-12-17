@@ -1,7 +1,8 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Box, Divider, Menu, MenuItem, Typography } from '@mui/material';
+import { Box, Divider, Menu, MenuItem } from '@mui/material';
 import { TreeGroupRow } from './TreeGroup.js';
+import { PluginItems } from './PluginItems.js';
 import { RowLabel, RowSignal, rowMuted, rowTestId } from './RowBadgeSlot.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import {
@@ -14,7 +15,6 @@ import {
 import { IpcCallError } from '../../lib/ipc.js';
 import { PublishPluginDialog } from '../../screens/plugins/PublishPluginDialog.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
-import { kindSpec } from '../../../shared/customization-kind.js';
 import type { PluginListItemIpc } from '../../../shared/plugin-ipc-types.js';
 import { invalidateHealth } from '../../hooks/use-health-report.js';
 import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
@@ -28,17 +28,6 @@ type PublishState = {
 
 function errorMessage(err: unknown): string {
   return err instanceof IpcCallError ? err.message : String(err);
-}
-
-/** The kinds a plugin can ship, in the tree's group order: its items are listed under one sub-header per kind. */
-const SHIPPED_KINDS = ['skill', 'agent', 'mcp', 'hook'] as const;
-type ShippedKind = (typeof SHIPPED_KINDS)[number];
-
-function groupByKind(items: readonly TreeItem[]): Array<{ kind: ShippedKind; items: TreeItem[] }> {
-  return SHIPPED_KINDS.map((kind) => ({
-    kind,
-    items: items.filter((i) => i.entity.kind === kind),
-  })).filter((g) => g.items.length > 0);
 }
 
 /** Only a plugin imported from a branch can be pulled again; one only Claude installed has no registry entry. */
@@ -82,7 +71,6 @@ export function PluginTreeRow({
   const [publishing, setPublishing] = useState<PublishState | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [userOpen, setUserOpen] = useState(false);
-  const [openKinds, setOpenKinds] = useState<ReadonlySet<ShippedKind>>(new Set());
   if (item.entity.kind !== 'plugin') return null;
   const plugin = item.entity.value;
   const children = item.entity.items;
@@ -118,14 +106,6 @@ export function PluginTreeRow({
     );
   };
   const claudeOnly = plugin.installedBy === 'claude';
-  const toggleKind = (kind: ShippedKind): void =>
-    setOpenKinds((prev) => {
-      const next = new Set(prev);
-      if (next.has(kind)) next.delete(kind);
-      else next.add(kind);
-      return next;
-    });
-
   return (
     <>
       <TreeGroupRow
@@ -162,32 +142,9 @@ export function PluginTreeRow({
           setMenuAt({ top: e.clientY, left: e.clientX });
         }}
       />
-      {open &&
-        renderChild &&
-        groupByKind(children).map((group) => {
-          const kindOpen = forceOpen || openKinds.has(group.kind);
-          return (
-            <Fragment key={group.kind}>
-              <TreeGroupRow
-                testId={`tree-plugin-kind-${plugin.id}-${group.kind}`}
-                depth={depth + 1}
-                heading
-                chevron={kindOpen ? 'expanded' : 'collapsed'}
-                onClick={() => toggleKind(group.kind)}
-                primary={kindSpec(group.kind).label}
-                badge={
-                  <Typography
-                    component="span"
-                    sx={{ flexShrink: 0, fontSize: '0.75rem', color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-                  >
-                    {group.items.length}
-                  </Typography>
-                }
-              />
-              {kindOpen && group.items.map((child) => renderChild(child, depth + 2))}
-            </Fragment>
-          );
-        })}
+      {renderChild && (
+        <PluginItems pluginKey={plugin.id} items={children} open={open} depth={depth} renderChild={renderChild} forceOpen={forceOpen} />
+      )}
 
       <Menu
         anchorReference="anchorPosition"

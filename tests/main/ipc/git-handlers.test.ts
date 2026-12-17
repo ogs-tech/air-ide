@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildGitHandlers } from '../../../src/main/ipc/git-handlers.js';
 import type { GitService } from '../../../src/main/application/services/git-service.js';
-import type { CommitMessageService } from '../../../src/main/application/services/commit-message-service.js';
 import { DomainError } from '../../../src/main/domain/errors.js';
 
 function setup() {
@@ -22,11 +21,9 @@ function setup() {
     createBranch: vi.fn().mockResolvedValue(undefined),
     removeWorktree: vi.fn().mockResolvedValue(undefined),
   };
-  const commitMessages = { generate: vi.fn().mockResolvedValue({ message: 'feat: x' }) };
   return {
     service,
-    commitMessages,
-    handlers: buildGitHandlers(service as unknown as GitService, commitMessages as unknown as CommitMessageService),
+    handlers: buildGitHandlers(service as unknown as GitService),
   };
 }
 
@@ -74,13 +71,6 @@ describe('git handlers', () => {
     await expect(handlers['git.commit']!({ message: 'm', amend: 'yes' })).rejects.toMatchObject({
       kind: 'validation',
     });
-  });
-
-  it('git.generateCommitMessage ignores params and passes the result and error kinds through', async () => {
-    const { commitMessages, handlers } = setup();
-    await expect(handlers['git.generateCommitMessage']!({})).resolves.toEqual({ message: 'feat: x' });
-    commitMessages.generate.mockRejectedValueOnce(new DomainError('not_found', 'Command not found: claude'));
-    await expect(handlers['git.generateCommitMessage']!(undefined)).rejects.toMatchObject({ kind: 'not_found' });
   });
 
   it('passes domain error kinds through', async () => {

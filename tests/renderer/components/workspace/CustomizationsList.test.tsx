@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { registerAppSkillStarter } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { CustomizationsList, type CustomizationsListProps } from '../../../../src/renderer/components/workspace/CustomizationsList.js';
 import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
 
@@ -347,6 +348,59 @@ describe('CustomizationsList — undoable delete', () => {
     await user.click(await screen.findByTestId('row-context-menu-delete'));
     unmount();
     await waitFor(() => expect(call).toHaveBeenCalledWith('skill.delete', { id: 'deploy', removeSymlinks: true }));
+  });
+});
+
+describe('CustomizationsList — AIR alone', () => {
+  it('still says there is no customization yet', async () => {
+    const app = { kind: 'plugin', pluginId: 'air', provenance: 'app' };
+    respond({
+      'skill.list': [],
+      'agent.list': [],
+      'hook.list': [],
+      'instruction.get': null,
+      'instruction.list': [],
+      'agentPlugin.get': { skills: [{ ...localSkill, urn: 'urn:skill:air:commit', name: 'commit', scopes: ['personal'], source: app }], mcps: [], hooks: [] },
+    });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    expect(await screen.findByText('AIR')).toBeInTheDocument();
+    expect(screen.getByTestId('control-panel-blank')).toBeInTheDocument();
+  });
+});
+
+describe('CustomizationsList — ✦ on instruction rows', () => {
+  const starter = vi.fn();
+  beforeEach(() => {
+    starter.mockReset();
+    registerAppSkillStarter(starter);
+  });
+  afterEach(() => registerAppSkillStarter(null));
+
+  const ask = (rowTestId: string): void => void fireEvent.click(screen.getByTestId(`row-ai-${rowTestId}`));
+
+  it('passes each row its own level, Global included, from inside a workspace', async () => {
+    const workspace = { id: 'w1', name: 'proj', rootPath: '/r/web', extraFolders: ['/r/api'], createdAt: '' };
+    respond({ 'workspace.getActive': workspace, 'session.availableHarnesses': ['claude'] });
+    renderWithShell(<CustomizationsList {...workspaceProps()} seedWorkspaceInstruction={() => personalInstruction as never} seedFolderInstruction={() => personalInstruction as never} />);
+    await userEvent.setup().click(await screen.findByTestId('control-panel-section-global'));
+    await userEvent.setup().click(await screen.findByText('api'));
+
+    ask('personal-instruction-row');
+    ask('workspace-instruction-row');
+    ask('folder-instruction-row-api');
+
+    expect(starter.mock.calls.map(([request]) => request)).toEqual([
+      { name: 'instructions', level: { scope: 'personal' } },
+      { name: 'instructions', level: { scope: 'workspace' } },
+      { name: 'instructions', level: { scope: 'workspace', folder: '/r/api' } },
+    ]);
+  });
+
+  it('is hidden without Claude and Cursor', async () => {
+    respond({ 'session.availableHarnesses': ['lmstudio'] });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await screen.findByTestId('personal-instruction-row');
+    await waitFor(() => expect(screen.queryByTestId('row-ai-personal-instruction-row')).not.toBeInTheDocument());
   });
 });
 

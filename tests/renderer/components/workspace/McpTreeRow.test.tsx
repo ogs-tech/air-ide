@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { McpTreeRow } from '../../../../src/renderer/components/workspace/McpTreeRow.js';
@@ -86,6 +86,23 @@ describe('McpTreeRow', () => {
     await user.click(screen.getByTestId(rowId(item)));
     expect(opened).toEqual(['c1', 'c1']);
     expect(call).not.toHaveBeenCalledWith('mcp.authenticate', expect.anything());
+    registerMcpOpener(null);
+  });
+});
+
+describe('McpTreeRow: the AIR server', () => {
+  const ide: McpServer = { id: 'urn:mcp:air:ide', name: 'ide', transport: 'stdio', def: {}, scope: 'plugin', source: { kind: 'plugin', pluginId: 'air', provenance: 'app' }, enabled: true };
+
+  it('opens no page and says what it is', async () => {
+    const opener = vi.fn();
+    registerMcpOpener(opener);
+    const item = treeItem({ kind: 'mcp', value: ide }, { urn: 'urn:mcp:air:ide', name: 'ide' });
+    renderWithShell(<McpTreeRow item={item} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId(rowId(item)));
+    expect(opener).not.toHaveBeenCalled();
+    await user.hover(screen.getByText('ide'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Ferramentas do editor, disponíveis dentro das sessões');
     registerMcpOpener(null);
   });
 });
