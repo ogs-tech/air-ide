@@ -18,6 +18,7 @@ function make(opts: { canonical?: Entity[]; open?: boolean; folders?: string[] }
         saved.push(entity);
         return { entity, syncReport: [] };
       },
+      filePath: async (urn) => `/data/skills/${urn.slice('urn:skill:'.length)}/SKILL.md`,
     },
     context: { workspace: opts.open === false ? null : { id: 'ws-1', folders: opts.folders ?? [FOLDER] } },
     now: () => new Date('2026-11-05T12:00:00.000Z'),
@@ -72,7 +73,8 @@ describe('DetectionService', () => {
   it('marks a multi-file skill, an invalid MCP def and an unmappable Cursor hook as not importable', async () => {
     const { fs, service } = make();
     fs.createFile(`${HOME}/.claude/skills/big/SKILL.md`, '---\nname: big\ndescription: d\n---\nb');
-    fs.createFile(`${HOME}/.claude/skills/big/script.sh`, 'echo');
+    fs.createFile(`${HOME}/.claude/skills/big/references/a.md`, 'A');
+    await fs.symlink({ target: '/elsewhere', path: `${HOME}/.claude/skills/big/linked` });
     fs.createFile(`${HOME}/.cursor/mcp.json`, JSON.stringify({ mcpServers: { bad: { nothing: true } } }));
     fs.createFile(`${HOME}/.cursor/hooks.json`, JSON.stringify({ hooks: { afterFileEdit: [{ command: './x.sh' }] } }));
     const list = await service.list();
@@ -200,5 +202,21 @@ describe('DetectionService — instructions', () => {
     const later = await service.list({ kinds: ['skill'] });
     expect(scans).toBe(2);
     expect(later.map((d) => d.name).sort()).toEqual(['review', 'tdd']);
+  });
+
+  it('imports a skill with its whole folder, backing the original up and clearing the way', async () => {
+    const { fs, service } = make();
+    const dir = `${HOME}/.claude/skills/big`;
+    fs.createFile(`${dir}/SKILL.md`, '---\nname: big\ndescription: d\n---\nb');
+    fs.createFile(`${dir}/references/a.md`, 'A');
+    fs.createFile(`${dir}/scripts/run.sh`, 'echo');
+    const [item] = await service.list({ kinds: ['skill'] });
+    expect(item!.importable).toBe(true);
+    await service.import(item!.id);
+    expect(await fs.readFile('/data/skills/big/references/a.md')).toBe('A');
+    expect(await fs.readFile('/data/skills/big/scripts/run.sh')).toBe('echo');
+    expect(await fs.pathExists(dir)).toBe(false);
+    const backup = `${HOME}/.air-ide/_backups/2026-11-05T12-00-00-000Z/detected/.claude__skills__big`;
+    expect(await fs.readFile(`${backup}/SKILL.md`)).toContain('name: big');
   });
 });

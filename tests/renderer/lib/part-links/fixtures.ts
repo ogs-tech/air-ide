@@ -2,10 +2,10 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { vi } from 'vitest';
-import type { LinkContext } from '../../../../src/renderer/lib/instruction-links/index.js';
-import type { InstructionPart } from '../../../../src/shared/instruction-parts.js';
+import type { LinkContext } from '../../../../src/renderer/lib/part-links/index.js';
+import type { Part } from '../../../../src/shared/parts.js';
 
-export const part = (name: string, content = `# ${name}`): InstructionPart => ({
+export const part = (name: string, content = `# ${name}`): Part => ({
   id: `workspace:${name}`,
   level: { scope: 'workspace' },
   name,
@@ -14,12 +14,12 @@ export const part = (name: string, content = `# ${name}`): InstructionPart => ({
   target: `.air-ide/instructions/${name}.md`,
   ownerUrn: null,
   order: null,
-  usedByOthers: 0,
+  usedByOthers: 0, type: 'part', owner: { kind: 'instruction' },
 });
 
 export const link = (name: string): string => `[${name}](.air-ide/instructions/${name}.md)`;
 
-export function context(parts: InstructionPart[], over: Partial<LinkContext> = {}): LinkContext {
+export function context(parts: Part[], over: Partial<LinkContext> = {}): LinkContext {
   return {
     parts: () => parts,
     exists: (target) => parts.some((p) => p.target === target),

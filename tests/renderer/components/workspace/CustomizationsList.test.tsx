@@ -447,6 +447,8 @@ describe('CustomizationsList instruction parts', () => {
     ownerUrn: 'urn:instruction:default',
     order: 0,
     usedByOthers: 0,
+    type: 'part',
+    owner: { kind: 'instruction' },
     ...extra,
   });
   const parts = [part('tone'), part('commits', { usedByOthers: 2 }), part('old', { order: null })];
@@ -459,7 +461,7 @@ describe('CustomizationsList instruction parts', () => {
   });
 
   it('lists parts under the instruction and opens one', async () => {
-    respond({ 'instructionPart.list': parts });
+    respond({ 'part.list': parts });
     const user = userEvent.setup();
     const props = homeProps();
     renderWithShell(<CustomizationsList {...props} />);
@@ -468,7 +470,7 @@ describe('CustomizationsList instruction parts', () => {
   });
 
   it('the chevron collapses without opening; the name opens', async () => {
-    respond({ 'instructionPart.list': parts });
+    respond({ 'part.list': parts });
     const user = userEvent.setup();
     const props = homeProps();
     renderWithShell(<CustomizationsList {...props} />);
@@ -484,7 +486,7 @@ describe('CustomizationsList instruction parts', () => {
     [3, '3 partes'],
     [1, '1 parte'],
   ])('collapsed with %i, the row reads "%s"', async (count, text) => {
-    respond({ 'instructionPart.list': parts.slice(0, count) });
+    respond({ 'part.list': parts.slice(0, count) });
     const user = userEvent.setup();
     renderWithShell(<CustomizationsList {...homeProps()} />);
     await screen.findByTestId('instruction-part-row-personal:tone');
@@ -494,17 +496,17 @@ describe('CustomizationsList instruction parts', () => {
   });
 
   it('an unmentioned, unlinked part reads "sem uso"', async () => {
-    respond({ 'instructionPart.list': parts });
+    respond({ 'part.list': parts });
     renderWithShell(<CustomizationsList {...homeProps()} />);
     expect(await screen.findByTestId('instruction-part-row-personal:old')).toHaveTextContent('sem uso');
     expect(screen.getByTestId('instruction-part-row-personal:tone')).not.toHaveTextContent('sem uso');
   });
 
   it('a linked part shows the count of other users', async () => {
-    respond({ 'instructionPart.list': parts });
+    respond({ 'part.list': parts });
     renderWithShell(<CustomizationsList {...homeProps()} />);
     const linked = await screen.findByTestId('instruction-part-row-personal:commits');
-    expect(within(linked).getByRole('img', { name: 'Usada em 2 outras instruções' })).toHaveTextContent('2');
+    expect(within(linked).getByRole('img', { name: 'Usada em 2 outros textos' })).toHaveTextContent('2');
   });
 
   it('a broken reference shows "1 referência" on the instruction row', async () => {
@@ -529,11 +531,13 @@ describe('CustomizationsList part menu', () => {
     ownerUrn: 'urn:instruction:default',
     order: 0,
     usedByOthers: 0,
+    type: 'part',
+    owner: { kind: 'instruction' },
   };
   const style = { ...tone, id: 'personal:style', name: 'style' };
   const voice = { ...tone, id: 'personal:voice', name: 'voice', target: '~/.air-ide/instructions/voice.md' };
   const users = [{ label: 'Instruções', place: 'Global' }];
-  const renameCalls = () => call.mock.calls.filter(([method]) => method === 'instructionPart.rename').map(([, params]) => params);
+  const renameCalls = () => call.mock.calls.filter(([method]) => method === 'part.rename').map(([, params]) => params);
 
   const startRename = async (user: ReturnType<typeof userEvent.setup>, typed: string): Promise<void> => {
     await user.click(await screen.findByTestId('row-actions-instruction-part-row-personal:tone-btn'));
@@ -544,9 +548,9 @@ describe('CustomizationsList part menu', () => {
   };
   const setup = (usage: { users: unknown[]; unreachable: string[] }): void =>
     respond({
-      'instructionPart.list': [tone, style],
-      'instructionPart.usage': usage,
-      'instructionPart.rename': { part: voice, updated: usage.users.length * 2, unreachable: [] },
+      'part.list': [tone, style],
+      'part.usage': usage,
+      'part.rename': { part: voice, updated: usage.users.length * 2, unreachable: [] },
     });
 
   it('the row menu offers Editar, Renomear and Excluir', async () => {
@@ -566,7 +570,7 @@ describe('CustomizationsList part menu', () => {
     renderWithShell(<CustomizationsList {...homeProps()} />);
     await startRename(user, 'Vóice');
     await waitFor(() =>
-      expect(renameCalls()).toEqual([{ level: tone.level, name: 'tone', newName: 'voice', updateLinks: true }]),
+      expect(renameCalls()).toEqual([{ level: tone.level, owner: tone.owner, name: 'tone', newName: 'voice', updateLinks: true }]),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Parte renomeada')).toBeInTheDocument();
@@ -589,11 +593,11 @@ describe('CustomizationsList part menu', () => {
     const user = userEvent.setup();
     renderWithShell(<CustomizationsList {...homeProps()} />);
     await startRename(user, 'voice');
-    expect(await screen.findByRole('dialog')).toHaveTextContent('1 instrução aponta para tone.md.');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('1 texto aponta para tone.md.');
     expect(renameCalls()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Renomear e atualizar links' }));
     await waitFor(() =>
-      expect(renameCalls()).toEqual([{ level: tone.level, name: 'tone', newName: 'voice', updateLinks: true }]),
+      expect(renameCalls()).toEqual([{ level: tone.level, owner: tone.owner, name: 'tone', newName: 'voice', updateLinks: true }]),
     );
     expect(await screen.findByText('Parte renomeada, 2 links atualizados')).toBeInTheDocument();
   });
@@ -620,6 +624,6 @@ describe('CustomizationsList part menu', () => {
     expect(screen.queryByTestId('instruction-part-row-personal:tone')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     expect(screen.getByTestId('instruction-part-row-personal:tone')).toBeInTheDocument();
-    expect(call.mock.calls.some(([method]) => method === 'instructionPart.delete')).toBe(false);
+    expect(call.mock.calls.some(([method]) => method === 'part.delete')).toBe(false);
   });
 });

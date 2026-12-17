@@ -1,9 +1,9 @@
 import { relative, sep } from 'node:path';
 import type { EntityKind } from '../../../shared/entity.js';
-import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/parts.js';
 
 export interface WatchedEntityTarget {
-  kind: EntityKind | 'instruction-part';
+  kind: EntityKind | 'part';
   name: string;
 }
 
@@ -22,6 +22,11 @@ export function mapFilePathToEntity(dataDir: string, absolutePath: string): Watc
   if (parts.length === 3 && parts[0] === 'skills' && parts[2] === 'SKILL.md') {
     return { kind: 'skill', name: parts[1]! };
   }
+  // Any other Markdown of a skill or an agent is one of its parts.
+  if (parts.length >= 3 && (parts[0] === 'skills' || parts[0] === 'agents')) {
+    const file = parts[parts.length - 1]!;
+    return file.endsWith('.md') && !file.startsWith('.') ? { kind: 'part', name: file.slice(0, -'.md'.length) } : null;
+  }
   if (parts.length === 2 && parts[0] === 'agents' && parts[1]!.endsWith('.md')) {
     return { kind: 'agent', name: parts[1]!.slice(0, -'.md'.length) };
   }
@@ -31,7 +36,7 @@ export function mapFilePathToEntity(dataDir: string, absolutePath: string): Watc
   if (parts.length === 2 && parts[0] === 'instructions' && parts[1]!.endsWith('.md') && !parts[1]!.startsWith('.')) {
     // The main file's name lives in meta.json, not in its path.
     if (parts[1] === MAIN_INSTRUCTION_FILE) return { kind: 'instruction', name: '' };
-    return { kind: 'instruction-part', name: parts[1]!.slice(0, -'.md'.length) };
+    return { kind: 'part', name: parts[1]!.slice(0, -'.md'.length) };
   }
   return null;
 }

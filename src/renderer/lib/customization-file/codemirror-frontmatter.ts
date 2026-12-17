@@ -138,11 +138,20 @@ function keyTooltip(kind: Kind): Extension {
   });
 }
 
-export function frontmatterExtensions({ kind, getProblems }: { kind: Kind; getProblems: () => Problem[] }): Extension[] {
+export function frontmatterExtensions({
+  kind,
+  getProblems,
+  completion = true,
+}: {
+  kind: Kind;
+  getProblems: () => Problem[];
+  /** `false` when the editor's links configure autocompletion, with `frontmatterCompletions` among their sources. */
+  completion?: boolean;
+}): Extension[] {
   return [
     decorations,
     linter((view) => problemsToDiagnostics(view.state.doc, getProblems()), { delay: 100 }),
-    autocompletion({ override: [frontmatterCompletions(kind)] }),
+    ...(completion ? [autocompletion({ override: [frontmatterCompletions(kind)] })] : []),
     keyTooltip(kind),
   ];
 }

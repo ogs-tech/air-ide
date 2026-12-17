@@ -1,5 +1,6 @@
-import { basename, join, relative } from 'node:path';
+import { dirname, basename, join, relative } from 'node:path';
 import type { FileSystemPort } from '../ports/filesystem-port.js';
+import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.js';
 import type { EntityService, SaveEntityResult } from './entity-service.js';
 import type { DetectedEntity, DetectedHarness, DetectedKind, DetectedListParams } from '../../../shared/detected.js';
 import type { Agent, Entity, HookEntity, McpEntity, Skill } from '../../../shared/entity.js';
@@ -21,9 +22,9 @@ export interface DetectionContext {
 }
 
 export interface DetectionServiceDeps {
-  fs: FileSystemPort;
+  fs: FileSystemPort & Pick<WritableFileSystemPort, 'remove'>;
   homedir: string;
-  entities: Pick<EntityService, 'list' | 'save'>;
+  entities: Pick<EntityService, 'list' | 'save' | 'filePath'>;
   context: DetectionContext;
   /** Clock for backup folder names; defaults to the current time. */
   now?: () => Date;
@@ -95,6 +96,7 @@ export class DetectionService {
       throw validationError({ message: item.reason ?? 'This item cannot be imported', details: { reason: 'not-importable' } });
     }
     const entity = await this.toEntity(item);
+    if (item.kind === 'skill') return this.importSkill(entity, dirname(item.path));
     if (item.kind !== 'instruction') return this.deps.entities.save({ entity, isCreate: true });
     // The file occupies a destination the app is about to own: back it up and clear the way
     // first (the sync never overwrites a file it does not own), and put it back if the save fails.
@@ -107,6 +109,42 @@ export class DetectionService {
     }
   }
 
+  /** The whole folder moves to the app: backed up and cleared, saved, then its other files put beside `SKILL.md`. */
+  private async importSkill(entity: Entity, dir: string): Promise<SaveEntityResult> {
+    const backup = this.backupPath(dir);
+    await this.copyFolder(dir, backup);
+    await this.deps.fs.remove(dir);
+    let result: SaveEntityResult;
+    try {
+      result = await this.deps.entities.save({ entity, isCreate: true });
+    } catch (err) {
+      await this.copyFolder(backup, dir);
+      throw err;
+    }
+    await this.copyFolder(backup, dirname(await this.deps.entities.filePath(result.entity.urn)), 'SKILL.md');
+    return result;
+  }
+
+  private async copyFolder(from: string, to: string, skip?: string): Promise<void> {
+    await this.deps.fs.mkdir(to, { recursive: true });
+    for (const name of await this.deps.fs.readdir(from)) {
+      if (name === skip) continue;
+      const source = join(from, name);
+      if ((await this.deps.fs.lstat(source)).kind === 'directory') await this.copyFolder(source, join(to, name));
+      else await this.deps.fs.copyFile(source, join(to, name));
+    }
+  }
+
+  /** A folder with a link inside cannot be copied faithfully. */
+  private async hasSymlink(dir: string): Promise<boolean> {
+    for (const name of await this.deps.fs.readdir(dir)) {
+      const path = join(dir, name);
+      const { kind } = await this.deps.fs.lstat(path);
+      if (kind === 'symlink' || (kind === 'directory' && (await this.hasSymlink(path)))) return true;
+    }
+    return false;
+  }
+
   private locations(): Location[] {
     const out: Location[] = [{ scope: 'personal', base: this.deps.homedir }];
     for (const folder of this.deps.context.workspace?.folders ?? []) {
@@ -117,14 +155,18 @@ export class DetectionService {
 
   /** Copies `path` into `~/.air-ide/_backups/<timestamp>/detected/…`, then removes it. Returns the copy. */
   private async moveToBackup(path: string): Promise<string> {
-    const stamp = (this.deps.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
-    const rel = relative(this.deps.homedir, path);
-    const flat = (rel.startsWith('..') ? path : rel).replace(/^[\\/]+/, '').replace(/[\\/]+/g, '__');
-    const backup = join(workspacePath(this.deps.homedir), '_backups', stamp, 'detected', flat);
+    const backup = this.backupPath(path);
     await this.deps.fs.mkdir(join(backup, '..'), { recursive: true });
     await this.deps.fs.copyFile(path, backup);
     await this.deps.fs.unlink(path);
     return backup;
+  }
+
+  private backupPath(path: string): string {
+    const stamp = (this.deps.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
+    const rel = relative(this.deps.homedir, path);
+    const flat = (rel.startsWith('..') ? path : rel).replace(/^[\\/]+/, '').replace(/[\\/]+/g, '__');
+    return join(workspacePath(this.deps.homedir), '_backups', stamp, 'detected', flat);
   }
 
   private make(
@@ -210,7 +252,7 @@ export class DetectionService {
       const raw = await this.tryRead(file);
       if (raw === undefined) continue;
       const parsed = this.tryParse('skill', name, raw);
-      const extra = (await this.deps.fs.readdir(dir)).filter((f) => f !== 'SKILL.md');
+      const linked = await this.hasSymlink(dir);
       out.push(
         this.make('skill', name, h.id, loc, {
           description: parsed?.description ?? '',
@@ -218,8 +260,8 @@ export class DetectionService {
           preview: { content: parsed !== undefined ? (parsed as Skill).content : raw },
           ...(parsed === undefined
             ? { importable: false, reason: 'SKILL.md could not be parsed' }
-            : extra.length > 0
-              ? { importable: false, reason: `The skill has extra files (${extra.slice(0, 3).join(', ')}); importing only SKILL.md would lose them` }
+            : linked
+              ? { importable: false, reason: 'The skill folder holds a link, which cannot be copied' }
               : {}),
         }),
       );

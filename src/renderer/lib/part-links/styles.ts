@@ -3,7 +3,7 @@ import type { Theme } from '@mui/material/styles';
 const FOOTER = '"Com “When relevant, read”, o agente só lê quando precisar."';
 
 /** `sx` of the box around the editor: the classes the link extensions add. */
-export function instructionLinkSx(theme: Theme): Record<string, object> {
+export function partLinkSx(theme: Theme): Record<string, object> {
   const { palette, ogs } = theme;
   return {
     '& .cm-instruction-link, & .cm-instruction-link span': { color: palette.info.main, textDecoration: 'underline' },

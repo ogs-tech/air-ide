@@ -8,18 +8,17 @@ import { RowContextMenu, useRowContextMenu, type RowContextMenuAction } from './
 import { RowMenuButton } from './RowMenuButton.js';
 import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
 import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
-import { emitPartsRemoved } from '../../lib/instruction-links/index.js';
+import { emitPartsRemoved } from '../../lib/part-links/index.js';
 import { callIpc } from '../../lib/ipc.js';
 import type { PartRename } from './use-part-rename.js';
-import type { InstructionPart } from '../../../shared/instruction-parts.js';
+import { partFileName, type Part } from '../../../shared/parts.js';
 
 const SIGNAL_SX = { display: 'inline-flex', alignItems: 'center', gap: 0.25, flexShrink: 0, mr: 0.5, fontSize: '0.75rem', color: 'text.secondary', whiteSpace: 'nowrap' } as const;
 
 /** How many other texts point to the part; "sem uso" when not even its own instruction mentions it. */
-function PartSignal({ part }: { part: InstructionPart }): React.ReactElement | null {
+function PartSignal({ part }: { part: Part }): React.ReactElement | null {
   if (part.usedByOthers > 0) {
-    const label =
-      part.usedByOthers === 1 ? 'Usada em 1 outra instrução' : `Usada em ${part.usedByOthers} outras instruções`;
+    const label = part.usedByOthers === 1 ? 'Usada em 1 outro texto' : `Usada em ${part.usedByOthers} outros textos`;
     return (
       <Tooltip title={label}>
         <Box component="span" role="img" aria-label={label} sx={SIGNAL_SX}>
@@ -38,8 +37,8 @@ function PartSignal({ part }: { part: InstructionPart }): React.ReactElement | n
 }
 
 /** The name, edited in place. */
-function NameField({ part, rename }: { part: InstructionPart; rename: PartRename }): React.ReactElement {
-  const [value, setValue] = useState(part.name);
+function NameField({ part, rename }: { part: Part; rename: PartRename }): React.ReactElement {
+  const [value, setValue] = useState(partFileName(part.name));
   const input = useRef<HTMLInputElement>(null);
   // Not `autoFocus`: the menu that asked for the rename still traps focus in the commit that mounts this field.
   useEffect(() => {
@@ -72,27 +71,29 @@ function NameField({ part, rename }: { part: InstructionPart; rename: PartRename
   );
 }
 
-interface InstructionPartRowProps {
-  part: InstructionPart;
+interface PartRowProps {
+  part: Part;
   depth: number;
-  onOpen: (part: InstructionPart) => void;
+  onOpen: (part: Part) => void;
   rename: PartRename;
+  /** Another part of the same owner has this file name, so the folder shows. */
+  ambiguous?: boolean;
 }
 
 /** One part file, listed under the instruction of its level. */
-export function InstructionPartRow({ part, depth, onOpen, rename }: InstructionPartRowProps): React.ReactElement {
+export function PartRow({ part, depth, onOpen, rename, ambiguous }: PartRowProps): React.ReactElement {
   const requestDelete = useRequestDelete();
   const invalidate = useInvalidateInstructions();
-  const menu = useRowContextMenu<InstructionPart>();
+  const menu = useRowContextMenu<Part>();
   const editing = rename.editingId === part.id;
   const testId = `instruction-part-row-${part.id}`;
 
   const remove = (): void =>
     requestDelete({
       key: part.id,
-      message: `"${part.name}" excluído`,
+      message: `"${partFileName(part.name)}" excluído`,
       commit: async () => {
-        await callIpc('instructionPart.delete', { level: part.level, name: part.name });
+        await callIpc('part.delete', { level: part.level, owner: part.owner, name: part.name });
         emitPartsRemoved((other) => other.id === part.id);
         await invalidate();
       },
@@ -110,7 +111,15 @@ export function InstructionPartRow({ part, depth, onOpen, rename }: InstructionP
         pl={treeIndent(depth)}
         chevron="spacer"
         glyph={TextAlignStart}
-        primary={editing ? <NameField part={part} rename={rename} /> : part.name}
+        primary={
+          editing ? (
+            <NameField part={part} rename={rename} />
+          ) : (
+            <Box component="span" title={`${part.name}.md`}>
+              {ambiguous ? part.name : partFileName(part.name)}
+            </Box>
+          )
+        }
         labelVariant="item"
         density="comfortable"
         muted={part.order === null && part.usedByOthers === 0}

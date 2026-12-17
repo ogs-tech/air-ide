@@ -20,7 +20,7 @@ describe('RenamePartDialog', () => {
   it('names the new file, the old one and who points to it', () => {
     renderDialog();
     expect(screen.getByRole('dialog', { name: 'Atualizar os links para commits.md?' })).toBeInTheDocument();
-    expect(screen.getByRole('dialog')).toHaveTextContent('2 instruções apontam para padroes-de-commit.md.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('2 textos apontam para padroes-de-commit.md.');
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Instruções · api', 'commits · Global']);
   });
 

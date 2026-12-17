@@ -1,15 +1,15 @@
 import { Box, ThemeProvider } from '@mui/material';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { instructionLinkSx } from '../../../../src/renderer/lib/instruction-links/styles.js';
+import { partLinkSx } from '../../../../src/renderer/lib/part-links/styles.js';
 import { createAppTheme } from '../../../../src/renderer/theme.js';
 
-describe('instructionLinkSx', () => {
+describe('partLinkSx', () => {
   it('keeps the tooltip spacing in pixels, not theme spacing units', () => {
     const theme = createAppTheme('light');
     render(
       <ThemeProvider theme={theme}>
-        <Box sx={instructionLinkSx(theme)}>
+        <Box sx={partLinkSx(theme)}>
           <div className="cm-instruction-peek" data-testid="peek" />
           <button className="cm-instruction-action" data-testid="action" />
           <div className="cm-instruction-extract" data-testid="extract" />
@@ -19,7 +19,7 @@ describe('instructionLinkSx', () => {
     expect(getComputedStyle(screen.getByTestId('peek')).marginBottom).toBe('6px');
     expect(getComputedStyle(screen.getByTestId('action')).marginRight).toBe('6px');
     // jsdom does not compute the `border-radius` shorthand, so the declared value is what can be checked.
-    expect(instructionLinkSx(theme)['& .cm-instruction-action']).toMatchObject({ borderRadius: `${theme.ogs.radius.xs}px` });
+    expect(partLinkSx(theme)['& .cm-instruction-action']).toMatchObject({ borderRadius: `${theme.ogs.radius.xs}px` });
     expect(getComputedStyle(screen.getByTestId('extract')).gap).toBe('4px');
   });
 
@@ -27,7 +27,7 @@ describe('instructionLinkSx', () => {
     const theme = createAppTheme('light');
     render(
       <ThemeProvider theme={theme}>
-        <Box sx={instructionLinkSx(theme)}>
+        <Box sx={partLinkSx(theme)}>
           <div className="cm-instruction-title" />
           <div className="cm-instruction-note" data-testid="explanation" />
         </Box>

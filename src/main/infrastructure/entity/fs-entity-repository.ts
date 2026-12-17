@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile, access } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile, access, cp } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { Entity, EntityKind, Instruction, InstructionSidecar, Scope } from '../../../shared/entity.js';
 import { WORKSPACE_SOURCE, parseUrn } from '../../../shared/entity.js';
 import { instructionSlug } from '../../../shared/instruction-names.js';
-import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/parts.js';
 import type { EntityListQuery, EntityRepository } from '../../application/ports/entity-repository.js';
 import { renderEntityFile, parseEntityFile } from '../../application/entity/entity-serializer.js';
 import { DomainError } from '../../domain/errors.js';
@@ -250,6 +250,31 @@ export class FsEntityRepository implements EntityRepository {
       if (isEnoent(err)) throw new DomainError('not_found', `Entity not found: ${urn}`);
       throw err;
     }
+    if (kind === 'agent') await rm(join(root, FOLDER.agent, name), { recursive: true, force: true });
+  }
+
+  async assetsPath(urn: string): Promise<string | null> {
+    const dir = await this.assetsDir(urn);
+    if (dir === null) return null;
+    try {
+      await access(dir);
+      return dir;
+    } catch (err) {
+      if (isEnoent(err)) return null;
+      throw err;
+    }
+  }
+
+  async copyAssets(from: string, urn: string): Promise<void> {
+    const to = await this.assetsDir(urn);
+    if (to === null || to === from) return;
+    await cp(from, to, { recursive: true, filter: (source) => source !== join(from, 'SKILL.md') });
+  }
+
+  private async assetsDir(urn: string): Promise<string | null> {
+    const { kind, name } = parseUrn(urn);
+    if (kind !== 'skill' && kind !== 'agent') return null;
+    return join(await this.root(), FOLDER[kind], name);
   }
 
   async filePath(urn: string): Promise<string> {

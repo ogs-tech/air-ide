@@ -3,7 +3,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
-import { linkCompletionSource } from '../../../../src/renderer/lib/instruction-links/completion.js';
+import { linkCompletionSource } from '../../../../src/renderer/lib/part-links/completion.js';
 import { context, link, mount, part } from './fixtures.js';
 
 const parts = [part('commits'), part('deploy-api'), part('codigo')];

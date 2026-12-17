@@ -130,8 +130,8 @@ export interface HookEntity extends Entity {
 }
 
 export interface EntityChangedEvent {
-  /** `instruction-part` is a part file, which is not an entity. */
-  kind: EntityKind | 'instruction-part';
+  /** `part` is a part file, which is not an entity. */
+  kind: EntityKind | 'part';
   urn: string;
 }
 

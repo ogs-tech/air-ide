@@ -56,7 +56,9 @@ open.
 | `agents/<name>.md` | `FsEntityRepository` | Agent — YAML frontmatter + system prompt. |
 | `instructions/instructions.md` | `FsEntityRepository` | The instruction of this data dir (Global: the personal one). Frontmatter-free: the file *is* the body. |
 | `instructions/meta.json` | `FsEntityRepository` | Its sidecar: name, description, version, timestamps, `scope: 'workspace'`, `scopeId`. In Global it exists only while the instruction is turned off. |
-| `instructions/<part>.md` | `FsInstructionPartStore` | An instruction part: plain Markdown, reached through links, never synced. |
+| `instructions/<part>.md` | `FsPartStore` | An instruction part: plain Markdown, reached through links, never synced. |
+| `skills/<name>/**/*.md` | `FsPartStore` | A skill's parts. They reach the channel with the folder. |
+| `agents/<name>/<part>.md` | `FsPartStore` | An agent's parts, read by path; never linked into a channel. |
 | `open-editors.json` | `OpenEditorsService` | The Workbench tabs that were open in this data dir — references only (`PersistedTab`), rebuilt from disk on reload. A workspace's own file while it is open, Global's at Início. Hand-editable; malformed tabs are dropped on read. |
 | `attachments/` | `SessionService` | Images pasted into a session terminal, staged so the CLI can read them by path — in the open workspace's data dir, or Global's at Início. |
 

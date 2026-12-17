@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { FsInstructionPartStore } from '../../../../src/main/infrastructure/entity/fs-instruction-part-store.js';
+import { dirname, join } from 'node:path';
+import { FsPartStore } from '../../../../src/main/infrastructure/entity/fs-part-store.js';
 
 let folder: string;
 let dataDir: string;
-const store = new FsInstructionPartStore();
+const store = new FsPartStore();
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'part-store-'));
@@ -16,34 +16,51 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-describe('FsInstructionPartStore', () => {
-  it('lists every .md but the main file', async () => {
-    await mkdir(join(dataDir, 'instructions'), { recursive: true });
-    for (const file of ['instructions.md', 'testes.md', 'meta.json', '.testes.md.ab.tmp']) {
-      await writeFile(join(dataDir, 'instructions', file), `${file}\n`, 'utf8');
-    }
-    expect(await store.list(dataDir)).toEqual([
-      { name: 'testes', content: 'testes.md\n', absPath: join(dataDir, 'instructions', 'testes.md') },
+describe('FsPartStore', () => {
+  const put = async (path: string): Promise<void> => {
+    await mkdir(dirname(join(dataDir, path)), { recursive: true });
+    await writeFile(join(dataDir, path), `${path}\n`, 'utf8');
+  };
+
+  it('lists the Markdown of instructions, skills and agents, each owner’s own text first', async () => {
+    for (const path of [
+      'instructions/instructions.md',
+      'instructions/testes.md',
+      'instructions/meta.json',
+      'instructions/.testes.md.ab.tmp',
+      'skills/s/SKILL.md',
+      'skills/s/references/a.md',
+      'skills/s/run.sh',
+      'agents/a.md',
+      'agents/a/n.md',
+    ]) await put(path);
+    const found = await store.list(dataDir);
+    expect(found.map((d) => [d.owner.kind, d.name, d.content.trim()])).toEqual([
+      ['instruction', null, 'instructions/instructions.md'],
+      ['skill', null, 'skills/s/SKILL.md'],
+      ['agent', null, 'agents/a.md'],
+      ['instruction', 'testes', 'instructions/testes.md'],
+      ['skill', 'references/a', 'skills/s/references/a.md'],
+      ['agent', 'n', 'agents/a/n.md'],
     ]);
-    expect(await store.readMain(dataDir)).toBe('instructions.md\n');
   });
 
-  it('is empty for a folder with no instructions', async () => {
+  it('is empty for a folder with nothing yet', async () => {
     expect(await store.list(dataDir)).toEqual([]);
-    expect(await store.readMain(dataDir)).toBeNull();
   });
 
   it('throws when the folder itself is gone', async () => {
     await expect(store.list(join(folder, 'gone', '.air-ide'))).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(store.readMain(join(folder, 'gone', '.air-ide'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('writes, renames and removes without leaving temp files', async () => {
-    await store.write(dataDir, 'a.md', 'A\n');
-    await store.rename(dataDir, 'a', 'b');
-    expect(await readFile(join(dataDir, 'instructions', 'b.md'), 'utf8')).toBe('A\n');
-    expect(await readdir(join(dataDir, 'instructions'))).toEqual(['b.md']);
-    await store.remove(dataDir, 'b');
-    expect(await readdir(join(dataDir, 'instructions'))).toEqual([]);
+    const [a, b] = [join(dataDir, 'instructions', 'a.md'), join(dataDir, 'instructions', 'b.md')];
+    await store.write(a, 'A\n');
+    await store.rename(a, b);
+    expect(await readFile(b, 'utf8')).toBe('A\n');
+    expect(await readdir(dirname(b))).toEqual(['b.md']);
+    expect(await store.exists(b)).toBe(true);
+    await store.remove(b);
+    expect(await store.exists(b)).toBe(false);
   });
 });

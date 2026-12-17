@@ -3,10 +3,11 @@ import type { EditorView } from '@codemirror/view';
 import {
   findReferences,
   isValidPartName,
+  partFileName,
   partLink,
   partSlug,
-  type InstructionPart,
-} from '../../../shared/instruction-parts.js';
+  type LinkEntry,
+} from '../../../shared/parts.js';
 import type { LinkContext } from './context.js';
 
 // "Read " offers the parts anywhere in a sentence; "[" does it too, as in any Markdown editor.
@@ -18,7 +19,9 @@ function inProse(text: string, pos: number): boolean {
   return findReferences(`${text.slice(0, pos)}${PROBE}${text.slice(pos)}`).some((ref) => ref.from === pos);
 }
 
-const placeOf = ({ level }: InstructionPart): string =>
+const KIND_PLACE = { part: '', skill: 'skill · ', agent: 'agente · ' } as const;
+
+const placeOf = ({ level }: LinkEntry): string =>
   level.scope === 'personal' ? 'Global' : (level.folder?.split('/').pop() ?? 'Workspace');
 
 export function linkCompletionSource(links: LinkContext): (context: CompletionContext) => CompletionResult | null {
@@ -31,9 +34,9 @@ export function linkCompletionSource(links: LinkContext): (context: CompletionCo
     const from = match.from + head.length - (bracket ? 1 : 0);
     if (/\s$/.test(typed) || !inProse(context.state.doc.toString(), from)) return null;
 
-    const insert = (part: InstructionPart) => (view: EditorView, _: Completion, start: number, to: number): void => {
+    const insert = (part: LinkEntry) => (view: EditorView, _: Completion, start: number, to: number): void => {
       const tail = bracket && view.state.sliceDoc(to, to + 1) === ']' ? 1 : 0;
-      const text = partLink(part.name, part.target);
+      const text = partLink(partFileName(part.name), part.target);
       view.dispatch({
         changes: { from: start, to: to + tail, insert: text },
         selection: { anchor: start + text.length },
@@ -44,10 +47,10 @@ export function linkCompletionSource(links: LinkContext): (context: CompletionCo
     const query = partSlug(typed);
     const options: Completion[] = links
       .parts()
-      .filter((part) => part.name.includes(query))
+      .filter((part) => partFileName(part.name).includes(query))
       .map((part) => ({
-        label: part.name,
-        detail: placeOf(part),
+        label: partFileName(part.name),
+        detail: `${KIND_PLACE[part.type]}${placeOf(part)}`,
         info: () => {
           const preview = document.createElement('div');
           preview.className = 'cm-instruction-peek';

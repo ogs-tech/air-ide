@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { isForeignSessionTab, restoreTabs, toPersisted, type OpenTab, type RestoreContext } from '../../../../src/renderer/screens/workspace/open-tabs.js';
-import type { InstructionPart } from '../../../../src/shared/instruction-parts.js';
+import type { Part } from '../../../../src/shared/parts.js';
 import type { Skill } from '../../../../src/shared/entity.js';
 
 const skill = { urn: 'urn:skill:x', name: 'x', content: 'fresh from disk' } as unknown as Skill;
 
-const part = { id: 'workspace:tests', name: 'tests', content: 'fresh' } as unknown as InstructionPart;
+const part = { id: 'workspace:tests', name: 'tests', content: 'fresh' } as unknown as Part;
 
 const ctx = (over: Partial<RestoreContext> = {}): RestoreContext => ({
   entitiesByUrn: new Map([[skill.urn, skill]]),

@@ -15,7 +15,7 @@ import type { McpServer } from '../../../src/shared/mcp.js';
 import type { Hook } from '../../../src/renderer/hooks/use-hooks.js';
 import type { PluginListItemIpc } from '../../../src/shared/plugin-ipc-types.js';
 import type { DetectedEntity } from '../../../src/shared/detected.js';
-import { partId, type InstructionPart, type PartLevel } from '../../../src/shared/instruction-parts.js';
+import { partId, type Part, type PartLevel } from '../../../src/shared/parts.js';
 
 const META = { version: '1.0.0', createdAt: '2026-01-01', updatedAt: '2026-01-01' };
 
@@ -758,7 +758,7 @@ describe('rowBadge', () => {
   });
 });
 
-const part = (name: string, level: PartLevel = { scope: 'workspace' }): InstructionPart => ({
+const part = (name: string, level: PartLevel = { scope: 'workspace' }): Part => ({
   id: partId(level, name),
   level,
   name,
@@ -767,7 +767,7 @@ const part = (name: string, level: PartLevel = { scope: 'workspace' }): Instruct
   target: `.air-ide/instructions/${name}.md`,
   ownerUrn: null,
   order: null,
-  usedByOthers: 0,
+  usedByOthers: 0, type: 'part', owner: { kind: 'instruction' },
 });
 
 const partsUnder = (tree: Tree, sectionId: 'local' | 'global' = 'local') =>

@@ -1,15 +1,19 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Box, TextField } from '@mui/material';
-import { entityUrn, isAppSource, isWorkspaceSource, type Scope } from '../../../../shared/entity.js';
+import { entityUrn, isAppSource, isWorkspaceSource, type Scope, type Agent, type Skill } from '../../../../shared/entity.js';
 import { AGENT_PLUGIN_TITLE } from '../../../../shared/agent-plugin-info.js';
 import type { SyncResult } from '../../../../shared/sync-result.js';
 import { invalidateHealth } from '../../../hooks/use-health-report.js';
 import { useRegisterSave } from '../../../hooks/use-register-save.js';
 import { useUiPreferences } from '../../../hooks/use-ui-settings.js';
-import { useInstructionLinks } from '../../../hooks/use-instruction-links.js';
-import { instructionLinkSx } from '../../../lib/instruction-links/styles.js';
-import { frontmatterExtensions } from '../../../lib/customization-file/codemirror-frontmatter.js';
+import { usePartLinks } from '../../../hooks/use-part-links.js';
+import { PARTS_QUERY_KEY } from '../../../hooks/use-parts.js';
+import { useCustomizationRelink } from '../use-customization-relink.js';
+import { levelOfEntity } from '../../../lib/customization-ref.js';
+import { INSTRUCTION_OWNER, levelKey, type PartOwner } from '../../../../shared/parts.js';
+import { partLinkSx } from '../../../lib/part-links/styles.js';
+import { frontmatterCompletions, frontmatterExtensions } from '../../../lib/customization-file/codemirror-frontmatter.js';
 import { fromEditableText, toEditableText, type EditableEntity } from '../../../lib/customization-file/customization-text.js';
 import { displayPath } from '../../../lib/customization-file/display-path.js';
 import {
@@ -24,7 +28,7 @@ import {
 } from '../../../lib/customization-file/problems.js';
 import { entityBody } from '../../../lib/entity-body.js';
 import { callIpc, IpcCallError } from '../../../lib/ipc.js';
-import { onPartRenamed, rewriteDraft, type PartRenamedEvent } from '../../../lib/instruction-links/index.js';
+import { onPartRenamed, rewriteDraft, type PartRenamedEvent } from '../../../lib/part-links/index.js';
 import { describeFailure } from '../../../lib/operation-error.js';
 import { MarkdownBody } from '../../ds/MarkdownBodyView.js';
 import { ReadOnlyNotice } from '../../ReadOnlyNotice.js';
@@ -126,14 +130,23 @@ export function CustomizationPage({
     base.scopes[0] === 'workspace'
       ? { scope: 'workspace' as const, ...(base.folder !== undefined ? { folder: base.folder } : {}) }
       : { scope: 'personal' as const };
-  const links = useInstructionLinks({
+  const owner: PartOwner = kind === 'instruction' ? INSTRUCTION_OWNER : { kind, name: base.name };
+  const [sources] = useState(() => (kind === 'instruction' ? [] : [frontmatterCompletions(kind)]));
+  const links = usePartLinks({
     level,
-    canCreate: true,
+    owner,
+    // A new skill or agent has no folder for parts until it has a name.
+    canCreate: kind === 'instruction' || (!readOnly && !isCreate),
+    moreSources: sources,
     onError: (message) => setToast({ variant: 'error', message }),
   });
   const extensions = useMemo(
-    () => (kind === 'instruction' ? links.extensions : frontmatterExtensions({ kind, getProblems: () => shown })),
-    [kind, shown, links],
+    () => {
+      if (kind === 'instruction') return links.extensions;
+      if (readOnly) return frontmatterExtensions({ kind, getProblems: () => shown });
+      return [...frontmatterExtensions({ kind, getProblems: () => shown, completion: false }), ...links.extensions];
+    },
+    [kind, shown, links, readOnly],
   );
 
   const nameError = !named
@@ -160,10 +173,11 @@ export function CustomizationPage({
 
   // A renamed part: the open text gets the new path and keeps the person's own edits.
   const followRename = useEffectEvent((event: PartRenamedEvent) => {
-    setText((current) => rewriteDraft(current, level, event));
-    setBaseline((current) => ({ ...current, text: rewriteDraft(current.text, level, event) }));
+    setText((current) => rewriteDraft(current, level, owner, event));
+    setBaseline((current) => ({ ...current, text: rewriteDraft(current.text, level, owner, event) }));
   });
-  useEffect(() => (kind === 'instruction' ? onPartRenamed((event) => followRename(event)) : undefined), [kind]);
+  useEffect(() => onPartRenamed((event) => followRename(event)), []);
+  const { relink, dialog: relinkDialog } = useCustomizationRelink();
 
   const clearServerErrors = (): void => {
     if (serverFound.length > 0) setServerFound([]);
@@ -186,10 +200,20 @@ export function CustomizationPage({
       const content = { ...placed, enabled, ...(named ? fields : {}) } as EditableEntity;
       // The original urn is kept on edit so a new name is a rename, not a second file.
       const entity = { ...content, urn: base.urn || entityUrn(kind, content.name) };
-      // Parts first: the instruction must never be saved pointing to a file that is not there.
-      if (kind === 'instruction') await links.savePending(sent.text);
+      // Parts first: the text must never be saved pointing to a file that is not there.
+      if (links.hasPending()) await links.savePending(sent.text);
       const result = await callIpc<Record<string, unknown>>(`${kind}.save`, { [kind]: entity, isCreate });
-      const saved = result[kind] as EditableEntity;
+      let saved = result[kind] as EditableEntity;
+      if (kind !== 'instruction' && base.urn !== '' && !isCreate) {
+        const from = { level, kind, name: base.name };
+        const to = { level: levelOfEntity(saved as Skill | Agent), kind, name: saved.name };
+        if (from.name !== to.name || levelKey(from.level) !== levelKey(to.level)) {
+          await relink(from, to);
+          // The links inside its own text moved with it.
+          saved = await callIpc<EditableEntity>(`${kind}.get`, { id: saved.name });
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: PARTS_QUERY_KEY });
       const report = (result['syncReport'] as SyncResult[] | undefined) ?? [];
       const savedText = toEditableText(saved);
       const savedEnabled = saved.enabled !== false;
@@ -284,7 +308,7 @@ export function CustomizationPage({
           flex: 1,
           minHeight: 0,
           overflow: 'auto',
-          ...instructionLinkSx(theme),
+          ...partLinkSx(theme),
           '& .cm-frontmatter': { backgroundColor: theme.ogs.surfaces.rail },
           '& .cm-slash-hint': { ml: 2, color: 'text.disabled', fontStyle: 'italic' },
           '& .cm-key-info': { px: 1, py: 0.5, fontSize: '0.75rem', maxWidth: 360 },
@@ -326,6 +350,7 @@ export function CustomizationPage({
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
       <SyncReportModal report={syncReport} onClose={() => setSyncReport([])} />
+      {relinkDialog}
     </Box>
   );
 }

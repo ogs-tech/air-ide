@@ -105,7 +105,7 @@ test.describe('Customizations › instruction parts', () => {
 
     await page.getByTestId('nav-home').click();
     await expect(
-      page.getByTestId('instruction-part-row-personal:commits').getByRole('img', { name: 'Usada em 1 outra instrução' }),
+      page.getByTestId('instruction-part-row-personal:commits').getByRole('img', { name: 'Usada em 1 outro texto' }),
     ).toBeVisible();
   });
 
@@ -118,7 +118,7 @@ test.describe('Customizations › instruction parts', () => {
     await expect(field).toBeFocused();
     await field.fill('estilo');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog')).toContainText('1 instrução aponta para padroes.md.');
+    await expect(page.getByRole('dialog')).toContainText('1 texto aponta para padroes.md.');
     await page.getByRole('button', { name: 'Renomear e atualizar links' }).click();
 
     await expect.poll(() => read(acmeFile('estilo'))).toContain('Nomes em inglês.');

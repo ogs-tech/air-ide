@@ -1,10 +1,10 @@
 import type { Extension } from '@codemirror/state';
 import { EditorView, hoverTooltip, type Tooltip } from '@codemirror/view';
-import { findReferences, type PartReference } from '../../../shared/instruction-parts.js';
+import { findReferences, type PartReference } from '../../../shared/parts.js';
 import type { LinkContext } from './context.js';
 
-const referenceAt = (view: EditorView, pos: number): PartReference | undefined =>
-  findReferences(view.state.doc.toString()).find((ref) => pos >= ref.from && pos <= ref.to);
+const referenceAt = (view: EditorView, pos: number, links: LinkContext): PartReference | undefined =>
+  findReferences(view.state.doc.toString(), { relative: links.relative === true }).find((ref) => pos >= ref.from && pos <= ref.to);
 
 function element(tag: string, className: string, text = ''): HTMLElement {
   const node = document.createElement(tag);
@@ -32,7 +32,7 @@ function removeLink(view: EditorView, ref: PartReference): void {
 }
 
 export function linkTooltip(view: EditorView, pos: number, links: LinkContext): Tooltip | null {
-  const ref = referenceAt(view, pos);
+  const ref = referenceAt(view, pos, links);
   if (ref === undefined) return null;
   return {
     pos: ref.from,
@@ -48,8 +48,8 @@ export function linkTooltip(view: EditorView, pos: number, links: LinkContext): 
         const file = ref.target.split('/').pop()!;
         dom.append(
           element('div', 'cm-instruction-title', `${decodeURIComponent(file)} não existe mais`),
-          element('div', 'cm-instruction-note', 'O agente não consegue ler esta parte.'),
-          button('Criar parte', () => links.recreate(ref.target)),
+          element('div', 'cm-instruction-note', 'O agente não consegue ler este arquivo.'),
+          ...(links.canRecreate?.(ref.target) === false ? [] : [button('Criar parte', () => links.recreate(ref.target))]),
           button('Remover link', () => removeLink(view, ref)),
         );
       }
@@ -66,7 +66,7 @@ export function linkHover(links: LinkContext): Extension {
       mousedown: (event, view) => {
         if (!event.metaKey && !event.ctrlKey) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-        const ref = pos === null ? undefined : referenceAt(view, pos);
+        const ref = pos === null ? undefined : referenceAt(view, pos, links);
         if (ref === undefined || !links.exists(ref.target) || links.isPending?.(ref.target)) return false;
         event.preventDefault();
         links.open(ref.target);

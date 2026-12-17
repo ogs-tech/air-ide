@@ -28,7 +28,7 @@ const baseDeps = (): IpcDeps => {
     } as unknown as IpcDeps['settingsService'],
     accountService: {} as IpcDeps['accountService'],
     entityService: {} as IpcDeps['entityService'],
-    instructionPartService: {} as IpcDeps['instructionPartService'],
+    partService: {} as IpcDeps['partService'],
     instructionService: {
       get: vi.fn().mockResolvedValue(instruction),
       save: vi.fn().mockResolvedValue({ instruction, syncReport: [] }),

@@ -1139,7 +1139,7 @@ describe('EditorPanel extracting a part', () => {
     const call = mockApi();
     call.mockImplementation(async (method: string, params?: unknown) => {
       if (method.endsWith('.save')) saved.push(method);
-      if (method === 'instructionPart.save') return failPart ? fail('internal', 'disk full') : ok({ ...(params as object) });
+      if (method === 'part.save') return failPart ? fail('internal', 'disk full') : ok({ ...(params as object) });
       if (method === 'instruction.save') return ok({ instruction: (params as { instruction: unknown }).instruction, syncReport: [] });
       if (method === 'workspace.getActive') return ok(null);
       return ok([]);
@@ -1161,7 +1161,7 @@ describe('EditorPanel extracting a part', () => {
     expect(view().state.doc.toString()).toContain('Read [testes](.air-ide/instructions/testes.md)');
     expect(saved).toEqual([]);
     await save();
-    await waitFor(() => expect(saved).toEqual(['instructionPart.save', 'instruction.save']));
+    await waitFor(() => expect(saved).toEqual(['part.save', 'instruction.save']));
   });
 
   it('drops the part when the extraction is undone before saving', async () => {
@@ -1178,8 +1178,64 @@ describe('EditorPanel extracting a part', () => {
     extract();
     await save();
     expect(await screen.findByText(/Não foi possível salvar/)).toBeInTheDocument();
-    expect(saved).toEqual(['instructionPart.save']);
+    expect(saved).toEqual(['part.save']);
     expect(view().state.doc.toString()).toContain('Read [testes]');
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled();
+  });
+});
+
+describe('EditorPanel — links of a skill', () => {
+  const content = '# Review\n\n## Checklist\nLook twice.\n';
+
+  it('extracts a part into references/, written before the skill', async () => {
+    const written: unknown[] = [];
+    renderPage(skill({ description: 'd', content }));
+    const base = call.getMockImplementation() as (method: string, params: unknown) => Promise<unknown>;
+    call.mockImplementation(async (method: string, params: unknown) => {
+      if (method === 'part.save' || method === 'skill.save') written.push([method, params]);
+      if (method === 'part.list' || method === 'part.customizations') return ok([]);
+      return base(method, params);
+    });
+    const view = editorView();
+    const from = view.state.doc.toString().indexOf('## Checklist');
+    act(() => view.dispatch({ selection: { anchor: from, head: view.state.doc.length } }));
+    act(() => view.dom.querySelector<HTMLButtonElement>('.cm-instruction-extract button')!.click());
+    expect(editorText()).toContain('Read [checklist](references/checklist.md)');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(written.map((w) => (w as unknown[])[0])).toEqual(['part.save', 'skill.save']));
+    expect((written[0] as unknown[])[1]).toMatchObject({
+      owner: { kind: 'skill', name: 'acme' },
+      name: 'references/checklist',
+      level: { scope: 'personal' },
+    });
+  });
+
+  it('asks before updating the texts that point to a renamed skill', async () => {
+    const relinked: unknown[] = [];
+    renderPage(skill({ description: 'd' }));
+    const base = call.getMockImplementation() as (method: string, params: unknown) => Promise<unknown>;
+    call.mockImplementation(async (method: string, params: unknown) => {
+      if (method === 'part.linkUsage') return ok({ users: [{ label: 'Instruções', place: 'Global' }], unreachable: [] });
+      if (method === 'part.relink') {
+        relinked.push(params);
+        return ok({ updated: 1 });
+      }
+      if (method === 'skill.get') return ok(skill({ urn: 'urn:skill:renamed', name: 'renamed', description: 'd' }));
+      return base(method, params);
+    });
+    setText(file('renamed'));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('1 texto aponta para acme.');
+    expect(relinked).toEqual([]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Renomear e atualizar links' }));
+    await waitFor(() =>
+      expect(relinked).toEqual([
+        {
+          from: { level: { scope: 'personal' }, kind: 'skill', name: 'acme' },
+          to: { level: { scope: 'personal' }, kind: 'skill', name: 'renamed' },
+          updateLinks: true,
+        },
+      ]),
+    );
   });
 });

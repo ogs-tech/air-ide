@@ -110,9 +110,9 @@ import {
 } from '../../hooks/use-file-browser.js';
 import { useHealthReport } from '../../hooks/use-health-report.js';
 import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
-import { InstructionPartPage } from '../../components/workspace/InstructionPartPage.js';
-import { onPartOpenRequest, onPartRenamed, onPartsRemoved } from '../../lib/instruction-links/index.js';
-import type { InstructionPart } from '../../../shared/instruction-parts.js';
+import { PartPage } from '../../components/workspace/PartPage.js';
+import { onCustomizationOpenRequest, onPartOpenRequest, onPartRenamed, onPartsRemoved } from '../../lib/part-links/index.js';
+import { partFileName, type LinkEntry, type Part } from '../../../shared/parts.js';
 import { isPersonalInstruction } from '../../../shared/entity.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
 import type { SessionAnchor, SessionOpenTarget, SessionReplacedEvent, SessionSnapshot, SessionSnapshotWithOutput } from '../../../shared/session.js';
@@ -142,7 +142,7 @@ async function loadRestoreContext(): Promise<RestoreContext> {
     settled(callIpc<Skill[]>('skill.list', { scope: 'personal' }), []),
     settled(callIpc<Agent[]>('agent.list', { scope: 'personal' }), []),
     settled(callIpc<Instruction[]>('instruction.list', {}), []),
-    settled(callIpc<InstructionPart[]>('instructionPart.list', {}), []),
+    settled(callIpc<Part[]>('part.list', {}), []),
     settled(callIpc<TerminalSnapshot[]>('terminal.list'), []),
     settled(callIpc<SessionSnapshot[]>('session.list'), []),
   ]);
@@ -176,7 +176,7 @@ function isDirty(tab: OpenTab): boolean {
 function dirtyTabName(tab: OpenTab): string {
   if (tab.kind === 'file') return tab.relPath.split('/').pop() || tab.relPath;
   if (tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction') return tab.entity.name || 'Sem nome';
-  if (tab.kind === 'part') return `${tab.part.name}.md`;
+  if (tab.kind === 'part') return `${partFileName(tab.part.name)}.md`;
   return 'Sem nome';
 }
 
@@ -312,7 +312,7 @@ export function WorkspaceScreen(): React.ReactElement {
   };
 
   /** A part opens beside the text that led to it, and only once. */
-  const openPartTab = (part: InstructionPart): void => {
+  const openPartTab = (part: Part): void => {
     const existing = openTabs.find((t) => t.kind === 'part' && t.part.id === part.id);
     if (existing !== undefined) {
       setActiveTabId(existing.id);
@@ -329,8 +329,14 @@ export function WorkspaceScreen(): React.ReactElement {
     setActiveTabId(id);
   };
 
-  const openPartLatest = useEffectEvent((part: InstructionPart) => openPartTab(part));
+  const openPartLatest = useEffectEvent((part: Part) => openPartTab(part));
   useEffect(() => onPartOpenRequest((part) => openPartLatest(part)), []);
+  /** A link to a skill or agent opens its page. */
+  const openLinked = useEffectEvent(async (entry: LinkEntry) => {
+    const kind = entry.type as 'skill' | 'agent';
+    openEntityTab(kind, await callIpc<Skill | Agent>(`${kind}.get`, { id: entry.name }), false);
+  });
+  useEffect(() => onCustomizationOpenRequest((entry) => void openLinked(entry)), []);
   useEffect(
     () =>
       onPartRenamed(({ oldId, part }) =>
@@ -1013,7 +1019,7 @@ export function WorkspaceScreen(): React.ReactElement {
     void (async () => {
       try {
         const level = request.name === 'instructions' ? request.level : undefined;
-        const args = level ? (await callIpc<{ absolutePath: string }>('instructionPart.mainPath', { level })).absolutePath : undefined;
+        const args = level ? (await callIpc<{ absolutePath: string }>('part.mainPath', { level })).absolutePath : undefined;
         const session = await callIpc<SessionSnapshotWithOutput>('session.spawn', {
           anchor: appSkillAnchor(request, open),
           harness: skillChannel,
@@ -1558,7 +1564,8 @@ export function WorkspaceScreen(): React.ReactElement {
       };
     }
     if (tab.kind === 'part') {
-      const { level, name } = tab.part;
+      const { level, owner } = tab.part;
+      const name = partFileName(tab.part.name);
       const place =
         level.scope === 'personal'
           ? activeWorkspace != null
@@ -1572,13 +1579,13 @@ export function WorkspaceScreen(): React.ReactElement {
         kind: 'instruction',
         glyph: TextAlignStart,
         label: `${name}.md`,
-        breadcrumb: [place, 'Instruções', `${name}.md`].filter(Boolean).join(' › '),
+        breadcrumb: [place, owner.kind === 'instruction' ? 'Instruções' : owner.name, `${name}.md`].filter(Boolean).join(' › '),
         accentColor: ENTITY_ACCENT_COLOR.instruction,
         dense: true,
         dirty: tab.dirty ?? false,
         onClose: () => closeTab(tab.id),
         render: (hidden) => (
-          <InstructionPartPage
+          <PartPage
             part={tab.part}
             active={!hidden}
             onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}

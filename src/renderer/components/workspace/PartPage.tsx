@@ -3,23 +3,23 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Box } from '@mui/material';
 import { useRegisterSave } from '../../hooks/use-register-save.js';
 import { useUiPreferences } from '../../hooks/use-ui-settings.js';
-import { useInstructionLinks } from '../../hooks/use-instruction-links.js';
-import { instructionLinkSx } from '../../lib/instruction-links/styles.js';
+import { usePartLinks } from '../../hooks/use-part-links.js';
+import { partLinkSx } from '../../lib/part-links/styles.js';
 import { invalidateHealth } from '../../hooks/use-health-report.js';
-import { INSTRUCTION_PARTS_QUERY_KEY } from '../../hooks/use-instruction-parts.js';
+import { PARTS_QUERY_KEY } from '../../hooks/use-parts.js';
 import { callIpc } from '../../lib/ipc.js';
-import { onPartRenamed, rewriteDraft } from '../../lib/instruction-links/index.js';
+import { onPartRenamed, rewriteDraft } from '../../lib/part-links/index.js';
 import { describeFailure } from '../../lib/operation-error.js';
 import { MarkdownBody } from '../ds/MarkdownBodyView.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { PageFooter } from './customization-page/PageFooter.js';
 import { PageHeader, type PageMode } from './customization-page/PageHeader.js';
 import { PathLine } from './customization-page/PathLine.js';
-import type { InstructionPart } from '../../../shared/instruction-parts.js';
+import { partFileName, type Part } from '../../../shared/parts.js';
 
-export interface InstructionPartPageProps {
-  part: InstructionPart;
-  onSaved: (saved: InstructionPart) => void;
+export interface PartPageProps {
+  part: Part;
+  onSaved: (saved: Part) => void;
   onDirtyChange: (dirty: boolean) => void;
   /** See `useRegisterSave`. */
   registerSave?: ((save: (() => Promise<boolean>) | null) => void) | undefined;
@@ -27,7 +27,7 @@ export interface InstructionPartPageProps {
 }
 
 /** One part file as a page: plain Markdown, saved as it is. */
-export function InstructionPartPage({ part, onSaved, onDirtyChange, registerSave, active }: InstructionPartPageProps): React.ReactElement {
+export function PartPage({ part, onSaved, onDirtyChange, registerSave, active }: PartPageProps): React.ReactElement {
   const queryClient = useQueryClient();
   const { wordWrap } = useUiPreferences();
   const [text, setText] = useState(part.content);
@@ -36,20 +36,21 @@ export function InstructionPartPage({ part, onSaved, onDirtyChange, registerSave
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const dirty = text !== baseline;
-  const { extensions } = useInstructionLinks({
+  const { extensions } = usePartLinks({
     level: part.level,
+    owner: part.owner,
     selfId: part.id,
     canCreate: false,
     onError: (message) => setToast({ variant: 'error', message }),
   });
-  const file = `${part.name}.md`;
+  const file = `${partFileName(part.name)}.md`;
 
   const notifyDirtyChange = useEffectEvent((next: boolean) => onDirtyChange(next));
   useEffect(() => notifyDirtyChange(dirty), [dirty]);
 
-  const follow = useEffectEvent((event: Parameters<typeof rewriteDraft>[2]) => {
-    setText((current) => rewriteDraft(current, part.level, event));
-    setBaseline((current) => rewriteDraft(current, part.level, event));
+  const follow = useEffectEvent((event: Parameters<typeof rewriteDraft>[3]) => {
+    setText((current) => rewriteDraft(current, part.level, part.owner, event));
+    setBaseline((current) => rewriteDraft(current, part.level, part.owner, event));
   });
   useEffect(() => onPartRenamed((event) => follow(event)), []);
 
@@ -57,14 +58,15 @@ export function InstructionPartPage({ part, onSaved, onDirtyChange, registerSave
     setSaving(true);
     const sent = text;
     try {
-      const saved = await callIpc<InstructionPart>('instructionPart.save', {
+      const saved = await callIpc<Part>('part.save', {
         level: part.level,
+        owner: part.owner,
         name: part.name,
         content: sent,
         isCreate: false,
       });
       setBaseline(sent);
-      void queryClient.invalidateQueries({ queryKey: INSTRUCTION_PARTS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PARTS_QUERY_KEY });
       void invalidateHealth(queryClient);
       setToast({ variant: 'success', message: `${file} salvo` });
       onSaved(saved);
@@ -84,9 +86,9 @@ export function InstructionPartPage({ part, onSaved, onDirtyChange, registerSave
     <Box data-testid="editor-panel" sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Box sx={{ px: 2, pt: 1.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 1, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         <PageHeader title={file} kindLabel="parte" mode={mode} onModeChange={setMode} />
-        <PathLine scope={part.level.scope} path={decodeURI(part.target)} />
+        <PathLine scope={part.level.scope} path={decodeURI(part.owner.kind === 'skill' ? `${part.owner.name}/${part.target}` : part.target)} />
       </Box>
-      <Box sx={(theme) => ({ flex: 1, minHeight: 0, overflow: 'auto', ...instructionLinkSx(theme) })}>
+      <Box sx={(theme) => ({ flex: 1, minHeight: 0, overflow: 'auto', ...partLinkSx(theme) })}>
         {/* Stays mounted while previewing, so the cursor and undo history survive the toggle. */}
         <Box sx={{ display: mode === 'file' ? 'block' : 'none' }}>
           <MarkdownBody mode="edit" body={text} onChangeBody={setText} active={active} wordWrap={wordWrap} extensions={extensions} />

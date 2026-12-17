@@ -1,31 +1,31 @@
 import { useState } from 'react';
 import { callIpc } from '../../lib/ipc.js';
 import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
-import { emitPartRenamed } from '../../lib/instruction-links/index.js';
+import { emitPartRenamed } from '../../lib/part-links/index.js';
 import { describeFailure } from '../../lib/operation-error.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { RenamePartDialog } from './RenamePartDialog.js';
-import { partId, partSlug, type InstructionPart, type PartUsage } from '../../../shared/instruction-parts.js';
+import { partFileName, partId, partSlug, type Part, type PartUsage } from '../../../shared/parts.js';
 
 export interface PartRename {
   /** The part whose name is being typed in its row. */
   editingId: string | null;
   error: string | null;
-  start: (part: InstructionPart) => void;
+  start: (part: Part) => void;
   cancel: () => void;
-  submit: (part: InstructionPart, typed: string) => void;
+  submit: (part: Part, typed: string) => void;
   /** Dialog and toast; rendered by the list, so they outlive the renamed row. */
   ui: React.ReactElement;
 }
 
 interface Pending {
-  part: InstructionPart;
+  part: Part;
   newName: string;
   usage: PartUsage;
 }
 
 /** Renaming a part: the name in the row, then a question only when something points to it. */
-export function usePartRename(parts: readonly InstructionPart[]): PartRename {
+export function usePartRename(parts: readonly Part[]): PartRename {
   const invalidate = useInvalidateInstructions();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,11 +42,12 @@ export function usePartRename(parts: readonly InstructionPart[]): PartRename {
     setError(null);
   };
 
-  const rename = async (part: InstructionPart, newName: string, updateLinks: boolean): Promise<void> => {
+  const rename = async (part: Part, newName: string, updateLinks: boolean): Promise<void> => {
     setPending(null);
     try {
-      const result = await callIpc<{ part: InstructionPart; updated: number }>('instructionPart.rename', {
+      const result = await callIpc<{ part: Part; updated: number }>('part.rename', {
         level: part.level,
+        owner: part.owner,
         name: part.name,
         newName,
         updateLinks,
@@ -54,7 +55,7 @@ export function usePartRename(parts: readonly InstructionPart[]): PartRename {
       emitPartRenamed({
         oldId: part.id,
         part: result.part,
-        oldName: part.name,
+        oldName: partFileName(part.name),
         newName,
         oldTarget: part.target,
         newTarget: result.part.target,
@@ -70,15 +71,17 @@ export function usePartRename(parts: readonly InstructionPart[]): PartRename {
     }
   };
 
-  const submit = (part: InstructionPart, typed: string): void => {
+  const submit = (part: Part, typed: string): void => {
     const newName = partSlug(typed);
-    if (newName === part.name) return cancel();
+    const current = partFileName(part.name);
+    const folder = part.name.slice(0, part.name.length - current.length);
+    if (newName === current) return cancel();
     if (newName === '') return setError('Dê um nome à parte');
-    if (parts.some((p) => p.id === partId(part.level, newName))) return setError('Já existe uma parte com esse nome');
+    if (parts.some((p) => p.id === partId(part.level, `${folder}${newName}`, part.owner))) return setError('Já existe uma parte com esse nome');
     cancel();
     void (async () => {
       try {
-        const usage = await callIpc<PartUsage>('instructionPart.usage', { level: part.level, name: part.name });
+        const usage = await callIpc<PartUsage>('part.usage', { level: part.level, owner: part.owner, name: part.name });
         if (usage.users.length === 0 && usage.unreachable.length === 0) await rename(part, newName, true);
         else setPending({ part, newName, usage });
       } catch (err) {
@@ -100,7 +103,7 @@ export function usePartRename(parts: readonly InstructionPart[]): PartRename {
       <>
         {pending && (
           <RenamePartDialog
-            name={pending.part.name}
+            name={partFileName(pending.part.name)}
             newName={pending.newName}
             users={pending.usage.users}
             unreachable={pending.usage.unreachable}

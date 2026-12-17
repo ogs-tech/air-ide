@@ -36,8 +36,8 @@ import type { HealthCollector } from './services/health/health-collector.js';
 import { ClaudeAdapter } from '../infrastructure/adapters/claude-adapter.js';
 import { CursorAdapter } from '../infrastructure/adapters/cursor-adapter.js';
 import { EntityWatchService } from './services/entity-watch-service.js';
-import { InstructionPartService } from './services/instruction-part-service.js';
-import { FsInstructionPartStore } from '../infrastructure/entity/fs-instruction-part-store.js';
+import { PartService } from './services/part-service.js';
+import { FsPartStore } from '../infrastructure/entity/fs-part-store.js';
 import type { FileWatcherPort } from './ports/file-watcher-port.js';
 import { LaunchConfigService } from './services/launch-config-service.js';
 import { TerminalService } from './services/terminal-service.js';
@@ -82,7 +82,7 @@ export interface WorkspaceScopedServices {
   sessionHistoryService: SessionHistoryService;
   healthService: HealthService;
   entityWatchService: EntityWatchService;
-  instructionPartService: InstructionPartService;
+  partService: PartService;
   launchConfigService: LaunchConfigService;
   terminalService: TerminalService;
   openEditorsService: OpenEditorsService;
@@ -180,8 +180,8 @@ export function buildWorkspaceScopedServices(
   const skillService = new SkillService(entityService, { provenance: pluginProvenance, fs: nodeFsAdapter });
   const agentService = new AgentService(entityService, { provenance: pluginProvenance, fs: nodeFsAdapter });
   const instructionService = new InstructionService(entityService);
-  const instructionPartService = new InstructionPartService({
-    store: new FsInstructionPartStore(),
+  const partService = new PartService({
+    store: new FsPartStore(),
     registry: { load: async () => ({ schemaVersion: WORKSPACE_REGISTRY_SCHEMA_VERSION, workspaces: await workspaceService.list(), activeWorkspaceId: activeWorkspace?.id ?? null }) },
     instructions: { list: () => entityRepository.list({ kind: 'instruction' }) },
     homedir,
@@ -241,7 +241,7 @@ export function buildWorkspaceScopedServices(
   return {
     entityRepository, symlinkManager, fileMaterializer, adapterManager, gitIgnoreService, entityService, detectionService,
     skillService, agentService, instructionService, sessionHistoryService,
-    healthService, entityWatchService, instructionPartService, launchConfigService, terminalService, openEditorsService,
+    healthService, entityWatchService, partService, launchConfigService, terminalService, openEditorsService,
     gitService,
   };
 }

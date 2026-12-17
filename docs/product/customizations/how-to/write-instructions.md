@@ -51,9 +51,10 @@ A **part** is a file beside the instruction that the agent reads only because a 
 2. Adjust the suggested name and click **Extrair parte**. The text becomes `Read [name](path)`.
 3. Press **⌘S**. The part is written and listed under **Instruções**; ⌘Z before saving undoes it all.
 
-## Link to a part
+## Link to a part, skill or agent
 
-Type `Read` and a space, or `[` anywhere, and choose from the list; typing filters it. After `[`, **Criar
+Type `Read` and a space, or `[` anywhere, and choose from the list; typing filters it. The list holds parts and your
+skills and agents, at this level or above it. After `[`, **Criar
 parte** starts a new, empty one. A folder can use the workspace's and Global's parts; a workspace can use
 Global's. **⌘ click** a link to open the part in its own tab; hover it for a preview.
 

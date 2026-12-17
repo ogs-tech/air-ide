@@ -297,19 +297,24 @@ screen's **INSTRUCTIONS** row (`InstructionTreeRow` in
 `src/renderer/components/workspace/InstructionTreeRow.tsx`): the personal row at Início, the open
 workspace's row inside one.
 
-### `instructionPart`
+### `part`
 
-The `.md` files beside each instruction (see [Entity schema](../../customizations/reference/customization-schema.md#instruction-parts)).
-`level` is `{ scope: 'personal' }` or `{ scope: 'workspace'; folder? }` and must be open.
+The Markdown files that belong to an instruction, a skill or an agent (see [Entity schema](../../customizations/reference/customization-schema.md#parts-and-links)).
+`level` is `{ scope: 'personal' }` or `{ scope: 'workspace'; folder? }` and must be open. `owner` is
+`{ kind: 'instruction' }` (the default when absent) or `{ kind: 'skill' | 'agent', name }`. A `ref` is
+`{ level, kind: 'skill' | 'agent', name }`.
 
 | Method | Params | Result |
 |---|---|---|
-| `instructionPart.mainPath` | `{ level }` | `{ absolutePath }` — path of that level's `instructions.md`, whether or not it exists |
-| `instructionPart.list` | `{}` | `InstructionPart[]` of Global and the open workspace; mentioned parts first, in the owner's order |
-| `instructionPart.save` | `{ level, name, content, isCreate }` | `InstructionPart` |
-| `instructionPart.usage` | `{ level, name }` | `{ users: { label, place }[]; unreachable: string[] }`, read from every registered workspace |
-| `instructionPart.rename` | `{ level, name, newName, updateLinks }` | `{ part, updated, unreachable }` — `updated` counts rewritten links; a failed write restores every file |
-| `instructionPart.delete` | `{ level, name }` | — |
+| `part.list` | `{}` | `Part[]` of Global and the open workspace; per owner, mentioned parts first, in the owner's order |
+| `part.customizations` | `{}` | `LinkEntry[]` — the open levels' skills and agents, as link destinations |
+| `part.mainPath` | `{ level }` | `{ absolutePath }` — path of that level's `instructions.md`, whether or not it exists |
+| `part.save` | `{ level, owner?, name, content, isCreate }` | `Part` |
+| `part.usage` | `{ level, owner?, name }` | `{ users: { label, place }[]; unreachable: string[] }`, read from every registered workspace |
+| `part.rename` | `{ level, owner?, name, newName, updateLinks }` | `{ part, updated, unreachable }` — `newName` is a file name, the part stays in its folder; a failed write restores every file |
+| `part.delete` | `{ level, owner?, name }` | — |
+| `part.linkUsage` | `{ from: ref, to: ref }` | Same shape as `usage`: other texts still linking a renamed skill or agent at `from` |
+| `part.relink` | `{ from: ref, to: ref, updateLinks }` | `{ updated }` — its own texts always follow; others only with `updateLinks` |
 
 `validation` errors carry `details.reason` `name-taken` or `invalid-name`.
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { buildInstructionPartHandlers } from '../../../src/main/ipc/instruction-part-handlers.js';
+import { buildPartHandlers } from '../../../src/main/ipc/part-handlers.js';
 
 const setup = () => {
   const service = {
@@ -10,37 +10,40 @@ const setup = () => {
     delete: vi.fn(async () => undefined),
     mainPath: vi.fn(() => '/h/.air-ide/instructions/instructions.md'),
   };
-  return { service, handlers: buildInstructionPartHandlers(service as never) };
+  return { service, handlers: buildPartHandlers(service as never) };
 };
 const level = { scope: 'workspace', folder: '/w/api' };
 
 describe('instructionPart handlers', () => {
-  it('instructionPart.mainPath answers the level’s file', async () => {
+  it('part.mainPath answers the level’s file', async () => {
     const { service, handlers } = setup();
-    await expect(handlers['instructionPart.mainPath']!({ level })).resolves.toEqual({ absolutePath: '/h/.air-ide/instructions/instructions.md' });
+    await expect(handlers['part.mainPath']!({ level })).resolves.toEqual({ absolutePath: '/h/.air-ide/instructions/instructions.md' });
     expect(service.mainPath).toHaveBeenCalledWith(level);
   });
 
   it('passes each method its parameters', async () => {
     const { service, handlers } = setup();
-    await handlers['instructionPart.list']!(undefined);
-    await handlers['instructionPart.save']!({ level, name: 'a', content: '', isCreate: true });
-    await handlers['instructionPart.usage']!({ level: { scope: 'personal' }, name: 'a' });
-    await handlers['instructionPart.rename']!({ level, name: 'a', newName: 'b', updateLinks: false });
-    await handlers['instructionPart.delete']!({ level, name: 'a' });
-    expect(service.save).toHaveBeenCalledWith({ level, name: 'a', content: '', isCreate: true });
-    expect(service.usage).toHaveBeenCalledWith({ level: { scope: 'personal' }, name: 'a' });
-    expect(service.rename).toHaveBeenCalledWith({ level, name: 'a', newName: 'b', updateLinks: false });
-    expect(service.delete).toHaveBeenCalledWith({ level, name: 'a' });
+    await handlers['part.list']!(undefined);
+    await handlers['part.save']!({ level, name: 'a', content: '', isCreate: true });
+    await handlers['part.usage']!({ level: { scope: 'personal' }, name: 'a' });
+    await handlers['part.rename']!({ level, name: 'a', newName: 'b', updateLinks: false });
+    await handlers['part.delete']!({ level, name: 'a' });
+    const owner = { kind: 'instruction' };
+    expect(service.save).toHaveBeenCalledWith({ level, owner, name: 'a', content: '', isCreate: true });
+    expect(service.usage).toHaveBeenCalledWith({ level: { scope: 'personal' }, owner, name: 'a' });
+    expect(service.rename).toHaveBeenCalledWith({ level, owner, name: 'a', newName: 'b', updateLinks: false });
+    expect(service.delete).toHaveBeenCalledWith({ level, owner, name: 'a' });
     expect(service.list).toHaveBeenCalled();
   });
 
   it.each([
-    ['instructionPart.save', { level: { scope: 'other' }, name: 'a', content: '', isCreate: true }],
-    ['instructionPart.save', { level, name: 'a', isCreate: true }],
-    ['instructionPart.save', { level, name: 'a', content: '' }],
-    ['instructionPart.rename', { level, name: 'a', newName: '', updateLinks: true }],
-    ['instructionPart.delete', { name: 'a' }],
+    ['part.save', { level: { scope: 'other' }, name: 'a', content: '', isCreate: true }],
+    ['part.save', { level, name: 'a', isCreate: true }],
+    ['part.save', { level, name: 'a', content: '' }],
+    ['part.rename', { level, name: 'a', newName: '', updateLinks: true }],
+    ['part.delete', { name: 'a' }],
+    ['part.delete', { level, name: 'a', owner: { kind: 'skill', name: '../x' } }],
+    ['part.linkUsage', { from: { level, kind: 'mcp', name: 'a' } }],
   ])('%s rejects %o', async (method, params) => {
     const { handlers } = setup();
     await expect(handlers[method]!(params)).rejects.toMatchObject({ kind: 'validation' });

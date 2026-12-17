@@ -1,5 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
-import { isValidPartName, MAIN_INSTRUCTION_FILE, partSlug } from '../../../shared/instruction-parts.js';
+import { isValidPartName, MAIN_INSTRUCTION_FILE, partSlug } from '../../../shared/parts.js';
 import { CURSOR_RULE_MDC_MARKER } from '../entity/cursor-plugin-manifest.js';
 import type { ClockPort } from '../ports/clock-port.js';
 import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.js';

@@ -120,6 +120,14 @@ export class ScopedEntityRepository implements EntityRepository {
     return (await this.holder(urn)).repository.filePath(urn);
   }
 
+  async assetsPath(urn: string): Promise<string | null> {
+    return (await this.holder(urn)).repository.assetsPath(urn);
+  }
+
+  async copyAssets(from: string, urn: string): Promise<void> {
+    await (await this.holder(urn)).repository.copyAssets(from, urn);
+  }
+
   /** Workspace stores first (folders in order, then the shared set), then Global; a urn in none falls through to Global's own `not_found`. */
   private async holder(urn: string): Promise<{ repository: EntityRepository; folder: string | undefined }> {
     for (const { store, folder } of this.workspaceStores()) {

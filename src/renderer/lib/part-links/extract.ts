@@ -1,6 +1,6 @@
 import { StateField, type EditorState, type Extension } from '@codemirror/state';
 import { showTooltip, type EditorView, type Tooltip } from '@codemirror/view';
-import { partLink, partSlug } from '../../../shared/instruction-parts.js';
+import { partFileName, partLink, partSlug } from '../../../shared/parts.js';
 import type { LinkContext } from './context.js';
 
 /** The selection, when it takes in at least one whole line of text. */
@@ -26,7 +26,7 @@ function freeName(name: string, links: LinkContext, doc: string): string {
   // A part extracted and then undone is still registered, but nothing links it: its name is free again.
   const taken = (candidate: string): boolean =>
     !links.canCreate(candidate) &&
-    !links.parts().some((p) => p.name === candidate && links.isPending?.(p.target) && !doc.includes(p.target));
+    !links.parts().some((p) => partFileName(p.name) === candidate && links.isPending?.(p.target) && !doc.includes(p.target));
   let free = name;
   for (let n = 2; taken(free); n++) free = `${name}-${n}`;
   return free;
@@ -37,7 +37,7 @@ function extractInto(view: EditorView, links: LinkContext, typed: string): void 
   if (selection === null) return;
   const name = freeName(partSlug(typed) || suggestedName(selection.text), links, view.state.doc.toString());
   const part = links.extract(name, `${selection.text.trim()}\n`);
-  const text = `Read ${partLink(part.name, part.target)}${selection.text.endsWith('\n') ? '\n' : ''}`;
+  const text = `Read ${partLink(partFileName(part.name), part.target)}${selection.text.endsWith('\n') ? '\n' : ''}`;
   view.dispatch({
     changes: { from: selection.from, to: selection.to, insert: text },
     selection: { anchor: selection.from + text.length },
@@ -47,6 +47,7 @@ function extractInto(view: EditorView, links: LinkContext, typed: string): void 
 }
 
 function popover(state: EditorState, links: LinkContext): Tooltip | null {
+  if (links.canExtract?.() === false) return null;
   const selection = selectedLines(state);
   if (selection === null) return null;
   return {

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { entityQueryKey } from './use-customization-list.js';
 import { healthQueryKey } from './use-health-report.js';
 import { INSTRUCTIONS_QUERY_KEY, PERSONAL_INSTRUCTION_QUERY_KEY } from './use-instructions.js';
-import { INSTRUCTION_PARTS_QUERY_KEY } from './use-instruction-parts.js';
+import { PARTS_QUERY_KEY } from './use-parts.js';
 import type { EntityChangedEvent } from '../../shared/entity.js';
 
 /**
@@ -24,9 +24,9 @@ export function useEntityChangeInvalidation(): void {
       } else if (event.kind === 'instruction') {
         void queryClient.invalidateQueries({ queryKey: INSTRUCTIONS_QUERY_KEY });
         void queryClient.invalidateQueries({ queryKey: PERSONAL_INSTRUCTION_QUERY_KEY });
-        void queryClient.invalidateQueries({ queryKey: INSTRUCTION_PARTS_QUERY_KEY });
-      } else if (event.kind === 'instruction-part') {
-        void queryClient.invalidateQueries({ queryKey: INSTRUCTION_PARTS_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: PARTS_QUERY_KEY });
+      } else if (event.kind === 'part') {
+        void queryClient.invalidateQueries({ queryKey: PARTS_QUERY_KEY });
       }
     });
   }, [queryClient]);

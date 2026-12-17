@@ -9,7 +9,7 @@ import {
   partSlug,
   resolveTarget,
   rewriteReferences,
-} from '../../src/shared/instruction-parts.js';
+} from '../../src/shared/parts.js';
 
 const ctx = { folder: '/w/acme', homedir: '/Users/x' };
 
@@ -113,5 +113,36 @@ describe('canReference', () => {
     expect(canReference(api, web)).toBe(false);
     expect(canReference(ws, api)).toBe(false);
     expect(canReference(global, ws)).toBe(false);
+  });
+});
+
+describe('links of skills and agents', () => {
+  const ctx = { folder: '/w', homedir: '/h' };
+  const inSkill = { ...ctx, base: '/w/.air-ide/skills/review' };
+
+  it('recognizes agent parts, skill files and agent files by path', () => {
+    for (const path of ['agents/a.md', 'agents/a/notes.md', 'skills/s/SKILL.md', 'skills/s/references/deep/x.md']) {
+      expect(resolveTarget(`.air-ide/${path}`, ctx)).toBe(`/w/.air-ide/${path}`);
+    }
+    expect(resolveTarget('~/.air-ide/skills/s/SKILL.md', ctx)).toBe('/h/.air-ide/skills/s/SKILL.md');
+  });
+
+  it('reads a relative .md link only inside a skill', () => {
+    expect(resolveTarget('references/x.md', inSkill)).toBe('/w/.air-ide/skills/review/references/x.md');
+    expect(resolveTarget('./x.md', inSkill)).toBe('/w/.air-ide/skills/review/x.md');
+    expect(resolveTarget('references/x.md', ctx)).toBeNull();
+    expect(resolveTarget('scripts/run.sh', inSkill)).toBeNull();
+    expect(resolveTarget('../x.md', inSkill)).toBeNull();
+    expect(resolveTarget('https://a.dev/x.md', inSkill)).toBeNull();
+  });
+
+  it('finds relative references only when asked to', () => {
+    expect(findReferences('Read [x](references/x.md)', { relative: true })).toHaveLength(1);
+    expect(findReferences('Read [x](references/x.md)')).toHaveLength(0);
+  });
+
+  it('keeps one id per owner', () => {
+    expect(partId({ scope: 'personal' }, 'x')).toBe('personal:x');
+    expect(partId({ scope: 'personal' }, 'x', { kind: 'skill', name: 's' })).toBe('personal:skill/s:x');
   });
 });

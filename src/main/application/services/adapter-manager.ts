@@ -1,4 +1,4 @@
-import { MAIN_INSTRUCTION_FILE } from '../../../shared/instruction-parts.js';
+import { MAIN_INSTRUCTION_FILE } from '../../../shared/parts.js';
 import { join } from 'node:path';
 import type { SyncResult, SyncResultDetails } from '../../../shared/sync-result.js';
 import type { Entity } from '../../../shared/entity.js';

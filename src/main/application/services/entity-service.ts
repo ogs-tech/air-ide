@@ -86,6 +86,9 @@ export class EntityService {
     const removeReport: SyncResult[] = [];
     if (previous !== undefined && (isRename || previous.scopes[0] !== saved.scopes[0])) {
       removeReport.push(...(await this.adapterManager.removeEntity({ entity: previous })));
+      const from = await this.repository.storeFor(previous.scopes[0], previous.folder).repository.assetsPath(previous.urn);
+      // Deleting the old copy takes its folder with it, so what sits beside the entity moves first.
+      if (from !== null) await this.repository.storeFor(saved.scopes[0], saved.folder).repository.copyAssets(from, saved.urn);
       await this.repository.storeFor(previous.scopes[0], previous.folder).repository.delete(previous.urn);
     }
 

@@ -19,7 +19,7 @@ import { startAppSkill } from '../../../../src/renderer/lib/app-skill-starter.js
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
 import { confirmDiscardUnsavedTabs } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
-import { emitPartsRemoved, openPart as emitPartOpen } from '../../../../src/renderer/lib/instruction-links/index.js';
+import { emitPartsRemoved, openPart as emitPartOpen } from '../../../../src/renderer/lib/part-links/index.js';
 
 // A session opens as a Workbench canvas tab (SessionPanel), which opens a
 // real xterm Terminal — same lightweight mocks as
@@ -478,7 +478,7 @@ describe('WorkspaceScreen', () => {
   it('✦ on an instruction level passes that file to the skill', async () => {
     (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
       if (method === 'workspace.getActive') return projectWorkspace;
-      if (method === 'instructionPart.mainPath') return { absolutePath: '/h/.air-ide/instructions/instructions.md' };
+      if (method === 'part.mainPath') return { absolutePath: '/h/.air-ide/instructions/instructions.md' };
       if (method === 'session.list' || method === 'workspace.listDir' || method === 'browser.list') return [];
       return undefined;
     });
@@ -1929,6 +1929,8 @@ describe('WorkspaceScreen instruction part tabs', () => {
     ownerUrn: null,
     order: 0,
     usedByOthers: 0,
+    type: 'part',
+    owner: { kind: 'instruction' },
   };
   const style = { ...part, id: 'workspace:style', name: 'style' };
   const openPart = async (user: ReturnType<typeof userEvent.setup>, id: string): Promise<void> => {
@@ -1941,9 +1943,9 @@ describe('WorkspaceScreen instruction part tabs', () => {
   beforeEach(() => {
     vi.mocked(ipc.callIpc).mockImplementation(async (method: string) => {
       if (method === 'workspace.getActive') return projectWorkspace;
-      if (method === 'instructionPart.list') return [part, style];
-      if (method === 'instructionPart.usage') return { users: [], unreachable: [] };
-      if (method === 'instructionPart.rename') {
+      if (method === 'part.list') return [part, style];
+      if (method === 'part.usage') return { users: [], unreachable: [] };
+      if (method === 'part.rename') {
         return { part: { ...part, id: 'workspace:specs', name: 'specs', target: '.air-ide/instructions/specs.md' }, updated: 0, unreachable: [] };
       }
       if (['workspace.listDir', 'session.list', 'browser.list', 'instruction.list', 'skill.list', 'agent.list'].includes(method)) return [];

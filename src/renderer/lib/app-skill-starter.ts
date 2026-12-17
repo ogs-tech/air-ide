@@ -1,6 +1,6 @@
 // Same shape as `review-opener.ts`: a ✦ sits far from the Workbench's tab state, so the screen registers how to
 // start a skill session while mounted.
-import type { PartLevel } from '../../shared/instruction-parts.js';
+import type { PartLevel } from '../../shared/parts.js';
 import type { SessionAnchor } from '../../shared/session.js';
 
 export type AppSkillRequest =

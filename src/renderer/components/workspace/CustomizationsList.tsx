@@ -19,9 +19,9 @@ import { EntityTreeRow, seedNewEntity, type EntityRowHandlers } from './EntityTr
 import { DetectedTreeRow } from './DetectedTreeRow.js';
 import { HookTreeRow } from './HookTreeRow.js';
 import { InstructionTreeRow } from './InstructionTreeRow.js';
-import { InstructionParts, type PartsToggle } from './InstructionParts.js';
+import { PartGroup, type PartsToggle } from './PartGroup.js';
 import { usePartRename } from './use-part-rename.js';
-import { useInstructionParts } from '../../hooks/use-instruction-parts.js';
+import { useParts } from '../../hooks/use-parts.js';
 import { McpTreeRow } from './McpTreeRow.js';
 import { PluginTreeRow } from './PluginTreeRow.js';
 import { AppPluginTreeRow } from './AppPluginTreeRow.js';
@@ -40,7 +40,7 @@ import { useAppSkillChannel } from '../../hooks/use-run-channels.js';
 import { startAppSkill } from '../../lib/app-skill-starter.js';
 import type { TreeFilter, TreeGroup, TreeItem, TreeSection } from '../../lib/customization-tree.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
-import type { InstructionPart } from '../../../shared/instruction-parts.js';
+import type { Part } from '../../../shared/parts.js';
 import { invalidateHealth } from '../../hooks/use-health-report.js';
 import {
   UNDO_DELETE_WINDOW_MS,
@@ -67,7 +67,7 @@ export interface CustomizationsListProps {
   onNewActionForEntity: (kind: EntityKind, entity: Skill | Agent) => void;
   onOpenInstruction: (entity: Instruction, isCreate: boolean) => void;
   onNewActionForInstruction: (entity: Instruction) => void;
-  onOpenPart: (part: InstructionPart) => void;
+  onOpenPart: (part: Part) => void;
   /** Workspace only: a fresh, unsaved instruction for "+". */
   seedWorkspaceInstruction?: () => Instruction;
   /** Multi-folder workspace only: a fresh, unsaved instruction for one folder; `takenNames` are the instruction names already used. */
@@ -110,7 +110,7 @@ export function CustomizationsList({
   const undo = useUndoableDelete();
   const { data: personalInstruction } = usePersonalInstruction();
   const { data: instructions } = useInstructionsList();
-  const rename = usePartRename(useInstructionParts().data ?? []);
+  const rename = usePartRename(useParts().data ?? []);
   const skillChannel = useAppSkillChannel();
 
   const [query, setQuery] = useState('');
@@ -196,7 +196,7 @@ export function CustomizationsList({
         : {}),
     };
     const withParts = (rowDepth: number, render: (toggle: PartsToggle | undefined) => React.ReactNode): React.ReactNode => (
-      <InstructionParts
+      <PartGroup
         key={item.key}
         parts={parts.filter((part) => !undo.pendingKeys.has(part.id))}
         depth={rowDepth}
@@ -206,7 +206,7 @@ export function CustomizationsList({
         rename={rename}
       >
         {render}
-      </InstructionParts>
+      </PartGroup>
     );
     if (placement === 'personal') {
       return withParts(depth, (toggle) => (
@@ -273,16 +273,36 @@ export function CustomizationsList({
       for (const item of group.items) mcpNames.set(item.name, (mcpNames.get(item.name) ?? 0) + 1);
     return group.items
       .filter((item) => !undo.pendingKeys.has(item.urn))
-      .map((item) => itemRow(item, depth, (mcpNames.get(item.name) ?? 0) > 1));
+      .map((item) => itemRow(item, depth, (mcpNames.get(item.name) ?? 0) > 1, group.items.some(hasParts)));
   };
 
-  const itemRow = (item: TreeItem, depth: number, showMcpScope = false): React.ReactNode => {
+  const hasParts = (item: TreeItem): boolean =>
+    (item.entity.kind === 'skill' || item.entity.kind === 'agent') && (item.entity.parts?.length ?? 0) > 0;
+
+  const itemRow = (item: TreeItem, depth: number, showMcpScope = false, alignWithChevron = false): React.ReactNode => {
     switch (item.entity.kind) {
       case 'instruction':
         return instructionRow(item, depth);
       case 'skill':
-      case 'agent':
-        return <EntityTreeRow key={item.key} item={item} handlers={entityHandlers} depth={depth} />;
+      case 'agent': {
+        if (undo.pendingKeys.has(item.urn)) return null;
+        const parts = (item.entity.parts ?? []).filter((part) => !undo.pendingKeys.has(part.id));
+        return (
+          <PartGroup
+            key={item.key}
+            parts={parts}
+            depth={depth}
+            storageKey={`tree-group:${scopeKey}:parts:${item.key}`}
+            forceOpen={filtered}
+            onOpen={onOpenPart}
+            rename={rename}
+          >
+            {(toggle) => (
+              <EntityTreeRow item={item} handlers={entityHandlers} depth={depth} partsToggle={toggle} alignWithChevron={alignWithChevron} />
+            )}
+          </PartGroup>
+        );
+      }
       case 'detected':
         return <DetectedTreeRow key={item.key} item={item} depth={depth} />;
       case 'mcp':

@@ -50,7 +50,7 @@ interface Deps {
   skillService: SkillService;
   agentService: AgentService;
   instructionService: InstructionService;
-  instructionPartService: IpcDeps['instructionPartService'];
+  partService: IpcDeps['partService'];
   sessionService: SessionService;
   embeddedBrowserPort: EmbeddedBrowserPort;
   accountService: AccountService;
@@ -155,7 +155,7 @@ const buildDeps = (initial: Settings | null = baseSettings()): Deps => {
     skillService,
     agentService,
     instructionService,
-    instructionPartService: null as unknown as IpcDeps['instructionPartService'],
+    partService: null as unknown as IpcDeps['partService'],
     sessionService,
     embeddedBrowserPort,
     accountService,

@@ -3,15 +3,15 @@ import { EditorView } from '@codemirror/view';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodeEditorView } from '../../../../src/renderer/components/ds/CodeEditorView.js';
-import { instructionLinks } from '../../../../src/renderer/lib/instruction-links/index.js';
-import { linkTooltip } from '../../../../src/renderer/lib/instruction-links/hover.js';
+import { partLinks } from '../../../../src/renderer/lib/part-links/index.js';
+import { linkTooltip } from '../../../../src/renderer/lib/part-links/hover.js';
 import { renderWithShell } from '../../test-utils.js';
 import { context, link, mount, part } from './fixtures.js';
 
 const parts = [part('commits', 'One line, imperative.')];
 const views: EditorView[] = [];
 const open = (doc: string, ctx = context(parts)): EditorView => {
-  const view = mount(doc, instructionLinks(ctx));
+  const view = mount(doc, partLinks(ctx));
   views.push(view);
   return view;
 };
@@ -99,7 +99,7 @@ describe('link tooltip', () => {
 
 describe('inside CodeEditorView', () => {
   it('lists the parts, alongside the autocompletion basicSetup already enables', async () => {
-    const extensions = instructionLinks(context(parts));
+    const extensions = partLinks(context(parts));
     renderWithShell(<CodeEditorView value="Read " onChange={vi.fn()} extensions={extensions} testId="body-editor" />);
     const dom = screen.getByTestId('body-editor').querySelector('.cm-editor') as HTMLElement;
     const view = EditorView.findFromDOM(dom)!;

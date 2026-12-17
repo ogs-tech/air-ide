@@ -61,7 +61,7 @@ Where an entity's files live depends on its scope: a `personal` entity is stored
 
 `instruction` is stored **frontmatter-free**: the file is the body (`content`) verbatim so the assistant-facing target (`AGENTS.md`, `CLAUDE.md`) never has to strip YAML. The storage layout differs by scope:
 
-- One data dir holds **one instruction**: its body at `instructions/instructions.md`, plus one `.md` per [part](#instruction-parts) beside it.
+- One data dir holds **one instruction**: its body at `instructions/instructions.md`, plus one `.md` per [part](#parts-and-links) beside it.
 - **Personal** singleton (Global): metadata is defaulted on read; `instructions/meta.json` exists only while it is turned off (`{ "enabled": false }`).
 - **Workspace** (the workspace's data dir): `instructions/meta.json` is the sidecar (`InstructionSidecar`: `name`, `description`, `version`, `createdAt`, `updatedAt`, `tags?`, `scope: 'workspace'`, `scopeId`). A body written by hand, with no sidecar, is named after its folder. Both files are written atomically. Saving a second instruction into the same data dir is a `validation` error.
 - The former layouts (`instructions/default.md`, `instructions/project/<slug>/`, `global-instructions/default.md`) are moved once by `InstructionLayoutMigration`, with a backup under `~/.air-ide/_backups/`.
@@ -137,19 +137,29 @@ Project-era data (`scopes: ['project']` entities, `repoPath`-only sidecars) is n
 boot migration (`WorkspaceModelMigration`) rescoped it to `workspace` and moved it into the target
 workspace's data dir — see `docs/technical/architecture/reference/architecture.md`'s "Global / Workspace" section.
 
-#### Instruction parts
+## Parts and links
 
-A **part** is a plain `.md` file beside `instructions.md`. It is not an entity: no sidecar, no urn, never
-synced to a channel. The agent reaches it only through a Markdown link in an instruction or in another part,
-such as `Read [testes](.air-ide/instructions/testes.md)`. The rules live in `src/shared/instruction-parts.ts`.
+A **part** is a plain `.md` file that belongs to an instruction, a skill or an agent. It is not an entity: no
+sidecar, no urn, never synced on its own. MCP servers and hooks are JSON and have none. The rules live in
+`src/shared/parts.ts`.
 
-- Name: `^[a-z0-9][a-z0-9-]*$`, up to 64 characters, never `instructions`.
-- Link target: relative to the folder when the part is inside it (`.air-ide/instructions/x.md`), otherwise
-  `~/...` (Global and a multi-folder workspace's shared set). That is the path the channel resolves from the
-  `CLAUDE.md` / `AGENTS.md` it reads.
-- A level can link to parts of its own and of the levels above it: folder → workspace → Global.
-- Deleting an instruction deletes its parts. A link to a missing file makes the instruction's status `error`,
-  with the names in `brokenParts`.
+| Owner | File | Link in the owner's text |
+|---|---|---|
+| Instruction | `instructions/<part>.md` | `.air-ide/instructions/<part>.md` or `~/…` |
+| Skill | any `.md` under `skills/<name>/` but `SKILL.md`; the app creates them in `references/` | relative to the skill folder |
+| Agent | `agents/<name>/<part>.md` | `.air-ide/agents/<name>/<part>.md` or `~/…` |
+
+- File name: `^[a-z0-9][a-z0-9-]*$`, up to 64 characters, never `instructions`, when the app creates or renames it.
+- Any of those texts can also link to a **skill** (`…/skills/<name>/SKILL.md`) or an **agent**
+  (`…/agents/<name>.md`), with the same Markdown: `Read [name](path)`. Plugin and detected items have no such file.
+- A level links to its own files and to those of the levels above it: folder → workspace → Global. A skill's or
+  agent's parts are linked only by that skill or agent.
+- A skill reaches the channel with its whole folder. An agent's parts stay out of `.claude/agents` and
+  `.cursor/agents`, which channels scan recursively, and are read by path.
+- Renaming or moving a skill or agent keeps its folder; deleting it, or an instruction, deletes its parts.
+- A link to a missing file makes the owner's status `error`, with the names in `brokenParts`.
+- A skill that links to another customization is not self-contained: published in a plugin, that link does not
+  resolve.
 
 ### `mcp`
 

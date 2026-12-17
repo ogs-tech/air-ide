@@ -1,7 +1,7 @@
 import { CHANNEL_IDS, type ChannelId } from '../../shared/channel.js';
 import { CUSTOMIZATION_KINDS } from '../../shared/customization-kind.js';
 import type { DetectedEntity } from '../../shared/detected.js';
-import { partId, type InstructionPart, type PartLevel } from '../../shared/instruction-parts.js';
+import { levelKey, partFileName, type Part, type PartLevel } from '../../shared/parts.js';
 import {
   entityUrn,
   isWorkspaceInstruction,
@@ -42,12 +42,13 @@ export type TreeEntity =
       folder?: string;
       detected?: DetectedEntity;
       /** The parts listed under the row, already narrowed by the search and chip, in the owner's order. */
-      parts: InstructionPart[];
+      parts: Part[];
       /** Listed only because one of its parts matches the search: not counted. */
       context?: boolean;
     }
-  | { kind: 'skill'; value: Skill }
-  | { kind: 'agent'; value: Agent }
+  /** `parts` and `context` as in an instruction; absent on a row that has no files of its own (a plugin's, the app's). */
+  | { kind: 'skill'; value: Skill; parts?: Part[]; context?: boolean }
+  | { kind: 'agent'; value: Agent; parts?: Part[]; context?: boolean }
   | { kind: 'mcp'; value: McpServer }
   | { kind: 'hook'; value: Hook }
   /** A plugin row expands to what it ships (`items`, search- and chip-filtered); those are never listed in the kind groups. */
@@ -128,7 +129,7 @@ export interface TreeInput {
   /** Detected skills, agents and instructions (any scope; filtered here). */
   detected: readonly DetectedEntity[];
   /** Every level's part files. */
-  parts: readonly InstructionPart[];
+  parts: readonly Part[];
   /** urn → status, from `customization.status`. */
   status: Readonly<Record<string, ItemStatus>>;
   agentPlugin?: AgentPluginInfo;
@@ -247,8 +248,8 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
         d.scope === scope &&
         (scope === 'personal' || d.folder === folder),
     );
-  const partsAt = (level: PartLevel): InstructionPart[] =>
-    input.parts.filter((p) => partId(p.level, '') === partId(level, ''));
+  const partsAt = (level: PartLevel): Part[] =>
+    input.parts.filter((p) => p.owner.kind === 'instruction' && levelKey(p.level) === levelKey(level));
   const row = (
     value: Instruction | undefined,
     placement: InstructionPlacement,
@@ -256,7 +257,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     name: string,
     folder: string | undefined,
     order: number,
-    parts: InstructionPart[] = [],
+    parts: Part[] = [],
   ): Candidate => {
     const scope = placement === 'personal' ? 'personal' : 'workspace';
     const detected = value === undefined ? detectedInstruction(scope, folder) : undefined;
@@ -384,7 +385,17 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
   const entityRows = (kind: 'skill' | 'agent', list: ReadonlyArray<Skill | Agent>): void => {
     for (const value of list) {
       const urn = entityUrn(kind, value.name);
-      const entity = (kind === 'skill' ? { kind, value } : { kind, value }) as TreeEntity;
+      const level: PartLevel =
+        value.scopes[0] === 'workspace'
+          ? { scope: 'workspace', ...(value.folder !== undefined ? { folder: value.folder } : {}) }
+          : { scope: 'personal' };
+      const parts =
+        value.source.kind === 'plugin'
+          ? []
+          : input.parts.filter(
+              (p) => p.owner.kind === kind && p.owner.name === value.name && levelKey(p.level) === levelKey(level),
+            );
+      const entity = { kind, value, parts } as TreeEntity;
       const plugin =
         value.source.kind === 'plugin'
           ? fromPlugin(value.source.pluginId)
@@ -557,13 +568,17 @@ function compare(a: Candidate, b: Candidate): number {
 export function buildCustomizationTree(input: TreeInput, options: TreeOptions): CustomizationTree {
   const all = candidates(input, options);
   const narrowing = options.query.trim() !== '' || options.filter !== 'all';
-  const partsOf = (item: TreeItem): InstructionPart[] =>
-    item.entity.kind === 'instruction' ? item.entity.parts : [];
+  const partsOf = (item: TreeItem): Part[] =>
+    item.entity.kind === 'instruction' || item.entity.kind === 'skill' || item.entity.kind === 'agent'
+      ? (item.entity.parts ?? [])
+      : [];
+  const isContext = (item: TreeItem): boolean =>
+    (item.entity.kind === 'instruction' || item.entity.kind === 'skill' || item.entity.kind === 'agent') &&
+    item.entity.context === true;
   const partCount = (items: readonly TreeItem[]): number =>
     items.reduce((sum, item) => sum + partsOf(item).length, 0);
   const counted = (c: Candidate): boolean =>
-    c.placeholder === undefined &&
-    !(c.item.entity.kind === 'instruction' && c.item.entity.context === true);
+    c.placeholder === undefined && !isContext(c.item);
   // What ships with the app is listed, but the panel's totals name the user's own customizations.
   const isShipped = (c: Candidate): boolean =>
     c.item.entity.kind === 'app-plugin' || c.parent === AGENT_PLUGIN_TITLE;
@@ -578,18 +593,19 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
           (c.placeholder.alwaysMatch && matchesQuery(options.query, ...c.haystack)))
       : matchesQuery(options.query, ...c.haystack);
   // An instruction that matches brings all its parts; one that doesn't still shows when a part of it matches.
-  const searchedParts = (c: Candidate): InstructionPart[] => {
+  const searchedParts = (c: Candidate): Part[] => {
     const textMatches =
       c.placeholder !== undefined
         ? options.query.trim() === '' ||
           (c.placeholder.alwaysMatch && matchesQuery(options.query, ...c.haystack))
         : matchesQuery(options.query, ...c.haystack);
     const parts = partsOf(c.item);
-    return textMatches ? parts : parts.filter((p) => matchesQuery(options.query, p.name));
+    return textMatches ? parts : parts.filter((p) => matchesQuery(options.query, partFileName(p.name)));
   };
   // A part has no state of its own, so a status chip lists none.
   const withParts = (c: Candidate): Candidate => {
-    if (c.item.entity.kind !== 'instruction') return c;
+    const { kind } = c.item.entity;
+    if (kind !== 'instruction' && kind !== 'skill' && kind !== 'agent') return c;
     const parts = options.filter === 'all' ? searchedParts(c) : [];
     const context = parts.length > 0 && !ownMatch(c);
     const entity: TreeEntity = { ...c.item.entity, parts, ...(context ? { context } : {}) };

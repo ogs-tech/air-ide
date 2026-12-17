@@ -426,7 +426,7 @@ async function wireIpc(): Promise<void> {
       const lists = await Promise.all((['skill', 'agent', 'instruction'] as const).map((kind) => entityService.list(kind)));
       return lists.flat();
     },
-    brokenReferences: () => workspaceScoped.instructionPartService.brokenReferences(),
+    brokenReferences: () => workspaceScoped.partService.brokenReferences(),
     clock,
   });
 
@@ -806,7 +806,7 @@ async function wireIpc(): Promise<void> {
     agentService: workspaceScoped.agentService,
     hookService,
     instructionService: workspaceScoped.instructionService,
-    instructionPartService: workspaceScoped.instructionPartService,
+    partService: workspaceScoped.partService,
     sessionService,
     externalSessions: externalSessionHandlers,
     ide: { reviews: reviewService, editor: editorBridge },

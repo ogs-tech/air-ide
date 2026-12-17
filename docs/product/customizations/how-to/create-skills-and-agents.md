@@ -133,3 +133,19 @@ or switch scope first). Plugin-provided entries are read-only and have no delete
 Right-click the row (or **⋯**) → **Nova sessão**. A fresh `claude` session opens in the entity's scope with
 `@<path-to-the-entity>` drafted (not sent) as the first message, so you can ask the agent to work on it.
 See [Start and manage sessions](../../sessions/how-to/start-and-manage-sessions.md).
+
+## Split a skill or agent into parts
+
+Select at least one whole line of the file, name it and click **Extrair parte**, then **⌘S**. A skill's part is
+created in its `references/` folder, which reaches the channel with the skill. An agent's part stays in the app's
+folder, and the agent reads it by path (for a Global agent, Claude asks for permission first).
+
+Parts are listed under the skill or agent. Other `.md` files already in a skill's folder appear there too; scripts
+and templates stay on disk, unlisted. A skill or agent can link only to its own parts.
+
+## Point to a skill or agent
+
+In any instruction, skill, agent or part, type `Read` and a space, or `[`, and pick it from the list. When you rename
+a skill or agent that other texts point to, the app asks whether to update their links.
+
+A skill that links to another customization no longer works on its own: published in a plugin, that link breaks.

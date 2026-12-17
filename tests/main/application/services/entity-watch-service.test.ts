@@ -97,7 +97,7 @@ describe('EntityWatchService', () => {
     service.start();
 
     trigger(join(dataDir, 'instructions', 'testes.md'));
-    await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ kind: 'instruction-part', urn: 'urn:instruction-part:testes' }));
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ kind: 'part', urn: 'urn:part:testes' }));
     expect(syncEntity).not.toHaveBeenCalled();
   });
 

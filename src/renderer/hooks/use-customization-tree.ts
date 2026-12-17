@@ -5,7 +5,7 @@ import { useDetected } from './use-detected.js';
 import { useCustomizationStatus } from './use-customization-status.js';
 import { useFolderRouting } from './use-folder-routing.js';
 import { useHooks } from './use-hooks.js';
-import { useInstructionParts } from './use-instruction-parts.js';
+import { useParts } from './use-parts.js';
 import { useInstructionsList, usePersonalInstruction } from './use-instructions.js';
 import { useMcpList } from './use-mcp-list.js';
 import { usePluginList } from './use-plugins.js';
@@ -43,7 +43,7 @@ export function useCustomizationTree({ isHome, localScope, mcpMatchPath, query, 
   const agents = useMemo(() => withProjectPlugins(ownAgents, isHome ? undefined : projectAgents), [ownAgents, projectAgents, isHome]);
   const instructions = useInstructionsList().data;
   const personalInstruction = usePersonalInstruction().data;
-  const parts = useInstructionParts().data;
+  const parts = useParts().data;
   const mcps = useMcpList().data;
   const hooks = useHooks().data;
   const personalPlugins = usePluginList('personal').data;

@@ -1,7 +1,7 @@
 import type { PreviewSource } from '../../components/workspace/EditorPanel.js';
 import type { WorkspaceAreaTab } from '../../lib/workspace-area-store.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
-import type { InstructionPart } from '../../../shared/instruction-parts.js';
+import type { Part } from '../../../shared/parts.js';
 import type { GitDiffSource } from '../../../shared/git.js';
 import type { PersistedTab } from '../../../shared/open-editors.js';
 import type { SessionAnchor } from '../../../shared/session.js';
@@ -16,7 +16,7 @@ export type OpenTab =
   | { id: string; kind: EntityKind; entity: Skill | Agent; isCreate: boolean; dirty?: boolean }
   | { id: string; kind: 'instruction'; entity: Instruction; isCreate: boolean; dirty?: boolean }
   // A renamed part keeps the tab's id, so `part.id` is what says which part it shows.
-  | { id: string; kind: 'part'; part: InstructionPart; dirty?: boolean }
+  | { id: string; kind: 'part'; part: Part; dirty?: boolean }
   // `scopeId`: the scope that owns the session (`null` = Início), known when it was opened from the list.
   // A session tab whose scope is not the active one is "foreign": it follows the user across switches
   // and is never saved with the active scope's tabs.
@@ -38,7 +38,7 @@ export type OpenTab =
 /** What a restore checks a saved reference against — what still exists right now. */
 export interface RestoreContext {
   entitiesByUrn: ReadonlyMap<string, Skill | Agent | Instruction>;
-  partsById: ReadonlyMap<string, InstructionPart>;
+  partsById: ReadonlyMap<string, Part>;
   terminalIds: ReadonlySet<string>;
   sessionIds: ReadonlySet<string>;
   fileExists: (relPath: string) => Promise<boolean>;

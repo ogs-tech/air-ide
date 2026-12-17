@@ -3,6 +3,15 @@ import type { EntityListQuery, EntityRepository } from '../../application/ports/
 import { DomainError } from '../../domain/errors.js';
 
 export class InMemoryEntityRepository implements EntityRepository {
+  // Nothing on disk, so nothing beside an entity.
+  assetsPath(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  copyAssets(): Promise<void> {
+    return Promise.resolve();
+  }
+
   private readonly store = new Map<string, Entity>();
 
   list(query?: EntityListQuery): Promise<Entity[]> {

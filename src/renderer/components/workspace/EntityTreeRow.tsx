@@ -1,4 +1,5 @@
 import { TreeGroupRow } from './TreeGroup.js';
+import type { PartsToggle } from './PartGroup.js';
 import { RowLabel, RowSignal, rowMuted, rowMutedStyle, rowTestId, useInstallOver } from './RowBadgeSlot.js';
 import { RowContextMenu, useRowContextMenu } from './RowContextMenu.js';
 import { customizationMenu, toRowActions } from './customization-menu.js';
@@ -46,6 +47,10 @@ interface EntityTreeRowProps {
   item: TreeItem;
   handlers: EntityRowHandlers;
   depth?: number;
+  /** Given only when the skill or agent has parts, as on an instruction row. */
+  partsToggle?: PartsToggle | undefined;
+  /** A sibling has parts: keep the names aligned with its chevron. */
+  alignWithChevron?: boolean;
 }
 
 /**
@@ -53,7 +58,7 @@ interface EntityTreeRowProps {
  * with the plugin; a Global one seen from a workspace is editable like any other. An app skill (`air`) opens its page,
  * and its "Nova sessão" runs it.
  */
-export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps): React.ReactElement | null {
+export function EntityTreeRow({ item, handlers, depth = 1, partsToggle, alignWithChevron }: EntityTreeRowProps): React.ReactElement | null {
   const invalidate = useInvalidateCustomization();
   const requestDelete = useRequestDelete();
   const setEnabled = useSetEntityEnabled();
@@ -117,6 +122,15 @@ export function EntityTreeRow({ item, handlers, depth = 1 }: EntityTreeRowProps)
         testId={rowTestId(item)}
         primary={<RowLabel item={item} />}
         depth={depth}
+        {...(partsToggle
+          ? {
+              chevron: partsToggle.expanded ? ('expanded' as const) : ('collapsed' as const),
+              onChevronClick: partsToggle.onToggle,
+              chevronLabel: partsToggle.expanded ? 'Recolher partes' : 'Expandir partes',
+            }
+          : alignWithChevron
+            ? { chevron: 'spacer' as const }
+            : {})}
         muted={rowMuted(item)}
         mutedStyle={rowMutedStyle(item)}
         onClick={open}

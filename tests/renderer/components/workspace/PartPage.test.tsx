@@ -2,13 +2,13 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { InstructionPartPage } from '../../../../src/renderer/components/workspace/InstructionPartPage.js';
-import { emitPartRenamed } from '../../../../src/renderer/lib/instruction-links/index.js';
-import type { InstructionPart } from '../../../../src/shared/instruction-parts.js';
+import { PartPage } from '../../../../src/renderer/components/workspace/PartPage.js';
+import { emitPartRenamed } from '../../../../src/renderer/lib/part-links/index.js';
+import type { Part } from '../../../../src/shared/parts.js';
 import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
 
 const level = { scope: 'workspace' as const };
-const part: InstructionPart = {
+const part: Part = {
   id: 'workspace:tests',
   level,
   name: 'tests',
@@ -17,7 +17,7 @@ const part: InstructionPart = {
   target: '.air-ide/instructions/tests.md',
   ownerUrn: 'urn:instruction:app',
   order: 0,
-  usedByOthers: 0,
+  usedByOthers: 0, type: 'part', owner: { kind: 'instruction' },
 };
 const renamed = {
   oldId: 'workspace:style',
@@ -33,7 +33,7 @@ let call: CallSpy;
 beforeEach(() => {
   call = mockApi();
   call.mockImplementation(async (method: string, params?: unknown) =>
-    method === 'instructionPart.save' ? ok({ ...part, content: (params as { content: string }).content }) : ok([]),
+    method === 'part.save' ? ok({ ...part, content: (params as { content: string }).content }) : ok([]),
   );
 });
 
@@ -45,9 +45,9 @@ const type = (text: string): void => {
   });
 };
 const renderPage = (onDirtyChange = vi.fn(), onSaved = vi.fn()) =>
-  renderWithShell(<InstructionPartPage part={part} onDirtyChange={onDirtyChange} onSaved={onSaved} />);
+  renderWithShell(<PartPage part={part} onDirtyChange={onDirtyChange} onSaved={onSaved} />);
 
-describe('InstructionPartPage', () => {
+describe('PartPage', () => {
   it('editing marks it dirty and saving calls instructionPart.save', async () => {
     const user = userEvent.setup();
     const onDirtyChange = vi.fn();
@@ -58,8 +58,9 @@ describe('InstructionPartPage', () => {
     type('More.');
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    expect(call).toHaveBeenCalledWith('instructionPart.save', {
+    expect(call).toHaveBeenCalledWith('part.save', {
       level,
+      owner: { kind: 'instruction' },
       name: 'tests',
       content: `${part.content}More.`,
       isCreate: false,

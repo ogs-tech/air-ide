@@ -28,7 +28,7 @@ describe('mapFilePathToEntity', () => {
 
   it('maps a part file', () => {
     expect(mapFilePathToEntity(dataDir, join(dataDir, 'instructions', 'testes.md'))).toEqual({
-      kind: 'instruction-part',
+      kind: 'part',
       name: 'testes',
     });
   });
@@ -42,7 +42,9 @@ describe('mapFilePathToEntity', () => {
     expect(mapFilePathToEntity(dataDir, join(dataDir, 'settings.json'))).toBeNull();
   });
 
-  it('returns null for a skill\'s non-SKILL.md file', () => {
-    expect(mapFilePathToEntity(dataDir, join(dataDir, 'skills', 'demo', 'notes.md'))).toBeNull();
+  it('maps a skill’s or agent’s other Markdown to a part, and ignores other files', () => {
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'skills', 'demo', 'references', 'notes.md'))).toEqual({ kind: 'part', name: 'notes' });
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'agents', 'demo', 'notes.md'))).toEqual({ kind: 'part', name: 'notes' });
+    expect(mapFilePathToEntity(dataDir, join(dataDir, 'skills', 'demo', 'run.sh'))).toBeNull();
   });
 });

@@ -37,6 +37,9 @@ interface TreeGroupRowProps {
   onContextMenu?: (e: React.MouseEvent) => void;
   /** Folder chevron — for a row that expands inline (a plugin); `spacer` keeps a sibling that can't expand aligned. */
   chevron?: 'expanded' | 'collapsed' | 'spacer';
+  /** A chevron of its own, apart from the row's click. */
+  onChevronClick?: () => void;
+  chevronLabel?: string;
   /** Disabled or detected: quieter than an active row, still readable. */
   muted?: boolean;
   /** How `muted` reads: `quiet` (secondary text, disabled) or `recede` (lower opacity, detected). Defaults to `quiet`. */
@@ -52,7 +55,7 @@ interface TreeGroupRowProps {
  * One item of the Customizações tree: its name, and a tag only when there is something to say. The group above
  * already names the type, so the row carries no icon.
  */
-export function TreeGroupRow({ testId, primary, badge, onClick, onContextMenu, chevron, muted, mutedStyle = 'quiet', disabled, depth = 0, heading = false }: TreeGroupRowProps): React.ReactElement {
+export function TreeGroupRow({ testId, primary, badge, onClick, onContextMenu, chevron, onChevronClick, chevronLabel, muted, mutedStyle = 'quiet', disabled, depth = 0, heading = false }: TreeGroupRowProps): React.ReactElement {
   return (
     <TreeRow
       testId={testId}
@@ -63,6 +66,8 @@ export function TreeGroupRow({ testId, primary, badge, onClick, onContextMenu, c
       labelVariant={heading ? 'heading' : 'item'}
       mutedStyle={mutedStyle}
       {...(chevron ? { chevron } : {})}
+      {...(onChevronClick ? { onChevronClick } : {})}
+      {...(chevronLabel ? { chevronLabel } : {})}
       {...(onClick ? { onClick } : {})}
       {...(onContextMenu
         ? {

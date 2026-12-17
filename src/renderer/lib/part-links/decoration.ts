@@ -1,13 +1,13 @@
 import { StateEffect, type Extension, type Range } from '@codemirror/state';
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { findReferences } from '../../../shared/instruction-parts.js';
+import { findReferences } from '../../../shared/parts.js';
 import type { LinkContext } from './context.js';
 
 const refresh = StateEffect.define<null>();
 
 function decorate(view: EditorView, links: LinkContext): DecorationSet {
   const ranges: Array<Range<Decoration>> = [];
-  for (const ref of findReferences(view.state.doc.toString())) {
+  for (const ref of findReferences(view.state.doc.toString(), { relative: links.relative === true })) {
     const nameEnd = ref.from + 1 + ref.label.length;
     const broken = links.exists(ref.target) ? '' : ' cm-instruction-broken';
     if (ref.label !== '') {

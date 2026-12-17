@@ -54,9 +54,9 @@ export class EntityWatchService {
       .map((dataDir) => mapFilePathToEntity(dataDir, absolutePath))
       .find((candidate) => candidate !== null);
     if (!target) return;
-    if (target.kind === 'instruction-part') {
+    if (target.kind === 'part') {
       // Parts are never synced: the channels only read the main file.
-      this.emit({ kind: 'instruction-part', urn: `urn:instruction-part:${target.name}` });
+      this.emit({ kind: 'part', urn: `urn:part:${target.name}` });
       return;
     }
     let entity: Entity;

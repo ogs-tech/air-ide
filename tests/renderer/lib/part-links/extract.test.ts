@@ -2,7 +2,7 @@ import { history, undo } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { extractPart } from '../../../../src/renderer/lib/instruction-links/extract.js';
+import { extractPart } from '../../../../src/renderer/lib/part-links/extract.js';
 import { context, link, mount, part } from './fixtures.js';
 
 const DOC = '# App\n\n## Testes\nRun them all.\n\n## Deploy\nVia pipeline.\n';
