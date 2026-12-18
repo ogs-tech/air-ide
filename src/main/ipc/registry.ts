@@ -45,6 +45,8 @@ import type { CustomizationStatusService } from '../application/services/customi
 import type { DetectionService } from '../application/services/detection-service.js';
 import { buildInstructionHandlers } from './instruction-handlers.js';
 import { buildPartHandlers } from './part-handlers.js';
+import { buildGuidanceHandlers } from './guidance-handlers.js';
+import type { GuidanceService } from '../application/services/guidance-service.js';
 import type { PartService } from '../application/services/part-service.js';
 import { buildMarketplaceHandlers } from './marketplace-handlers.js';
 import { buildHealthHandlers } from './health-handlers.js';
@@ -81,6 +83,7 @@ export interface IpcDeps {
   hookService: HookService;
   instructionService: InstructionService;
   partService: PartService;
+  guidanceService: GuidanceService;
   sessionService: SessionService;
   /** Edit review and editor tools of the agent plugin; omitted where not wired (tests). */
   ide?: IdeHandlerDeps;
@@ -286,7 +289,8 @@ export function buildHandlers(deps: IpcDeps): IpcHandlers {
     ...buildAgentHandlers(agentService),
     ...buildHookHandlers(hookService),
     ...buildInstructionHandlers(instructionService),
-    ...buildPartHandlers(deps.partService),
+    ...buildPartHandlers(deps.partService, deps.guidanceService),
+    ...buildGuidanceHandlers(deps.guidanceService),
     ...buildSessionHandlers(sessionService),
     ...(ide ? buildIdeHandlers(ide) : {}),
     ...(externalSessions ? buildExternalSessionHandlers(externalSessions) : {}),

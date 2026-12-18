@@ -1,35 +1,39 @@
 import { useState } from 'react';
-import { Tooltip } from '@mui/material';
-import { TreeGroupRow } from './TreeGroup.js';
-import { RowLabel, RowSignal, rowTestId } from './RowBadgeSlot.js';
-import { RowContextMenu, useRowContextMenu } from './RowContextMenu.js';
+import { CustomizationRow } from './CustomizationRow.js';
+import { RowLabel, RowSignal } from './RowBadgeSlot.js';
 import { customizationMenu, toRowActions } from './customization-menu.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { useImportDetected } from '../../hooks/use-detected.js';
 import { IpcCallError } from '../../lib/ipc.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
-import type { DetectedEntity } from '../../../shared/detected.js';
+import type { Agent, Skill } from '../../../shared/entity.js';
+
+interface DetectedTreeRowProps {
+  item: TreeItem;
+  depth?: number;
+  /** The imported item, to open it. */
+  onImported: (entity: Skill | Agent) => void;
+}
 
 /**
- * A skill or agent found in Claude's or Cursor's own folders, read-only until imported (menu: Importar). It recedes in
- * place — where it was found is in the tooltip, not on the row.
+ * A skill or agent found in Claude's or Cursor's own folders, read-only until imported (menu: Importar). Where it was
+ * found is in the tooltip, not on the row.
  */
-export function DetectedTreeRow({ item, depth = 1 }: { item: TreeItem; depth?: number }): React.ReactElement | null {
+export function DetectedTreeRow({ item, depth = 1, onImported }: DetectedTreeRowProps): React.ReactElement | null {
   const importer = useImportDetected();
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const rowMenu = useRowContextMenu<DetectedEntity>();
   if (item.entity.kind !== 'detected') return null;
   const detected = item.entity.value;
 
+  // A promise, not `mutate`'s callbacks: the import takes this row off the list before they would run.
   const runImport = (): void =>
-    importer.mutate(
-      { id: detected.id },
-      {
-        onSuccess: () => setToast({ variant: 'success', message: `"${detected.name}" importado` }),
-        onError: (err) => setToast({ variant: 'error', message: err instanceof IpcCallError ? err.message : String(err) }),
+    void importer.mutateAsync({ id: detected.id }).then(
+      (result) => {
+        const entity = (result as { entity?: Skill | Agent } | undefined)?.entity;
+        if (entity) onImported(entity);
       },
+      (err: unknown) => setToast({ variant: 'error', message: err instanceof IpcCallError ? err.message : String(err) }),
     );
-  // Detected rows: Visualizar + Importar from the registry; there is no preview of a detected file yet, so Visualizar is left out.
   const menu = customizationMenu({
     entity: { kind: detected.kind === 'agent' ? 'agent' : 'skill', name: detected.name, scopes: ['personal'] },
     enabled: true,
@@ -39,26 +43,17 @@ export function DetectedTreeRow({ item, depth = 1 }: { item: TreeItem; depth?: n
     hasUndo: false,
     newAction: false,
   });
-  const actions = rowMenu.state ? toRowActions(menu, { import: runImport }) : [];
 
   return (
     <>
-      <TreeGroupRow
-        testId={rowTestId(item)}
+      <CustomizationRow
+        item={item}
         depth={depth}
-        muted
-        mutedStyle="recede"
-        primary={
-          <Tooltip title={detected.path}>
-            <span>
-              <RowLabel item={item} />
-            </span>
-          </Tooltip>
-        }
-        {...(detected.importable ? { onContextMenu: (e: React.MouseEvent) => rowMenu.openMenu(e, detected) } : {})}
+        label={<RowLabel item={item} />}
+        description={detected.path}
+        menu={() => (detected.importable ? toRowActions(menu, { import: runImport }) : [])}
         badge={<RowSignal item={item} />}
       />
-      <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={actions} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </>
   );

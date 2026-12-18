@@ -29,6 +29,9 @@ describe('describeAgentPlugin', () => {
     expect(air.hooks.map((h) => h.event)).toEqual(['PreToolUse']);
     expect(air.skills.every((s) => isAppSource(s.source))).toBe(true);
     expect(air.skills[0]?.content).toMatch(/^Prepare one commit/);
+    expect(air.skills[0]?.file?.path).toMatch(/commit/);
+    expect(air.skills[0]?.file?.content).toContain('Prepare one commit');
+    expect(air.skills[0]?.ext ?? {}).not.toHaveProperty('path');
   });
 });
 

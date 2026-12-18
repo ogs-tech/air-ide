@@ -42,17 +42,21 @@ delete its cached clone. Removing a marketplace does not uninstall plugins alrea
 
 ## The app's own plugin
 
-**Plugins** always lists **AIR · Do app**: the skills (`commit`, `instructions`), the MCP server and the review hook the app adds to the sessions it starts. It is read-only, has no menu and writes nothing to `~/.claude` or `~/.cursor`. Open a skill to read it; **Nova sessão** on `commit` runs it.
+**Plugins** always lists **AIR · Do app**: the skills (`commit`, `instructions`), the MCP server and the review hook the app adds to the sessions it starts. It is read-only, has no menu and writes nothing to `~/.claude` or `~/.cursor`. Click a skill to read it; **Nova sessão** on `commit` runs it.
 
 ## Manage installed plugins
 
-The **Plugins** group (after Skills, Agents, MCP and Hooks) has one row per plugin: its name and version, then only
-what needs attention — its error tag when something it provides fails, and an **Atualizar** button on a plugin imported from
-a branch, which re-fetches it from the source (a toast confirms). A disabled plugin reads quieter. Click the row to list
-one collapsed sub-header per type it provides, with its count (Skills, Agents, MCP, Hooks); click one to list its
-items. Those items are listed only there, never again in the type groups, and are read-only (right-click or **⋯** →
-**Visualizar**). A search opens the plugins whose items match, with every sub-header open. On the plugin's row menu:
+Under each type (Skills, Agents, MCP, Hooks), the **De plugins** sub-header has one collapsed row per plugin that ships
+that type: its name and version, the count of its items of that type, then only what needs attention — its error tag
+when something it provides fails, and an **Atualizar** button on a plugin imported from a branch, which re-fetches it
+from the source (a toast confirms). A disabled plugin reads quieter and sorts last. Click the row to list its items of
+that type. Those items are listed only there, never again under **Workspace** or **Global**. A plugin's skill or agent
+opens the same page as your own, read-only, and **Copiar para editar** makes an editable Global copy; a plugin that
+ships none of the four types is listed under **Skills**. A search opens the plugins whose items match. On the plugin's
+row menu:
 
+- **Adicionar instruções** — write how the AI should use the plugin (see
+  [Tell the AI how to use one](create-skills-and-agents.md#tell-the-ai-how-to-use-one)).
 - **Desativar / Ativar** — disabled plugins keep their files but Claude Code ignores them; their items stay
   listed and read *Desativado*.
 - **Remover** hides the row and, when the toast's **Desfazer** window ends, deletes the clone and its link and

@@ -3,12 +3,18 @@ import { isForeignSessionTab, restoreTabs, toPersisted, type OpenTab, type Resto
 import type { Part } from '../../../../src/shared/parts.js';
 import type { Skill } from '../../../../src/shared/entity.js';
 
-const skill = { urn: 'urn:skill:x', name: 'x', content: 'fresh from disk' } as unknown as Skill;
+const skill = { urn: 'urn:skill:x', name: 'x', content: 'fresh from disk', scopes: ['personal'], source: { kind: 'workspace' } } as unknown as Skill;
+const pluginSkill = { ...skill, content: 'shipped', source: { kind: 'plugin', pluginId: 'kit' } } as unknown as Skill;
+const pluginIdentity = 'entity:plugin:kit:urn:skill:x';
 
 const part = { id: 'workspace:tests', name: 'tests', content: 'fresh' } as unknown as Part;
 
 const ctx = (over: Partial<RestoreContext> = {}): RestoreContext => ({
-  entitiesByUrn: new Map([[skill.urn, skill]]),
+  entitiesByIdentity: new Map([
+    ['entity:personal:urn:skill:x', skill],
+    [skill.urn, skill],
+    [pluginIdentity, pluginSkill],
+  ]),
   partsById: new Map([[part.id, part]]),
   terminalIds: new Set(['t1']),
   sessionIds: new Set(['s1']),
@@ -22,7 +28,6 @@ describe('toPersisted', () => {
       { id: 'file:a.ts', kind: 'file', relPath: 'a.ts', dirty: true },
       { id: 'entity-new:skill:1', kind: 'skill', entity: skill, isCreate: true },
       { id: 'entity:urn:skill:x', kind: 'skill', entity: skill, isCreate: false },
-      { id: 'preview:entity:urn', kind: 'preview', label: 'x', source: { kind: 'entity', body: 'b' } },
       { id: 'preview:file:a.md', kind: 'preview', label: 'a.md', source: { kind: 'file', path: 'a.md' } },
       { id: 'browser:1', kind: 'browser', tabId: '1' },
       { id: 'diagnostico', kind: 'diagnostico' },
@@ -46,6 +51,17 @@ describe('restoreTabs', () => {
       ctx(),
     );
     expect(restored.map((t) => t.id)).toEqual(['file:a.ts', 'terminal:t1', 'session:s1']);
+  });
+
+  it('restores a plugin skill tab by identity', async () => {
+    const saved = toPersisted([{ id: pluginIdentity, kind: 'skill', entity: pluginSkill, isCreate: false }]);
+    const [tab] = await restoreTabs(saved, ctx());
+    expect(tab).toMatchObject({ id: pluginIdentity, entity: pluginSkill });
+  });
+
+  it('restores a tab saved with only a urn, under its identity', async () => {
+    const [tab] = await restoreTabs([{ id: 'entity:urn:skill:x', kind: 'entity', entityKind: 'skill', urn: skill.urn }], ctx());
+    expect(tab).toMatchObject({ id: 'entity:personal:urn:skill:x', entity: skill });
   });
 
   it('rebuilds an entity tab with the entity as it is on disk now', async () => {

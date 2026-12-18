@@ -5,6 +5,7 @@ import { entityUrn, isAppSource, isWorkspaceSource, type Scope, type Agent, type
 import { AGENT_PLUGIN_TITLE } from '../../../../shared/agent-plugin-info.js';
 import type { SyncResult } from '../../../../shared/sync-result.js';
 import { invalidateHealth } from '../../../hooks/use-health-report.js';
+import { startAppSkill } from '../../../lib/app-skill-starter.js';
 import { useRegisterSave } from '../../../hooks/use-register-save.js';
 import { useUiPreferences } from '../../../hooks/use-ui-settings.js';
 import { usePartLinks } from '../../../hooks/use-part-links.js';
@@ -31,15 +32,18 @@ import { callIpc, IpcCallError } from '../../../lib/ipc.js';
 import { onPartRenamed, rewriteDraft, type PartRenamedEvent } from '../../../lib/part-links/index.js';
 import { describeFailure } from '../../../lib/operation-error.js';
 import { MarkdownBody } from '../../ds/MarkdownBodyView.js';
-import { ReadOnlyNotice } from '../../ReadOnlyNotice.js';
 import { SyncReportModal } from '../../SyncReportModal.js';
 import { Toast, type ToastMessage } from '../../Toast.js';
+import { useDiskFollow } from '../../../hooks/use-disk-follow.js';
+import { DiskConflictNotice } from './DiskConflictNotice.js';
 import { PageFooter } from './PageFooter.js';
 import { PageHeader, type PageMode } from './PageHeader.js';
 import { PathLine } from './PathLine.js';
 
 export interface CustomizationPageProps {
   initial: EditableEntity;
+  /** The list's entry for this tab's item, as it is now: the page follows it. */
+  current?: EditableEntity | undefined;
   isCreate: boolean;
   /** The open workspace, or `null` at Início: a draft offers `Este workspace` only when there is one. */
   workspaceId: string | null;
@@ -67,6 +71,7 @@ interface Fields {
 }
 
 function startingText(entity: EditableEntity, isCreate: boolean): string {
+  if (entity.file) return entity.file.content;
   const blank = entity.name === '' && entity.description === '' && entityBody(entity) === '';
   return isCreate && blank && entity.kind !== 'instruction' ? DRAFT_TEMPLATE : toEditableText(entity);
 }
@@ -83,6 +88,7 @@ function placeIn(entity: EditableEntity, scope: Scope, workspaceId: string | nul
 /** A skill, agent or instruction as one page: the Workbench tab is the file. Creating opens it as a draft. */
 export function CustomizationPage({
   initial,
+  current,
   isCreate,
   workspaceId,
   onSaved,
@@ -115,6 +121,32 @@ export function CustomizationPage({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [syncReport, setSyncReport] = useState<SyncResult[]>([]);
+
+  const follow = useDiskFollow({
+    initial: startingText(initial, isCreate),
+    disk: current && !isCreate ? startingText(current, false) : undefined,
+    mine: text,
+    base: baseline.text,
+    take: (disk) => {
+      if (!current) return;
+      setBase(current);
+      setText(disk);
+      setFields({ name: current.name, description: current.description });
+      setBaseline((b) => ({ ...b, text: disk, name: current.name, description: current.description }));
+    },
+    rebase: (disk) => {
+      if (current) setBase(current);
+      setBaseline((b) => ({ ...b, text: disk }));
+    },
+  });
+  // Ativa is not part of the file's text, so it follows the list on its own.
+  const listEnabled = current && !isCreate ? current.enabled !== false : undefined;
+  const [seenEnabled, setSeenEnabled] = useState(initial.enabled !== false);
+  if (listEnabled !== undefined && listEnabled !== seenEnabled) {
+    setSeenEnabled(listEnabled);
+    setEnabled(listEnabled);
+    setBaseline((b) => ({ ...b, enabled: listEnabled }));
+  }
 
   const named = kind === 'instruction' && base.scopes[0] === 'workspace';
   const parsed = useMemo(() => fromEditableText(base, text), [base, text]);
@@ -218,7 +250,9 @@ export function CustomizationPage({
       const savedText = toEditableText(saved);
       const savedEnabled = saved.enabled !== false;
 
+      follow.dismiss();
       setBase(saved);
+      setSeenEnabled(savedEnabled);
       // Anything typed while the save was in flight stays on screen, still unsaved.
       setText((current) => (current === sent.text ? savedText : current));
       setFields((current) => (current === sent.fields ? { name: saved.name, description: saved.description } : current));
@@ -259,6 +293,12 @@ export function CustomizationPage({
     return blocked ? false : save();
   });
 
+  // The AI reads the file on disk, so unsaved text is saved first; a failed save starts nothing.
+  const editWithAi = async (): Promise<void> => {
+    if (dirty && !(await save())) return;
+    startAppSkill({ name: 'instructions', level });
+  };
+
   const problemCount = shown.length + fieldErrors;
   const problemSummary =
     fieldErrors === 0 ? summarizeProblems(shown) : problemCount === 1 ? '1 problema' : `${problemCount} problemas`;
@@ -273,6 +313,7 @@ export function CustomizationPage({
 
   return (
     <Box data-testid="editor-panel" sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <DiskConflictNotice follow={follow} />
       <Box sx={{ px: 2, pt: 1.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 1, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         <PageHeader
           title={name || COPY[kind].draftTitle}
@@ -282,11 +323,11 @@ export function CustomizationPage({
           onModeChange={setMode}
           enabled={readOnly ? undefined : { value: enabled, onChange: setEnabled }}
         />
-        {pluginSource && <ReadOnlyNotice pluginId={pluginSource.pluginId} app={fromApp} />}
         <PathLine
           scope={scope}
-          path={fromApp ? String(initial.ext?.['path'] ?? '') : displayPath(kind, name, scope, scope === 'workspace' ? initial.folder : undefined)}
-          origin={fromApp ? `Plugin ${AGENT_PLUGIN_TITLE}` : undefined}
+          path={initial.file?.path ?? displayPath(kind, name, scope, scope === 'workspace' ? initial.folder : undefined)}
+          origin={pluginSource ? `Plugin ${fromApp ? AGENT_PLUGIN_TITLE : pluginSource.pluginId}` : undefined}
+          readOnly={readOnly}
           onScopeChange={isCreate && workspaceId !== null && kind !== 'instruction' ? setScope : undefined}
         />
         {named && (
@@ -335,6 +376,15 @@ export function CustomizationPage({
       </Box>
 
       <PageFooter
+        {...(kind === 'instruction' && !isCreate && !readOnly
+          ? {
+              ai: {
+                label: dirty ? ('Salvar e editar com IA' as const) : ('Editar com IA' as const),
+                disabled: saving || (dirty && blocked),
+                onClick: () => void editWithAi(),
+              },
+            }
+          : {})}
         sync={isCreate || fromApp ? undefined : { urn: entityUrn(kind, base.name), entityEnabled: baseline.enabled }}
         status={status}
         action={

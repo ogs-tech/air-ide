@@ -18,7 +18,7 @@ const own = skill({ name: 'personal-skill' });
 const ownItem = treeItem({ kind: 'skill', value: own }, { urn: own.urn, name: own.name });
 const globalItem = treeItem({ kind: 'skill', value: own }, { urn: own.urn, name: own.name, origin: 'global' });
 
-const handlers = (): EntityRowHandlers => ({ onEdit: vi.fn(), onPreview: vi.fn(), onNewAction: vi.fn() });
+const handlers = (): EntityRowHandlers => ({ onEdit: vi.fn(), onNewAction: vi.fn() });
 
 let call: CallSpy;
 beforeEach(() => {
@@ -34,24 +34,23 @@ describe('EntityTreeRow', () => {
     expect(h.onEdit).toHaveBeenCalledWith('skill', own, false);
   });
 
-  it('a Global item seen from a workspace is editable: opens its editor, with Editar and Excluir', async () => {
+  it('a Global item seen from a workspace is editable: a click opens its editor, and it can be deleted', async () => {
     const h = handlers();
     renderWithShell(<EntityTreeRow item={globalItem} handlers={h} />);
     const row = screen.getByTestId(rowId(globalItem));
     await userEvent.setup().click(row);
     expect(h.onEdit).toHaveBeenCalledWith('skill', own, false);
     fireEvent.contextMenu(row);
-    expect(await screen.findByTestId('row-context-menu-edit')).toBeInTheDocument();
-    expect(screen.getByTestId('row-context-menu-delete')).toBeInTheDocument();
+    expect(await screen.findByTestId('row-context-menu-delete')).toBeInTheDocument();
+    expect(screen.queryByTestId('row-context-menu-edit')).not.toBeInTheDocument();
   });
 
-  it('Editar opens the item page, and there is no Propriedades item', async () => {
+  it('▷ starts a new session with the skill, without opening it', async () => {
     const h = handlers();
     renderWithShell(<EntityTreeRow item={ownItem} handlers={h} />);
-    fireEvent.contextMenu(screen.getByTestId(rowId(ownItem)));
-    await userEvent.setup().click(await screen.findByTestId('row-context-menu-edit'));
-    expect(h.onEdit).toHaveBeenCalledWith('skill', own, false);
-    expect(screen.queryByText('Propriedades')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Nova sessão com esta skill' }));
+    expect(h.onNewAction).toHaveBeenCalledWith('skill', own);
+    expect(h.onEdit).not.toHaveBeenCalled();
   });
 
   it('Excluir hands the delete to the undo window, with no confirm dialog', async () => {
@@ -66,7 +65,9 @@ describe('EntityTreeRow', () => {
     fireEvent.contextMenu(screen.getByTestId(rowId(ownItem)));
     await user.click(await screen.findByTestId('row-context-menu-delete'));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: ownItem.urn, message: '"personal-skill" excluído' }));
+    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: `entity:personal:${ownItem.urn}`, message: '"personal-skill" excluído' }));
+    // The skill's part tabs go with it: saving one afterwards would write the folder back.
+    expect(requestDelete.mock.calls[0]![0].closes).toEqual([`entity:personal:${ownItem.urn}`, 'part:personal:skill/personal-skill:']);
     expect(call).not.toHaveBeenCalledWith('skill.delete', expect.anything());
     await requestDelete.mock.calls[0]![0].commit();
     expect(call).toHaveBeenCalledWith('skill.delete', { id: 'personal-skill', removeSymlinks: true });
@@ -106,11 +107,11 @@ describe('EntityTreeRow', () => {
 });
 
 describe('EntityTreeRow — registry menu', () => {
-  it('an own skill offers Visualizar, Editar, Desativar, Nova sessão, then Excluir last', async () => {
+  it('an own skill offers Nova sessão com esta skill, Desativar, then Excluir last', async () => {
     renderWithShell(<EntityTreeRow item={ownItem} handlers={handlers()} />);
     fireEvent.contextMenu(screen.getByTestId(rowId(ownItem)));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Visualizar', 'Editar', 'Desativar', 'Nova sessão', 'Excluir']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Nova sessão com esta skill', 'Desativar', 'Excluir']);
   });
 
   it('Desativar turns the skill off in every channel', async () => {
@@ -120,17 +121,28 @@ describe('EntityTreeRow — registry menu', () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith('entity.setEnabled', { urn: ownItem.urn, enabled: false }));
   });
 
-  it("a plugin's skill opens as a preview and offers only Visualizar and Nova sessão", async () => {
+  it("a plugin's skill opens its page and offers only Nova sessão", async () => {
     const h = handlers();
     const pluginSkill = { ...own, source: { kind: 'plugin' as const, pluginId: 'superpowers', provenance: 'workspace-managed' as const } };
     const item = { ...ownItem, entity: { kind: 'skill' as const, value: pluginSkill } };
     renderWithShell(<EntityTreeRow item={item} handlers={h} />);
     fireEvent.click(screen.getByTestId(rowId(item)));
-    expect(h.onPreview).toHaveBeenCalledWith(pluginSkill);
-    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(h.onEdit).toHaveBeenCalledWith('skill', pluginSkill, false);
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Visualizar', 'Nova sessão']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Copiar para editar', 'Nova sessão com esta skill']);
+  });
+
+  it('Copiar para editar copies the plugin skill and opens the copy', async () => {
+    const h = handlers();
+    const pluginSkill = { ...own, source: { kind: 'plugin' as const, pluginId: 'superpowers', provenance: 'workspace-managed' as const } };
+    const item = { ...ownItem, entity: { kind: 'skill' as const, value: pluginSkill } };
+    call.mockImplementation(async (method: string) => ok(method === 'skill.copy' ? { skill: own, syncReport: [] } : undefined));
+    renderWithShell(<EntityTreeRow item={item} handlers={h} />);
+    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
+    fireEvent.click(await screen.findByTestId('row-context-menu-copy'));
+    await waitFor(() => expect(h.onEdit).toHaveBeenCalledWith('skill', own, false));
+    expect(call).toHaveBeenCalledWith('skill.copy', { pluginId: 'superpowers', name: 'personal-skill' });
   });
 });
 
@@ -156,19 +168,61 @@ describe('EntityTreeRow: an AIR skill', () => {
     expect(h.onEdit).toHaveBeenCalledWith('skill', commit, false);
   });
 
-  it('offers exactly Visualizar and Nova sessão, which runs the skill', async () => {
+  it('offers exactly Nova sessão, which runs the skill', async () => {
     const h = handlers();
     renderWithShell(<EntityTreeRow item={item} handlers={h} />);
-    expect(await menu()).toEqual(['Visualizar', 'Nova sessão']);
+    expect(await menu()).toEqual(['Nova sessão com esta skill']);
     await userEvent.setup().click(screen.getByTestId('row-context-menu-new-action'));
     expect(starter).toHaveBeenCalledExactlyOnceWith({ name: 'commit' });
     expect(h.onNewAction).not.toHaveBeenCalled();
   });
 
-  it('offers only Visualizar without a channel to run it', async () => {
+  it('has no menu without a channel to run it', async () => {
     call.mockImplementation(async (method: string) => ok(method === 'session.availableHarnesses' ? ['lmstudio'] : undefined));
     renderWithShell(<EntityTreeRow item={item} handlers={handlers()} />);
-    await waitFor(async () => expect(call).toHaveBeenCalledWith('session.availableHarnesses', {}));
-    await waitFor(async () => expect(await menu()).toEqual(['Visualizar']));
+    await waitFor(() => expect(screen.queryByTestId(`row-actions-${rowId(item)}-btn`)).not.toBeInTheDocument());
+  });
+});
+
+describe('EntityTreeRow instructions for the AI', () => {
+  const guidePart = { id: 'personal:personal-skill', name: 'personal-skill' } as never;
+  const openMenu = async (item: typeof ownItem): Promise<void> => {
+    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
+    await screen.findAllByRole('menuitem');
+  };
+
+  it('Adicionar instruções is in the menu of an own skill, and hands the row to the flow', async () => {
+    const h = { ...handlers(), onGuide: vi.fn() };
+    renderWithShell(<EntityTreeRow item={ownItem} handlers={h} />);
+    await openMenu(ownItem);
+    await userEvent.setup().click(screen.getByTestId('row-context-menu-instructions'));
+    expect(h.onGuide).toHaveBeenCalledExactlyOnceWith(ownItem);
+    expect(screen.queryByText('Abrir instruções')).not.toBeInTheDocument();
+  });
+
+  it('is in the menu of a plugin\'s skill too', async () => {
+    const shipped = skill({ name: 'tdd', source: { kind: 'plugin', pluginId: 'superpowers', provenance: 'workspace-managed' } });
+    const item = treeItem({ kind: 'skill', value: shipped }, { urn: shipped.urn, name: shipped.name });
+    renderWithShell(<EntityTreeRow item={item} handlers={{ ...handlers(), onGuide: vi.fn() }} />);
+    await openMenu(item);
+    expect(screen.getByTestId('row-context-menu-instructions')).toHaveTextContent('Adicionar instruções');
+  });
+
+  it('once written, the row says instruções and the menu says Abrir instruções; both open it', async () => {
+    const h = { ...handlers(), onGuide: vi.fn() };
+    const item = treeItem({ kind: 'skill', value: own }, { urn: own.urn, name: own.name, guide: guidePart });
+    renderWithShell(<EntityTreeRow item={item} handlers={h} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'instruções' }));
+    expect(h.onGuide).toHaveBeenCalledExactlyOnceWith(item);
+    expect(h.onEdit).not.toHaveBeenCalled();
+    await openMenu(item);
+    expect(screen.getByTestId('row-context-menu-instructions')).toHaveTextContent('Abrir instruções');
+  });
+
+  it('has no entry where the page has no flow to start', async () => {
+    renderWithShell(<EntityTreeRow item={ownItem} handlers={handlers()} />);
+    await openMenu(ownItem);
+    expect(screen.queryByTestId('row-context-menu-instructions')).not.toBeInTheDocument();
   });
 });

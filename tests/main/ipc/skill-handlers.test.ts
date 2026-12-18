@@ -21,4 +21,11 @@ describe('skill handlers', () => {
     const handlers = buildSkillHandlers(fakeService());
     await expect(handlers['skill.resolvePath']!({})).rejects.toThrow();
   });
+
+  it('skill.copy passes the plugin and the name on', async () => {
+    const copyFromPlugin = async (input: unknown) => ({ input });
+    const handlers = buildSkillHandlers(fakeService({ copyFromPlugin: copyFromPlugin as never }));
+    expect(await handlers['skill.copy']!({ pluginId: 'kit', name: 'tdd' })).toEqual({ input: { pluginId: 'kit', name: 'tdd' } });
+    await expect(handlers['skill.copy']!({ name: 'tdd' })).rejects.toThrow();
+  });
 });

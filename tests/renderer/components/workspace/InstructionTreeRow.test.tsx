@@ -70,18 +70,18 @@ describe('InstructionTreeRow session badge', () => {
 });
 
 describe('InstructionTreeRow labels', () => {
-  it('labels the personal row "Instruções globais"', () => {
+  it('labels the personal row "global.md"', () => {
     renderWithShell(
       <InstructionTreeRow kind="personal" instruction={null} seed={() => instruction()} onOpen={vi.fn()} />,
     );
-    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('Instruções globais');
+    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('global.md');
   });
 
-  it('labels the workspace row plainly "Instruções"', () => {
+  it('labels the workspace row "workspace.md"', () => {
     renderWithShell(
       <InstructionTreeRow kind="workspace" instruction={null} seed={() => instruction()} onOpen={vi.fn()} />,
     );
-    expect(screen.getByTestId('workspace-instruction-row')).toHaveTextContent('Instruções');
+    expect(screen.getByTestId('workspace-instruction-row')).toHaveTextContent('workspace.md');
   });
 
   it('overrides the default data-testid when a testId is supplied', () => {
@@ -172,19 +172,40 @@ describe('InstructionTreeRow status', () => {
     expect(onOpen).toHaveBeenCalledWith(imported, false);
   });
 
-  it('clicking the row itself while a file is detected starts an empty instruction ("Criar do zero")', () => {
+  it('clicking a level with a detected file opens that file, not an empty instruction', () => {
+    const onOpen = vi.fn();
+    const onOpenDetected = vi.fn();
+    renderWithShell(<InstructionTreeRow kind="personal" instruction={null} detected={detectedFile} seed={() => instruction()} onOpen={onOpen} onOpenDetected={onOpenDetected} />);
+    fireEvent.click(screen.getByTestId('personal-instruction-row'));
+    expect(onOpenDetected).toHaveBeenCalledExactlyOnceWith(detectedFile);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('Importar is a button that imports without opening the file first', async () => {
+    const imported = instruction({ content: 'from file' });
+    call.mockImplementation(async (method: string) => (method === 'detected.import' ? ok({ entity: imported, syncReport: [] }) : ok(undefined)));
+    const onOpen = vi.fn();
+    const onOpenDetected = vi.fn();
+    renderWithShell(<InstructionTreeRow kind="personal" instruction={null} detected={detectedFile} seed={() => instruction()} onOpen={onOpen} onOpenDetected={onOpenDetected} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Importar' }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledExactlyOnceWith(imported, false));
+    expect(onOpenDetected).not.toHaveBeenCalled();
+  });
+
+  it('with no detected file, a click on an empty level starts a blank instruction and saves nothing', () => {
     const onOpen = vi.fn();
     const seed = instruction({ content: 'seed' });
-    renderWithShell(<InstructionTreeRow kind="personal" instruction={null} detected={detectedFile} seed={() => seed} onOpen={onOpen} />);
+    renderWithShell(<InstructionTreeRow kind="personal" instruction={null} seed={() => seed} onOpen={onOpen} />);
     fireEvent.click(screen.getByTestId('personal-instruction-row'));
     expect(onOpen).toHaveBeenCalledWith(seed, true);
+    expect(call).not.toHaveBeenCalledWith('instruction.save', expect.anything());
   });
 
   it('stays silent when the instruction is healthy: no mark, no tag', () => {
     const value = instruction();
-    const item = treeItem({ kind: 'instruction', value, placement: 'personal', parts: [] }, { urn: value.urn, name: 'Instruções globais' });
+    const item = treeItem({ kind: 'instruction', value, placement: 'personal', parts: [] }, { urn: value.urn, name: 'global.md' });
     renderWithShell(<InstructionTreeRow kind="personal" item={item} instruction={value} seed={() => value} onOpen={vi.fn()} />);
-    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('Instruções globais');
+    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('global.md');
     expect(screen.queryByTestId('channel-warning')).not.toBeInTheDocument();
     expect(screen.queryByTestId('sync-dot')).not.toBeInTheDocument();
   });
@@ -234,7 +255,7 @@ describe('InstructionTreeRow — delete', () => {
     fireEvent.contextMenu(await screen.findByTestId('workspace-instruction-row'));
     fireEvent.click(await screen.findByTestId('row-context-menu-delete'));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: 'urn:instruction:acme', message: '"acme" excluído' }));
+    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: 'entity:workspace:urn:instruction:acme', message: '"acme" excluído' }));
     await requestDelete.mock.calls[0]![0].commit();
     expect(call).toHaveBeenCalledWith('instruction.delete', { name: 'acme', removeSymlinks: true });
     confirmSpy.mockRestore();
@@ -243,22 +264,21 @@ describe('InstructionTreeRow — delete', () => {
 
 describe('InstructionTreeRow — registry menu', () => {
 
-  it('the personal instruction: Visualizar, Editar, Desativar, Nova sessão — never Excluir', async () => {
+  it('the personal instruction: Nova sessão and Desativar, never Excluir', async () => {
     const target = instruction();
-    renderWithShell(<InstructionTreeRow kind="personal" instruction={target} seed={() => target} onOpen={vi.fn()} onPreview={vi.fn()} onNewAction={vi.fn()} />);
+    renderWithShell(<InstructionTreeRow kind="personal" instruction={target} seed={() => target} onOpen={vi.fn()} onNewAction={vi.fn()} />);
     fireEvent.contextMenu(await screen.findByTestId('personal-instruction-row'));
-    expect(await menuLabels()).toEqual(['Visualizar', 'Editar', 'Desativar', 'Nova sessão']);
+    expect(await menuLabels()).toEqual(['Nova sessão', 'Desativar']);
   });
 
-  it('a workspace instruction: Editar, Desativar, Nova sessão, Excluir; Desativar calls entity.setEnabled', async () => {
+  it('a workspace instruction: Nova sessão, Desativar, Excluir; a click opens it and Desativar calls entity.setEnabled', async () => {
     const target = instruction({ urn: 'urn:instruction:acme', name: 'acme', scopes: ['workspace'], scopeId: 'w1' });
     const onOpen = vi.fn();
     renderWithShell(<InstructionTreeRow kind="workspace" instruction={target} seed={() => target} onOpen={onOpen} onNewAction={vi.fn()} />);
-    fireEvent.contextMenu(await screen.findByTestId('workspace-instruction-row'));
-    expect(await menuLabels()).toEqual(['Editar', 'Desativar', 'Nova sessão', 'Excluir']);
-    fireEvent.click(screen.getByTestId('row-context-menu-edit'));
+    fireEvent.click(await screen.findByTestId('workspace-instruction-row'));
     expect(onOpen).toHaveBeenCalledWith(target, false);
     fireEvent.contextMenu(screen.getByTestId('workspace-instruction-row'));
+    expect(await menuLabels()).toEqual(['Nova sessão', 'Desativar', 'Excluir']);
     fireEvent.click(screen.getByTestId('row-context-menu-toggle'));
     await vi.waitFor(() => expect(call).toHaveBeenCalledWith('entity.setEnabled', { urn: 'urn:instruction:acme', enabled: false }));
   });

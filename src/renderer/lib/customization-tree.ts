@@ -1,9 +1,11 @@
 import { CHANNEL_IDS, type ChannelId } from '../../shared/channel.js';
 import { CUSTOMIZATION_KINDS } from '../../shared/customization-kind.js';
 import type { DetectedEntity } from '../../shared/detected.js';
+import { guidePartName } from '../../shared/guidance.js';
 import { levelKey, partFileName, type Part, type PartLevel } from '../../shared/parts.js';
 import {
   entityUrn,
+  isAppSource,
   isWorkspaceInstruction,
   type Agent,
   type Entity,
@@ -20,13 +22,12 @@ import type { CustomizationStatus, ItemStatus } from '../../shared/customization
 
 /** The state chips: everything, or one status (`installed` · `draft` · `error`). */
 export type TreeFilter = 'all' | CustomizationStatus;
-export type TreeGroupId = 'instruction' | 'skill' | 'agent' | 'mcp' | 'hook' | 'plugin';
+export type TreeGroupId = 'skill' | 'agent' | 'mcp' | 'hook';
+/** Where a row's item comes from: the sub-header it is listed under. */
+export type OriginId = `folder:${string}` | 'workspace' | 'global' | 'detected' | 'plugins';
 export type TreeOrigin = 'local' | 'global' | 'detected';
 /** What a row's trailing slot shows; `installed` is silent. */
 export type RowBadge = 'error' | 'draft' | null;
-/** `local` = the open workspace's own items (and what was detected in it); `global` = Início's, read-only here. */
-export type TreeSectionId = 'local' | 'global';
-
 /** Where an instruction row sits: Global's singleton, the workspace-wide set, or one folder of a multi-folder workspace. */
 export type InstructionPlacement = 'personal' | 'workspace' | 'folder';
 
@@ -51,7 +52,7 @@ export type TreeEntity =
   | { kind: 'agent'; value: Agent; parts?: Part[]; context?: boolean }
   | { kind: 'mcp'; value: McpServer }
   | { kind: 'hook'; value: Hook }
-  /** A plugin row expands to what it ships (`items`, search- and chip-filtered); those are never listed in the kind groups. */
+  /** A plugin has one row under each type it ships; it expands to its items of that type (search- and chip-filtered). */
   | { kind: 'plugin'; value: PluginListItemIpc; items: TreeItem[] }
   /** The app's own plugin: listed like one, but in no registry, and its items are read-only. */
   | { kind: 'app-plugin'; items: TreeItem[] }
@@ -68,25 +69,26 @@ export interface TreeItem {
   /** From `customization.status`; absent when nothing was checked yet (a placeholder, no channel on, still loading). */
   status?: ItemStatus;
   entity: TreeEntity;
+  /** The part that says how the AI should use it, when one was written: the workspace's wins over Global's. */
+  guide?: Part;
+}
+
+export interface OriginGroup {
+  id: OriginId;
+  label: string;
+  items: TreeItem[];
 }
 
 export interface TreeGroup {
   id: TreeGroupId;
   label: string;
-  items: TreeItem[];
-  /** The app's own top-level rows (detected ones are listed, not counted; a plugin's nested items are not either). */
+  /** Only origins with something in them, in the order: folders, Workspace, Global, Detectadas, De plugins. */
+  origins: OriginGroup[];
+  /** The user's own items and their plugins' (detected ones, plugin rows and the app's are not counted). */
   count: number;
-  /** Every listed item, detected and a plugin's nested ones included. */
+  /** Every listed row, a plugin's nested ones included. */
   rows: number;
   /** Items with status `error`: the group header's ⚠. */
-  problems: number;
-}
-
-export interface TreeSection {
-  id: TreeSectionId;
-  groups: TreeGroup[];
-  count: number;
-  rows: number;
   problems: number;
 }
 
@@ -101,11 +103,10 @@ export interface TreeTotals {
 }
 
 export interface CustomizationTree {
-  /**
-   * Inside a workspace: the Workspace section, then — when anything in it matches — the Global one.
-   * At Início (or while the workspace loads) a single `local` section.
-   */
-  sections: TreeSection[];
+  /** One row per instruction level, listed above the types. */
+  instructions: TreeItem[];
+  /** Types with something to list. */
+  groups: TreeGroup[];
   /** Chip counts, on the search-filtered set. */
   totals: TreeTotals;
   /** The app's own items the groups list under the current search and chip. */
@@ -152,36 +153,35 @@ export interface TreeOptions {
 const DETECTED_STATUS: ItemStatus = { status: 'draft', reason: 'detected', channels: {} };
 const DISABLED_STATUS: ItemStatus = { status: 'draft', reason: 'disabled', channels: {} };
 
-const GROUPS: ReadonlyArray<{ id: TreeGroupId; label: string }> = [
-  ...CUSTOMIZATION_KINDS.map((k) => ({ id: k.kind, label: k.label })),
-  { id: 'plugin', label: 'Plugins' },
-];
+const GROUPS: ReadonlyArray<{ id: TreeGroupId; label: string }> = CUSTOMIZATION_KINDS.flatMap(
+  (k) => (k.kind === 'instruction' ? [] : [{ id: k.kind, label: k.label }]),
+);
 
-const GROUP_ORDER = Object.fromEntries(GROUPS.map((g, i) => [g.id, i])) as Record<
-  TreeGroupId,
-  number
->;
+const ORIGIN_LABEL: Record<Exclude<OriginId, `folder:${string}`>, string> = {
+  workspace: 'Workspace',
+  global: 'Global',
+  detected: 'Detectadas',
+  plugins: 'De plugins',
+};
 
-const ORIGIN_ORDER: Record<TreeOrigin, number> = { local: 0, global: 1, detected: 2 };
-
-/** Instruction row labels: the workspace's own row, Global's singleton, and the workspace-wide row once folders get rows of their own. A folder row shows its alias, an extra workspace one its own name. */
-const INSTRUCTION_LABEL = 'Instruções';
-const GLOBAL_INSTRUCTION_LABEL = 'Instruções globais';
-const WORKSPACE_INSTRUCTION_LABEL = 'Instruções do workspace';
+/** Instruction rows are named after their level. A folder row carries its alias (its group's label), an extra workspace one its own name. */
+const GLOBAL_INSTRUCTION_LABEL = 'global.md';
+const WORKSPACE_INSTRUCTION_LABEL = 'workspace.md';
 
 /** A candidate row before search and chip filtering. */
 interface Candidate {
   item: TreeItem;
-  group: TreeGroupId;
+  /** `plugin` rows are split into one row per type they ship once filtering is done. */
+  group: TreeGroupId | 'instruction' | 'plugin';
+  /** The sub-header the row is listed under; unused for instruction rows. */
+  originId: OriginId;
   /** Fields the search matches against. */
   haystack: ReadonlyArray<string | undefined>;
-  /** The section the row is listed in when its origin alone does not say (a detected item found outside the workspace). */
-  section?: TreeSectionId;
   /** Placeholder rows: shown only while nothing narrows the list (or when `alwaysMatch`), never counted. */
   placeholder?: { alwaysMatch: boolean };
   /** Keeps the row's position instead of sorting it by name (instruction rows follow their level's order). */
   order?: number;
-  /** Set on an item a plugin ships: the plugin's id. It is listed under that plugin's row, not in its kind group. */
+  /** Set on an item a plugin ships: the plugin's id. It is listed under that plugin's row, not in an origin. */
   parent?: string;
 }
 
@@ -225,6 +225,7 @@ function makeItem(
     fields.disabled === true
       ? DISABLED_STATUS
       : (input.status[fields.urn] ?? (fields.origin === 'detected' ? DETECTED_STATUS : undefined));
+  const guide = guideOf(fields.entity, fields.origin, fields.name, input.parts);
   return {
     key: `${fields.origin}:${folderAlias ?? ''}:${fields.identity}`,
     urn: fields.urn,
@@ -233,7 +234,18 @@ function makeItem(
     ...(folderAlias !== undefined ? { folderAlias } : {}),
     ...(status !== undefined ? { status } : {}),
     entity: fields.entity,
+    ...(guide !== undefined ? { guide } : {}),
   };
+}
+
+/** Plugins, skills and agents (not detected, not the app's) can have one: an instruction part named after them. */
+function guideOf(entity: TreeEntity, origin: TreeOrigin, name: string, parts: readonly Part[]): Part | undefined {
+  const guided =
+    entity.kind === 'plugin' || ((entity.kind === 'skill' || entity.kind === 'agent') && !isAppSource(entity.value.source));
+  if (!guided || origin === 'detected') return undefined;
+  const wanted = guidePartName(name);
+  const named = parts.filter((p) => p.owner.kind === 'instruction' && p.name === wanted);
+  return named.find((p) => p.level.scope === 'workspace' && p.level.folder === undefined) ?? named.find((p) => p.level.scope === 'personal');
 }
 
 function instructionCandidates(input: TreeInput, options: TreeOptions): Candidate[] {
@@ -249,7 +261,9 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
         (scope === 'personal' || d.folder === folder),
     );
   const partsAt = (level: PartLevel): Part[] =>
-    input.parts.filter((p) => p.owner.kind === 'instruction' && levelKey(p.level) === levelKey(level));
+    input.parts.filter(
+      (p) => p.owner.kind === 'instruction' && levelKey(p.level) === levelKey(level),
+    );
   const row = (
     value: Instruction | undefined,
     placement: InstructionPlacement,
@@ -258,6 +272,7 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     folder: string | undefined,
     order: number,
     parts: Part[] = [],
+    slot = true,
   ): Candidate => {
     const scope = placement === 'personal' ? 'personal' : 'workspace';
     const detected = value === undefined ? detectedInstruction(scope, folder) : undefined;
@@ -270,18 +285,23 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
       ...(detected !== undefined ? { detected } : {}),
     };
     const identity = value?.urn ?? `instruction-slot:${placement}:${folder ?? ''}`;
+    const made = makeItem(
+      { identity, urn: value?.urn ?? identity, name, origin, folder, entity },
+      input,
+      options,
+    );
     return {
-      item: makeItem(
-        { identity, urn: value?.urn ?? identity, name, origin, folder, entity },
-        input,
-        options,
-      ),
+      // A level's row keeps its key when its instruction gets written or loads, so it is not remounted under a click.
+      item: slot ? { ...made, key: `instruction-slot:${placement}:${folder ?? ''}` } : made,
       group: 'instruction',
+      originId: placement === 'personal' ? 'global' : 'workspace',
       haystack:
         placement === 'personal'
-          ? ['instructions', name, value?.name, value?.description]
-          : [name, value?.name, value?.description],
-      ...(value === undefined ? { placeholder: { alwaysMatch: placement === 'personal' } } : {}),
+          ? ['instructions', 'instruções globais', name, value?.name, value?.description]
+          : ['instruções', name, value?.name, value?.description],
+      ...(value === undefined
+        ? { placeholder: { alwaysMatch: placement === 'personal' && options.isHome } }
+        : {}),
       order,
     };
   };
@@ -308,11 +328,20 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
     const wide = own.filter((i) => i.folder === undefined || !options.multi);
     const [primary, ...extras] = [...wide].sort((a, b) => a.name.localeCompare(b.name));
     let order = 0;
-    const primaryLabel = options.multi ? WORKSPACE_INSTRUCTION_LABEL : INSTRUCTION_LABEL;
     const wideParts = partsAt({ scope: 'workspace' });
-    out.push(row(primary, 'workspace', 'local', primaryLabel, undefined, order++, wideParts));
+    out.push(
+      row(
+        primary,
+        'workspace',
+        'local',
+        WORKSPACE_INSTRUCTION_LABEL,
+        undefined,
+        order++,
+        wideParts,
+      ),
+    );
     for (const extra of extras)
-      out.push(row(extra, 'workspace', 'local', extra.name, undefined, order++));
+      out.push(row(extra, 'workspace', 'local', extra.name, undefined, order++, [], false));
     if (options.multi) {
       for (const folder of options.folders) {
         const saved = own.find((i) => i.folder === folder);
@@ -322,12 +351,15 @@ function instructionCandidates(input: TreeInput, options: TreeOptions): Candidat
       }
     }
   }
-  // Inside a workspace Global's row shows only once there is something in it: its instruction or a part.
+  // Global's row closes the list, there to be written even while empty. It waits for the instruction to load (`undefined`,
+  // against `null` for none): an empty row about to be replaced would swallow a click.
+  const value = input.personalInstruction ?? undefined;
   const globalParts = partsAt({ scope: 'personal' });
-  if (input.personalInstruction != null || globalParts.length > 0) {
+  if (input.personalInstruction !== undefined || globalParts.length > 0) {
     const origin: TreeOrigin = local === undefined ? 'local' : 'global';
-    const value = input.personalInstruction ?? undefined;
-    out.push(row(value, 'personal', origin, GLOBAL_INSTRUCTION_LABEL, undefined, 1000, globalParts));
+    out.push(
+      row(value, 'personal', origin, GLOBAL_INSTRUCTION_LABEL, undefined, 1000, globalParts),
+    );
   }
   return out;
 }
@@ -338,29 +370,63 @@ function pluginOrigin(plugin: PluginListItemIpc | undefined, options: TreeOption
     : 'global';
 }
 
+/** Which sub-header a saved entity belongs to. */
+function levelOrigin(entity: Entity, options: TreeOptions): OriginId {
+  if (entity.scopes[0] !== 'workspace') return 'global';
+  return options.multi && entity.folder !== undefined ? `folder:${entity.folder}` : 'workspace';
+}
+
+function originLabel(id: OriginId, options: TreeOptions): string {
+  if (!id.startsWith('folder:')) return ORIGIN_LABEL[id as keyof typeof ORIGIN_LABEL];
+  const folder = id.slice('folder:'.length);
+  return options.aliases[folder] ?? folder;
+}
+
 /** The app's plugin row and what it ships. The items keep their own urns, apart from a user's same-named ones. */
 function appPluginCandidates(input: TreeInput, options: TreeOptions): Candidate[] {
   const air = input.agentPlugin;
   if (air === undefined) return [];
   const origin = pluginOrigin(undefined, options);
-  const row = (urn: string, name: string, entity: TreeEntity): TreeItem => makeItem({ identity: urn, urn, name, origin, entity }, input, options);
-  const child = (group: TreeGroupId, urn: string, name: string, entity: TreeEntity, haystack: Candidate['haystack']): Candidate => ({
+  const row = (urn: string, name: string, entity: TreeEntity): TreeItem =>
+    makeItem({ identity: urn, urn, name, origin, entity }, input, options);
+  const child = (
+    group: TreeGroupId,
+    urn: string,
+    name: string,
+    entity: TreeEntity,
+    haystack: Candidate['haystack'],
+  ): Candidate => ({
     item: row(urn, name, entity),
     group,
+    originId: 'plugins',
     parent: AGENT_PLUGIN_TITLE,
     haystack,
   });
   return [
     {
-      item: row(`urn:app-plugin:${AGENT_PLUGIN_TITLE}`, AGENT_PLUGIN_TITLE, { kind: 'app-plugin', items: [] }),
+      item: row(`urn:app-plugin:${AGENT_PLUGIN_TITLE}`, AGENT_PLUGIN_TITLE, {
+        kind: 'app-plugin',
+        items: [],
+      }),
       group: 'plugin',
+      originId: 'plugins',
       haystack: [AGENT_PLUGIN_TITLE],
     },
-    ...air.skills.map((value) => child('skill', value.urn, value.name, { kind: 'skill', value }, [value.name, value.description])),
-    ...air.mcps.map((value) => child('mcp', value.id, value.name, { kind: 'mcp', value }, [value.name])),
+    ...air.skills.map((value) =>
+      child('skill', value.urn, value.name, { kind: 'skill', value }, [
+        value.name,
+        value.description,
+      ]),
+    ),
+    ...air.mcps.map((value) =>
+      child('mcp', value.id, value.name, { kind: 'mcp', value }, [value.name]),
+    ),
     ...air.hooks.map((value) => {
       const hook: Hook = { ...value, source: { kind: 'plugin', pluginId: value.source.pluginId } };
-      return child('hook', value.id, hookRowLabel(hook), { kind: 'hook', value: hook }, [describeHookHandler(hook.handler), hook.event]);
+      return child('hook', value.id, hookRowLabel(hook), { kind: 'hook', value: hook }, [
+        describeHookHandler(hook.handler),
+        hook.event,
+      ]);
     }),
   ];
 }
@@ -393,14 +459,20 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
         value.source.kind === 'plugin'
           ? []
           : input.parts.filter(
-              (p) => p.owner.kind === kind && p.owner.name === value.name && levelKey(p.level) === levelKey(level),
+              (p) =>
+                p.owner.kind === kind &&
+                p.owner.name === value.name &&
+                levelKey(p.level) === levelKey(level),
             );
       const entity = { kind, value, parts } as TreeEntity;
       const plugin =
         value.source.kind === 'plugin'
           ? fromPlugin(value.source.pluginId)
-          : { origin: entityOrigin(value, options) };
+          : { origin: entityOrigin(value, options), disabled: value.enabled === false };
+      const originId: OriginId =
+        value.source.kind === 'plugin' ? 'plugins' : levelOrigin(value, options);
       out.push({
+        originId,
         item: makeItem(
           {
             // Two plugins may ship a same-named item (same urn): the plugin keeps their rows apart.
@@ -416,17 +488,23 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
         ),
         group: kind,
         ...parentOf(value.source),
-        haystack: [value.name, value.description],
+        haystack: [
+          value.name,
+          value.description,
+          value.source.kind === 'plugin' ? value.source.pluginId : originLabel(originId, options),
+        ],
       });
     }
   };
   entityRows('skill', input.skills);
   entityRows('agent', input.agents);
 
-  const detectedScope = options.isHome ? 'personal' : 'workspace';
+  // Personal ones apply inside a workspace too; a workspace's have nowhere to apply at Início.
   for (const d of input.detected) {
-    if ((d.kind !== 'skill' && d.kind !== 'agent') || d.scope !== detectedScope) continue;
+    if ((d.kind !== 'skill' && d.kind !== 'agent') || (options.isHome && d.scope !== 'personal'))
+      continue;
     out.push({
+      originId: 'detected',
       item: makeItem(
         {
           identity: `detected:${d.id}`,
@@ -440,7 +518,12 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
         options,
       ),
       group: d.kind,
-      haystack: [d.name, d.description],
+      haystack: [
+        d.name,
+        d.description,
+        ORIGIN_LABEL.detected,
+        d.folder === undefined ? undefined : aliasOf(d.folder, options),
+      ],
     });
   }
 
@@ -452,7 +535,16 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
     // Only the user's own servers can be turned off; a detected one (e.g. a claude.ai connector) reports
     // `enabled: false` just because the app does not manage it.
     const own = { origin, disabled: server.source.kind === 'workspace' && !server.enabled };
+    const originId: OriginId =
+      server.source.kind === 'detected'
+        ? 'detected'
+        : server.source.kind === 'plugin'
+          ? 'plugins'
+          : local && !options.isHome
+            ? 'workspace'
+            : 'global';
     out.push({
+      originId,
       item: makeItem(
         {
           identity: `mcp:${server.id}`,
@@ -466,9 +558,10 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
       ),
       group: 'mcp',
       ...parentOf(server.source),
-      // One found in the user's own config (`~/.claude.json`, `~/.cursor/mcp.json`) applies to every workspace.
-      ...(origin === 'detected' && !local ? { section: 'global' as const } : {}),
-      haystack: [server.name],
+      haystack: [
+        server.name,
+        server.source.kind === 'plugin' ? server.source.pluginId : originLabel(originId, options),
+      ],
     });
   }
 
@@ -481,7 +574,14 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
       origin: value.source.kind === 'detected' ? ('detected' as const) : hookOrigin,
       disabled: value.enabled === false,
     };
+    const originId: OriginId =
+      value.source.kind === 'detected'
+        ? 'detected'
+        : value.source.kind === 'plugin'
+          ? 'plugins'
+          : 'global';
     out.push({
+      originId,
       item: makeItem(
         {
           identity: urn,
@@ -495,7 +595,13 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
       ),
       group: 'hook',
       ...parentOf(value.source),
-      haystack: [describeHookHandler(value.handler), value.event],
+      haystack: [
+        describeHookHandler(value.handler),
+        value.event,
+        value.source.kind === 'plugin'
+          ? value.source.pluginId
+          : ORIGIN_LABEL[originId as 'global' | 'detected'],
+      ],
     });
   }
 
@@ -517,6 +623,7 @@ function candidates(input: TreeInput, options: TreeOptions): Candidate[] {
         options,
       ),
       group: 'plugin',
+      originId: 'plugins',
       haystack: [value.id],
     });
   }
@@ -553,32 +660,35 @@ function totalsOf(items: readonly TreeItem[]): TreeTotals {
   };
 }
 
-function compare(a: Candidate, b: Candidate): number {
-  if (a.order !== undefined && b.order !== undefined) return a.order - b.order;
+/** Enabled by name, then disabled by name. */
+function compare(a: TreeItem, b: TreeItem): number {
   return (
-    ORIGIN_ORDER[a.item.origin] - ORIGIN_ORDER[b.item.origin] ||
-    a.item.name.localeCompare(b.item.name)
+    Number(isDisabled(a)) - Number(isDisabled(b)) ||
+    a.name.localeCompare(b.name) ||
+    a.key.localeCompare(b.key)
   );
 }
 
 /**
- * Every list the Customizações panel shows, as scope sections › type groups › items with origin, state and counts.
+ * Every list the Customizações panel shows: the instruction rows, then type groups › origin groups › items.
  * Search first (the chips count on its result), then the chip, then grouping and sorting.
  */
 export function buildCustomizationTree(input: TreeInput, options: TreeOptions): CustomizationTree {
   const all = candidates(input, options);
-  const narrowing = options.query.trim() !== '' || options.filter !== 'all';
   const partsOf = (item: TreeItem): Part[] =>
-    item.entity.kind === 'instruction' || item.entity.kind === 'skill' || item.entity.kind === 'agent'
+    item.entity.kind === 'instruction' ||
+    item.entity.kind === 'skill' ||
+    item.entity.kind === 'agent'
       ? (item.entity.parts ?? [])
       : [];
   const isContext = (item: TreeItem): boolean =>
-    (item.entity.kind === 'instruction' || item.entity.kind === 'skill' || item.entity.kind === 'agent') &&
+    (item.entity.kind === 'instruction' ||
+      item.entity.kind === 'skill' ||
+      item.entity.kind === 'agent') &&
     item.entity.context === true;
   const partCount = (items: readonly TreeItem[]): number =>
     items.reduce((sum, item) => sum + partsOf(item).length, 0);
-  const counted = (c: Candidate): boolean =>
-    c.placeholder === undefined && !isContext(c.item);
+  const counted = (c: Candidate): boolean => c.placeholder === undefined && !isContext(c.item);
   // What ships with the app is listed, but the panel's totals name the user's own customizations.
   const isShipped = (c: Candidate): boolean =>
     c.item.entity.kind === 'app-plugin' || c.parent === AGENT_PLUGIN_TITLE;
@@ -600,7 +710,9 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
           (c.placeholder.alwaysMatch && matchesQuery(options.query, ...c.haystack))
         : matchesQuery(options.query, ...c.haystack);
     const parts = partsOf(c.item);
-    return textMatches ? parts : parts.filter((p) => matchesQuery(options.query, partFileName(p.name)));
+    return textMatches
+      ? parts
+      : parts.filter((p) => matchesQuery(options.query, partFileName(p.name)));
   };
   // A part has no state of its own, so a status chip lists none.
   const withParts = (c: Candidate): Candidate => {
@@ -646,7 +758,9 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
     const { status: _rolledUp, ...rest } = item;
     return rest;
   };
-  const totals = totalsOf(searched.filter((c) => counted(c) && !isShipped(c)).map((c) => forCounting(c.item)));
+  const totals = totalsOf(
+    searched.filter((c) => counted(c) && !isShipped(c)).map((c) => forCounting(c.item)),
+  );
   for (const c of all) {
     const parts = searchedParts(c).length;
     totals.all += parts;
@@ -665,77 +779,96 @@ export function buildCustomizationTree(input: TreeInput, options: TreeOptions): 
         c.placeholder !== undefined ||
         passesFilter(c.item, options.filter, options.channel) ||
         (isPluginRow(c) && childrenOf.has(c.item.name)),
-    )
-    .map((c): Candidate => {
-      if (c.item.entity.kind !== 'plugin' && c.item.entity.kind !== 'app-plugin') return c;
-      const items = (childrenOf.get(c.item.name) ?? [])
-        .sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || compare(a, b))
-        .map((k) => k.item);
-      return { ...c, item: { ...c.item, entity: { ...c.item.entity, items } } };
-    });
+    );
 
-  const section = (id: TreeSectionId, members: readonly Candidate[]): TreeSection => {
-    const groups: TreeGroup[] = [];
-    /** The section's own items, a plugin's nested ones included — what its header and the panel total name. */
-    let sectionCount = 0;
-    for (const { id: groupId, label } of GROUPS) {
-      const inGroup = members.filter((c) => c.group === groupId).sort(compare);
-      // Skills and Agents stay in the scope's own section as the place to create, while nothing narrows the list.
-      const keepEmpty =
-        id === 'local' && !narrowing && (groupId === 'skill' || groupId === 'agent');
-      if (inGroup.length === 0 && !keepEmpty) continue;
-      // A plugin's nested items count toward the section (so its total still adds up), but the
-      // Plugins header names plugins: 3 plugins shipping 40 skills read "3", not "43".
-      const rowItems = inGroup.filter(counted).map((c) => c.item);
-      const countedItems = rowItems.flatMap((item) =>
-        isPluginRowItem(item) ? [item, ...item.entity.items] : [item],
-      );
-      const parts = partCount(inGroup.map((c) => c.item));
-      sectionCount += countedItems.filter(owned).length + parts;
-      groups.push({
-        id: groupId,
-        label,
-        items: inGroup.map((c) => c.item),
-        count: rowItems.filter((item) => item.origin !== 'detected').length + parts,
-        rows: countedItems.length + parts,
-        problems: countedItems.map(forCounting).filter((i) => i.status?.status === 'error').length,
-      });
-    }
-    return {
-      id,
-      groups,
-      count: sectionCount,
-      rows: groups.reduce((sum, g) => sum + g.rows, 0),
-      problems: groups.reduce((sum, g) => sum + g.problems, 0),
-    };
+  /** The types a plugin ships, search and chip aside; one that ships none is listed under Skills to stay manageable. */
+  const typesOf = (members: readonly Candidate[]): TreeGroupId[] => {
+    const types = GROUPS.map((g) => g.id).filter((id) => members.some((c) => c.group === id));
+    return types.length > 0 ? types : ['skill'];
   };
-  const sectionOf = (c: Candidate): TreeSectionId =>
-    c.section ?? (c.item.origin === 'global' ? 'global' : 'local');
-  const sections = [
-    section(
-      'local',
-      visible.filter((c) => sectionOf(c) === 'local'),
-    ),
-  ];
-  const global = section(
+  /** One row per type for a plugin, each with that type's items only. */
+  const pluginRows = (
+    c: Candidate,
+  ): Array<{ group: TreeGroupId; item: TreeItem; first: boolean }> => {
+    const matched = childrenOf.get(c.item.name) ?? [];
+    const types = typesOf(
+      matched.length > 0 ? matched : all.filter((k) => k.parent === c.item.name),
+    );
+    return types.map((group, i) => {
+      const items = matched
+        .filter((k) => k.group === group)
+        .map((k) => k.item)
+        .sort(compare);
+      const entity = { ...c.item.entity, items } as TreeEntity;
+      return { group, first: i === 0, item: { ...c.item, key: `${c.item.key}:${group}`, entity } };
+    });
+  };
+
+  const rows = visible.filter(isPluginRow).flatMap((c) => pluginRows(c));
+  const originOrder: OriginId[] = [
+    ...options.folders.map((f): OriginId => `folder:${f}`),
+    'workspace',
     'global',
-    visible.filter((c) => sectionOf(c) === 'global'),
-  );
-  if (global.groups.length > 0) sections.push(global);
+    'detected',
+    'plugins',
+  ];
+
+  const groups: TreeGroup[] = [];
+  for (const { id, label } of GROUPS) {
+    const own = visible.filter((c) => c.group === id);
+    const plugins = rows.filter((r) => r.group === id);
+    if (own.length === 0 && plugins.length === 0) continue;
+    const members = [
+      ...own.map((c) => ({ originId: c.originId, item: c.item })),
+      ...plugins.map((r) => ({ originId: 'plugins' as OriginId, item: r.item })),
+    ];
+    const ids = [...new Set([...originOrder, ...members.map((m) => m.originId)])];
+    const origins = ids.flatMap((originId) => {
+      const items = members
+        .filter((m) => m.originId === originId)
+        .map((m) => m.item)
+        .sort(compare);
+      return items.length === 0
+        ? []
+        : [{ id: originId, label: originLabel(originId, options), items }];
+    });
+    const nested = plugins.flatMap((r) => (isPluginRowItem(r.item) ? r.item.entity.items : []));
+    const listed = [...own.filter(counted).map((c) => c.item), ...nested];
+    const parts = partCount(own.map((c) => c.item));
+    // A plugin's own error counts once, under its first type.
+    const flagged = [...listed, ...plugins.filter((r) => r.first).map((r) => forCounting(r.item))];
+    groups.push({
+      id,
+      label,
+      origins,
+      count: listed.filter(owned).length + parts,
+      rows: listed.length + plugins.length + parts,
+      problems: flagged.filter((i) => i.status?.status === 'error').length,
+    });
+  }
+
+  const instructionRows = visible
+    .filter((c) => c.group === 'instruction')
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const instructions = instructionRows.map((c) => c.item);
+  const instructionCount = instructionRows.filter(counted).length + partCount(instructions);
+
   return {
-    sections,
+    instructions,
+    groups,
     totals,
-    shown: sections.reduce((sum, s) => sum + s.count, 0),
-    matched: sections.reduce((sum, s) => sum + s.rows, 0),
+    shown: instructionCount + groups.reduce((sum, g) => sum + g.count, 0),
+    matched: instructionCount + groups.reduce((sum, g) => sum + g.rows, 0),
     grandTotal:
-      all.filter((c) => counted(c) && owned(c.item)).length + partCount(all.map((c) => c.item)),
+      all.filter((c) => counted(c) && !isPluginRow(c) && owned(c.item)).length +
+      partCount(all.map((c) => c.item)),
     blank:
       partCount(all.map((c) => c.item)) === 0 &&
       all.every((c) => c.placeholder !== undefined || isShipped(c)),
   };
 }
 
-/** The one trailing tag a row shows: its status when it isn't `installed`. A Global row needs none: its section says it. */
+/** The one trailing tag a row shows: its status when it isn't `installed`. A Global row needs none: its sub-header says it. */
 export function rowBadge(item: TreeItem): RowBadge {
   const status = item.status?.status;
   return status === 'error' || status === 'draft' ? status : null;

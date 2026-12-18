@@ -67,7 +67,7 @@ const openNewMenu = async (user: ReturnType<typeof userEvent.setup>): Promise<vo
     await user.click(screen.getByTestId('control-panel-new'));
     // By test id: a role query walks the whole screen's accessibility tree and times out under a loaded suite.
     expect(screen.getByTestId('control-panel-new-skill')).toBeInTheDocument();
-  }, { timeout: 5000 });
+  }, { timeout: 15000 });
 };
 
 const renderScreen = () =>
@@ -567,14 +567,9 @@ describe('WorkspaceScreen', () => {
       await user.click(item);
 
       await waitFor(() =>
-        expect(ipc.callIpc).toHaveBeenCalledWith('session.spawn', { anchor: { kind: 'workspace', workspaceId: 'w1' } }),
+        expect(ipc.callIpc).toHaveBeenCalledWith('session.spawn', { anchor: { kind: 'workspace', workspaceId: 'w1' }, harness: 'claude' }),
       );
-      await waitFor(() =>
-        expect(ipc.callIpc).toHaveBeenCalledWith('session.write', {
-          sessionId: 'sess-skill',
-          data: '@/repos/acme/.air-ide/skills/helper/SKILL.md — describe the new action you want to create based on this',
-        }),
-      );
+      await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('session.write', { sessionId: 'sess-skill', data: '/helper ' }));
     });
 
     it('on a file row: uses its workspace-relative path directly (no resolvePath round trip) and defers the write until the session emits its first output', async () => {
@@ -701,7 +696,7 @@ describe('WorkspaceScreen', () => {
         return undefined;
       });
       renderScreen();
-      expect(await screen.findByTestId('workspace-instruction-row-acme')).toHaveTextContent('Instruções');
+      expect(await screen.findByTestId('workspace-instruction-row-acme')).toHaveTextContent('workspace.md');
       fireEvent.contextMenu(screen.getByTestId('workspace-instruction-row-acme'));
       await user.click(await screen.findByTestId('row-context-menu-delete'));
       expect(confirmSpy).not.toHaveBeenCalled();
@@ -1097,12 +1092,11 @@ describe('WorkspaceScreen', () => {
       expect(await screen.findByTestId('tree-row-local::urn:skill:local')).toBeInTheDocument();
       expect(screen.queryByTestId('tree-row-local::urn:skill:global')).not.toBeInTheDocument();
 
-      await user.click(await screen.findByTestId('control-panel-section-global'));
       expect(await screen.findByTestId('tree-row-global::urn:skill:global')).toBeVisible();
       await user.click(screen.getByTestId('tree-row-global::urn:skill:global'));
 
       // Opens editable right here, its path line saying it is Global's file.
-      expect(await screen.findByTestId('workbench-tab-entity:urn:skill:global')).toBeInTheDocument();
+      expect(await screen.findByTestId('workbench-tab-entity:personal:urn:skill:global')).toBeInTheDocument();
       expect(within(screen.getByTestId('editor-panel')).getByText('Global')).toBeInTheDocument();
       expect(screen.getByTestId('body-editor')).toBeInTheDocument();
     });
@@ -1421,55 +1415,10 @@ describe('WorkspaceScreen', () => {
       expect(screen.queryByTestId('workbench-tab-dirty-preview:file:apps/a.md')).not.toBeInTheDocument();
       expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
     });
-
-    it('right-clicking a skill row opens its body as a read-only preview tab', async () => {
-      const user = userEvent.setup();
-      const acmeSkill = {
-        urn: 'urn:skill:acme', kind: 'skill' as const, name: 'acme', description: '',
-        scopes: ['workspace' as const], scopeId: 'w1', metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
-        source: { kind: 'workspace' as const }, content: '# Skill body',
-      };
-      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
-        if (method === 'workspace.getActive') return projectWorkspace;
-        if (method === 'workspace.listDir') return [];
-        if (method === 'skill.list') return [acmeSkill];
-        return undefined;
-      });
-      renderScreen();
-      fireEvent.contextMenu(await screen.findByTestId('tree-row-local::urn:skill:acme'));
-      await user.click(await screen.findByTestId('row-context-menu-open'));
-
-      expect(await screen.findByTestId('workbench-tab-preview:entity:urn:skill:acme')).toBeInTheDocument();
-      expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
-      expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
-    });
-
-    it('right-clicking a configured workspace INSTRUCTIONS row opens its content as a read-only preview tab', async () => {
-      const user = userEvent.setup();
-      const workspaceInstruction = {
-        urn: 'urn:instruction:w1', kind: 'instruction' as const, name: 'Acme',
-        description: '', scopes: ['workspace' as const], scopeId: 'w1',
-        metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
-        source: { kind: 'workspace' as const }, content: '# Team instructions',
-      };
-      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
-        if (method === 'workspace.getActive') return projectWorkspace;
-        if (method === 'workspace.listDir') return [];
-        if (method === 'instruction.list') return [workspaceInstruction];
-        return undefined;
-      });
-      renderScreen();
-      fireEvent.contextMenu(await screen.findByTestId('workspace-instruction-row-Acme'));
-      await user.click(await screen.findByTestId('row-context-menu-open'));
-
-      expect(await screen.findByTestId('workbench-tab-preview:entity:urn:instruction:w1')).toBeInTheDocument();
-      expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
-      expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
-    });
   });
 
-  describe('Editar via right-click', () => {
-    it('right-clicking a skill row → Editar opens (or focuses) its page, with no modal', async () => {
+  describe('Opening a customization row', () => {
+    it('clicking a skill row opens (or focuses) its page, with no modal', async () => {
       const user = userEvent.setup();
       const acmeSkill = {
         urn: 'urn:skill:acme', kind: 'skill' as const, name: 'acme', description: '',
@@ -1483,15 +1432,14 @@ describe('WorkspaceScreen', () => {
         return undefined;
       });
       renderScreen();
-      fireEvent.contextMenu(await screen.findByTestId('tree-row-local::urn:skill:acme'));
-      await user.click(await screen.findByTestId('row-context-menu-edit'));
+      await user.click(await screen.findByTestId('tree-row-local::urn:skill:acme'));
 
-      expect(await screen.findByTestId('workbench-tab-entity:urn:skill:acme')).toBeInTheDocument();
+      expect(await screen.findByTestId('workbench-tab-entity:workspace:urn:skill:acme')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByTestId('page-title')).toHaveTextContent('acme');
     });
 
-    it('right-clicking a configured workspace INSTRUCTIONS row → Editar opens its page', async () => {
+    it('clicking a configured workspace INSTRUCTIONS row opens its page', async () => {
       const user = userEvent.setup();
       const workspaceInstruction = {
         urn: 'urn:instruction:w1', kind: 'instruction' as const, name: 'Acme',
@@ -1506,12 +1454,203 @@ describe('WorkspaceScreen', () => {
         return undefined;
       });
       renderScreen();
-      fireEvent.contextMenu(await screen.findByTestId('workspace-instruction-row-Acme'));
-      await user.click(await screen.findByTestId('row-context-menu-edit'));
+      await user.click(await screen.findByTestId('workspace-instruction-row-Acme'));
 
-      expect(await screen.findByTestId('workbench-tab-entity:urn:instruction:w1')).toBeInTheDocument();
+      expect(await screen.findByTestId('workbench-tab-entity:workspace:urn:instruction:w1')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByLabelText('Descrição')).toBeInTheDocument();
+    });
+  });
+
+  describe('one item, one tab, highlighted', () => {
+    const skillOf = (name: string, pluginId?: string) => ({
+      urn: `urn:skill:${name}`, kind: 'skill' as const, name, description: '',
+      scopes: ['workspace' as const], scopeId: 'w1', metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
+      source: pluginId
+        ? { kind: 'plugin' as const, pluginId, provenance: 'workspace-managed' as const }
+        : { kind: 'workspace' as const },
+      content: '# Body',
+    });
+    const reviewer = {
+      urn: 'urn:agent:reviewer', kind: 'agent' as const, name: 'reviewer', description: '',
+      scopes: ['workspace' as const], scopeId: 'w1', metadata: { version: '0.1.0', createdAt: '', updatedAt: '' },
+      source: { kind: 'workspace' as const }, systemPrompt: '',
+    };
+    const own = skillOf('tdd');
+    const fromPlugin = skillOf('tdd', 'superpowers@official');
+    const ownRow = 'tree-row-local::urn:skill:tdd';
+    const respond = () =>
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+        if (method === 'workspace.getActive') return projectWorkspace;
+        if (method === 'workspace.listDir') return [];
+        if (method === 'skill.list') return [own, fromPlugin];
+        if (method === 'agent.list') return [reviewer];
+        if (method === 'session.spawn') return { sessionId: 's9', anchor: { kind: 'workspace', workspaceId: 'w1' }, scopeId: 'w1', harness: 'claude', outputBuffer: 'ready' };
+        return undefined;
+      });
+    const pluginRow = async () => {
+      const rows = await screen.findAllByRole('button', { name: /^tdd/ });
+      return rows.find((r) => r.dataset['testid'] !== ownRow && r.dataset['testid']?.startsWith('tree-row-'))!;
+    };
+
+    it('opens a plugin skill as its page, read-only, not as a preview', async () => {
+      const user = userEvent.setup();
+      respond();
+      renderScreen();
+      await user.click(await pluginRow());
+      expect(await screen.findByTestId('workbench-tab-entity:plugin:superpowers@official:urn:skill:tdd')).toBeInTheDocument();
+      expect(screen.getByText('Somente leitura')).toBeInTheDocument();
+      expect(document.querySelector('[data-testid="body-editor"] .cm-content')).toHaveAttribute('contenteditable', 'false');
+    });
+
+    it('opens a second tab for a plugin skill that shares a name with an own one, and the highlight follows the tab', async () => {
+      const user = userEvent.setup();
+      respond();
+      renderScreen();
+      await user.click(await screen.findByTestId(ownRow));
+      const other = await pluginRow();
+      await user.click(other);
+      expect(screen.getByTestId('workbench-tab-entity:workspace:urn:skill:tdd')).toBeInTheDocument();
+      expect(screen.getByTestId('workbench-tab-entity:plugin:superpowers@official:urn:skill:tdd')).toBeInTheDocument();
+      expect(other).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByTestId(ownRow)).not.toHaveAttribute('aria-current', 'true');
+      await user.click(screen.getByTestId('workbench-tab-entity:workspace:urn:skill:tdd'));
+      await waitFor(() => expect(screen.getByTestId(ownRow)).toHaveAttribute('aria-current', 'true'));
+      expect(other).not.toHaveAttribute('aria-current', 'true');
+    });
+
+    it.each([
+      ['own skill', async () => screen.findByTestId(ownRow), '/tdd '],
+      ['plugin skill', pluginRow, '/superpowers:tdd '],
+      ['agent', async () => screen.findByTestId('tree-row-local::urn:agent:reviewer'), 'Use o agente reviewer para '],
+    ])('drafts the invocation of a new session: %s', async (_what, find, draft) => {
+      const user = userEvent.setup();
+      respond();
+      renderScreen();
+      const row = await find();
+      await user.click(await screen.findByTestId(`row-new-${row.dataset['testid']}`));
+      await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('session.write', { sessionId: 's9', data: draft }));
+    });
+  });
+
+  describe('deleting what is open', () => {
+    const tdd = {
+      urn: 'urn:skill:tdd', kind: 'skill' as const, name: 'tdd', description: '', scopes: ['workspace' as const], scopeId: 'w1',
+      metadata: { version: '0.1.0', createdAt: '', updatedAt: '' }, source: { kind: 'workspace' as const }, content: '# Body',
+    };
+    const shipped = { ...tdd, urn: 'urn:skill:plan', name: 'plan', source: { kind: 'plugin' as const, pluginId: 'kit', provenance: 'workspace-managed' as const } };
+    const kit = { id: 'kit', origin: 'imported', scope: 'project', enabled: true, installedAt: '2026-05-01T00:00:00Z', installedRef: { kind: 'branch', value: 'main' } };
+    const tabId = 'workbench-tab-entity:workspace:urn:skill:tdd';
+    const respond = (failing = false) =>
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, params: unknown) => {
+        if (method === 'workspace.getActive') return projectWorkspace;
+        if (method === 'workspace.listDir') return [];
+        if (method === 'skill.list') return (params as { scope?: string } | undefined)?.scope === 'project' ? [] : [tdd, shipped];
+        if (method === 'plugin.list') return (params as { scope?: string } | undefined)?.scope === 'project' ? [kit] : [];
+        if (method === 'skill.delete' && failing) throw new Error('disco cheio');
+        return undefined;
+      });
+    const setup = () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    };
+    afterEach(() => vi.useRealTimers());
+    const openAndType = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByTestId('tree-row-local::urn:skill:tdd'));
+      await screen.findByTestId(tabId);
+      const editor = document.querySelector('[data-testid="body-editor"] .cm-content') as HTMLElement;
+      editor.focus();
+      await user.type(editor, 'zzz', { skipClick: true });
+    };
+    const remove = async (user: ReturnType<typeof userEvent.setup>, row: string) => {
+      fireEvent.contextMenu(await screen.findByTestId(row));
+      await user.click(await screen.findByTestId('row-context-menu-delete'));
+    };
+
+    it('conceals the tab while the undo window is open, and Desfazer brings it back with its unsaved text', async () => {
+      const user = setup();
+      respond();
+      renderScreen();
+      await openAndType(user);
+      await remove(user, 'tree-row-local::urn:skill:tdd');
+      await waitFor(() => expect(screen.queryByTestId(tabId)).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Desfazer' }));
+      await user.click(await screen.findByTestId(tabId));
+      expect(document.querySelector('[data-testid="body-editor"] .cm-content')).toHaveTextContent('zzz');
+    });
+
+    it('closes the tab without asking when the delete runs', async () => {
+      const user = setup();
+      respond();
+      renderScreen();
+      await openAndType(user);
+      await remove(user, 'tree-row-local::urn:skill:tdd');
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(screen.queryByTestId(tabId)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('unsaved-discard-btn')).not.toBeInTheDocument();
+    });
+
+    it('keeps the tab when the delete fails', async () => {
+      const user = setup();
+      respond(true);
+      renderScreen();
+      await openAndType(user);
+      await remove(user, 'tree-row-local::urn:skill:tdd');
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(await screen.findByTestId(tabId)).toBeInTheDocument();
+      expect(screen.getByTestId('body-editor')).toBeInTheDocument();
+    });
+
+    it("closes a removed plugin's tabs", async () => {
+      const user = setup();
+      respond();
+      renderScreen();
+      await user.click(await screen.findByRole('button', { name: /^kit/ }));
+      await user.click(await screen.findByRole('button', { name: /^plan/ }));
+      const shippedTab = 'workbench-tab-entity:plugin:kit:urn:skill:plan';
+      await screen.findByTestId(shippedTab);
+      fireEvent.contextMenu(screen.getByRole('button', { name: /^kit/ }));
+      await user.click(await screen.findByTestId('row-context-menu-remove'));
+      await waitFor(() => expect(screen.queryByTestId(shippedTab)).not.toBeInTheDocument());
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(screen.queryByTestId(shippedTab)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a channel instruction file', () => {
+    const found = {
+      id: 'det-1', kind: 'instruction' as const, name: 'default', description: 'AGENTS.md', harness: 'claude' as const, scope: 'personal' as const,
+      path: '/home/me/AGENTS.md', importable: true, preview: { file: 'AGENTS.md', content: '# House rules\n' },
+    };
+    const imported = {
+      urn: 'urn:instruction:default', kind: 'instruction' as const, name: 'default', description: '', scopes: ['personal' as const],
+      metadata: { version: '0.1.0', createdAt: '', updatedAt: '' }, source: { kind: 'workspace' as const }, content: '# House rules\n',
+    };
+
+    it('opens read-only from its level, and Importar replaces that tab with the instruction page', async () => {
+      const user = userEvent.setup();
+      let done = false;
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+        if (method === 'workspace.getActive') return null;
+        if (method === 'workspace.list') return [];
+        if (method === 'detected.list') return done ? [] : [found];
+        if (method === 'detected.import') {
+          done = true;
+          return { entity: imported, syncReport: [] };
+        }
+        if (method === 'instruction.list') return done ? [imported] : [];
+        if (method === 'instruction.get') return done ? imported : null;
+        return undefined;
+      });
+      renderScreen();
+      await user.click(await screen.findByTestId('personal-instruction-row'));
+      expect(await screen.findByTestId('workbench-tab-detected:det-1')).toBeInTheDocument();
+      expect(screen.getByText('Somente leitura')).toBeInTheDocument();
+      await user.click(within(await screen.findByTestId('editor-panel')).getByRole('button', { name: 'Importar' }));
+      await waitFor(() => expect(screen.queryByTestId('workbench-tab-detected:det-1')).not.toBeInTheDocument());
+      expect(await screen.findByTestId('workbench-tab-entity:personal:urn:instruction:default')).toBeInTheDocument();
     });
   });
 
@@ -1953,6 +2092,29 @@ describe('WorkspaceScreen instruction part tabs', () => {
     });
   });
 
+  it('Editar com IA on a part page starts the instructions skill on that part\'s own file, and asking again lands on the same session tab', async () => {
+    const user = userEvent.setup();
+    const session = { sessionId: 's-parts', anchor: { kind: 'workspace', workspaceId: 'w1' }, scopeId: 'w1', harness: 'claude', cwd: '/repos/acme', label: 'Instruções', status: 'running', browserEnabled: false, outputBuffer: 'ready', appSkill: { name: 'instructions', args: part.absPath } };
+    const base = vi.mocked(ipc.callIpc).getMockImplementation()!;
+    vi.mocked(ipc.callIpc).mockImplementation(async (method: string, params?: unknown) => (method === 'session.spawn' ? session : base(method, params)));
+    renderScreen();
+    await openPart(user, 'workspace:tests');
+    await user.click(await screen.findByRole('button', { name: 'Editar com IA' }));
+    await waitFor(() =>
+      expect(ipc.callIpc).toHaveBeenCalledWith('session.spawn', {
+        anchor: { kind: 'workspace', workspaceId: 'w1' },
+        harness: 'claude',
+        skill: { name: 'instructions', args: part.absPath },
+      }),
+    );
+    expect(await screen.findByTestId('workbench-tab-session:s-parts')).toBeInTheDocument();
+    await user.click(screen.getByTestId('workbench-tab-part:workspace:tests'));
+    await user.click(await screen.findByRole('button', { name: 'Editar com IA' }));
+    await waitFor(() => expect(vi.mocked(ipc.callIpc).mock.calls.filter(([m]) => m === 'session.spawn')).toHaveLength(2));
+    // The service answers with the running session, so the tab is focused, not duplicated.
+    expect(screen.getAllByTestId('workbench-tab-session:s-parts')).toHaveLength(1);
+  });
+
   it('opens a part right after the current tab, once', async () => {
     const user = userEvent.setup();
     renderScreen();
@@ -2165,5 +2327,133 @@ describe('WorkspaceScreen editor bridge', () => {
         openFiles: [{ path: 'a.txt', external: false, unsaved: false }],
       }),
     );
+  });
+});
+
+describe('WorkspaceScreen instructions for a customization', () => {
+  const meta = { version: '0.1.0', createdAt: '', updatedAt: '' };
+  const tdd = { urn: 'urn:skill:tdd', kind: 'skill' as const, name: 'tdd', description: '', scopes: ['workspace' as const], scopeId: 'w1', metadata: meta, source: { kind: 'workspace' as const }, content: '# Body' };
+  const homeTdd = { ...tdd, scopes: ['personal' as const], scopeId: undefined };
+  const guideAt = (scope: 'workspace' | 'personal') => ({
+    id: `${scope}:tdd`, level: { scope }, name: 'tdd', content: '# Como usar tdd\n', absPath: `/x/${scope}/tdd.md`,
+    target: `.air-ide/instructions/tdd.md`, ownerUrn: null, order: null, usedByOthers: 0, type: 'part', owner: { kind: 'instruction' },
+  });
+  const agentsFile = {
+    id: 'det-1', kind: 'instruction', name: 'default', description: 'AGENTS.md', harness: 'claude', scope: 'personal',
+    path: '/home/me/AGENTS.md', importable: true, preview: { file: 'AGENTS.md', content: '# rules' },
+  };
+  let parts: unknown[];
+  let detectedFiles: unknown[];
+
+  const respond = (workspace: typeof projectWorkspace | null, skill: unknown) =>
+    vi.mocked(ipc.callIpc).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return workspace;
+      if (method === 'skill.list') return [skill];
+      if (method === 'part.list') return parts;
+      if (method === 'detected.list') return detectedFiles;
+      if (method === 'guidance.save') {
+        parts = [guideAt(workspace === null ? 'personal' : 'workspace')];
+        return parts[0];
+      }
+      if (method === 'detected.import') {
+        detectedFiles = [];
+        return { entity: { urn: 'urn:instruction:default', kind: 'instruction', name: 'default', scopes: ['personal'], content: '# rules' }, syncReport: [] };
+      }
+      if (['workspace.listDir', 'session.list', 'browser.list', 'instruction.list', 'agent.list'].includes(method)) return [];
+      return undefined;
+    });
+  const rowOf = () => screen.findByTestId('tree-row-local::urn:skill:tdd');
+  const choose = async (user: ReturnType<typeof userEvent.setup>) => {
+    // The list remounts once the scope resolves, so a right-click that lands before then is lost: retry until the menu is open.
+    await waitFor(async () => {
+      fireEvent.contextMenu(await rowOf());
+      expect(screen.getByTestId('row-context-menu-instructions')).toBeInTheDocument();
+    }, { timeout: 15000 });
+    await user.click(screen.getByTestId('row-context-menu-instructions'));
+  };
+  const calls = (method: string) => vi.mocked(ipc.callIpc).mock.calls.filter(([m]) => m === method);
+
+  beforeEach(() => {
+    parts = [];
+    detectedFiles = [];
+  });
+
+  it('asks where it applies, opens a draft part page, and saving leaves the row saying instruções', async () => {
+    const user = userEvent.setup();
+    respond(projectWorkspace, tdd);
+    renderScreen();
+    await choose(user);
+    await user.click(await screen.findByRole('button', { name: 'Neste workspace' }));
+    expect(await screen.findByTestId('workbench-tab-part:workspace:tdd')).toBeInTheDocument();
+    expect(screen.getByTestId('page-status')).toHaveTextContent('Ainda não salvo');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(calls('guidance.save')).toHaveLength(1));
+    expect(calls('guidance.save')[0]![1]).toMatchObject({ level: { scope: 'workspace' }, name: 'tdd', seed: { kind: 'instruction', scopes: ['workspace'], scopeId: 'w1' } });
+    await waitFor(() => expect(within(screen.getByTestId('tree-row-local::urn:skill:tdd')).getByRole('button', { name: 'instruções' })).toBeInTheDocument());
+    fireEvent.contextMenu(screen.getByTestId('tree-row-local::urn:skill:tdd'));
+    expect(await screen.findByTestId('row-context-menu-instructions')).toHaveTextContent('Abrir instruções');
+  });
+
+  it('Global writes it into Global\'s instruction', async () => {
+    const user = userEvent.setup();
+    respond(projectWorkspace, tdd);
+    renderScreen();
+    await choose(user);
+    await user.click(await screen.findByRole('button', { name: 'Global' }));
+    expect(await screen.findByTestId('workbench-tab-part:personal:tdd')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(calls('guidance.save')[0]![1]).toMatchObject({ level: { scope: 'personal' }, seed: { scopes: ['personal'] } }));
+  });
+
+  it('at Início there is no choice to make', async () => {
+    const user = userEvent.setup();
+    respond(null, homeTdd);
+    renderScreen();
+    await choose(user);
+    expect(await screen.findByTestId('workbench-tab-part:personal:tdd')).toBeInTheDocument();
+    expect(screen.queryByTestId('guide-level-dialog')).not.toBeInTheDocument();
+  });
+
+  it('Abrir instruções opens the part that exists, not a new draft', async () => {
+    const user = userEvent.setup();
+    parts = [guideAt('workspace')];
+    respond(projectWorkspace, tdd);
+    renderScreen();
+    // The list remounts once the scope resolves, which swallows an early click: click again until the tab is there.
+    await waitFor(async () => {
+      await user.click(within(await rowOf()).getByRole('button', { name: 'instruções' }));
+      expect(screen.getByTestId('workbench-tab-part:workspace:tdd')).toBeInTheDocument();
+    }, { timeout: 15000 });
+    expect(screen.getByTestId('page-status')).toHaveTextContent('Salvo');
+    expect(screen.queryByTestId('guide-level-dialog')).not.toBeInTheDocument();
+  });
+
+  describe('a level with a file of a channel the app has not imported', () => {
+    beforeEach(() => {
+      detectedFiles = [agentsFile];
+    });
+
+    it('asks to import it first, and does nothing when refused', async () => {
+      const user = userEvent.setup();
+      respond(null, homeTdd);
+      renderScreen();
+      await choose(user);
+      const dialog = await screen.findByTestId('guide-import-dialog');
+      expect(dialog).toHaveTextContent('AGENTS.md');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByTestId('guide-import-dialog')).not.toBeInTheDocument());
+      expect(calls('detected.import')).toHaveLength(0);
+      expect(screen.queryByTestId('workbench-tab-part:personal:tdd')).not.toBeInTheDocument();
+    });
+
+    it('imports it, then goes on to the draft', async () => {
+      const user = userEvent.setup();
+      respond(null, homeTdd);
+      renderScreen();
+      await choose(user);
+      await user.click(await screen.findByRole('button', { name: 'Importar e continuar' }));
+      await waitFor(() => expect(calls('detected.import')).toHaveLength(1));
+      expect(await screen.findByTestId('workbench-tab-part:personal:tdd')).toBeInTheDocument();
+    });
   });
 });

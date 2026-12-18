@@ -44,9 +44,10 @@ export interface TreeRowProps {
   density?: 'compact' | 'comfortable';
   /**
    * 'mono' for file-like names; 'group' for a group-header row, in the same Kicker style as every other group header in
-   * the side panels; 'item' (13px) and 'heading' (12px semibold, secondary) are the Customizações tree's two sizes.
+   * the side panels; 'item' (13px), 'heading' (12px semibold, secondary) and 'origin' (the quieter sub-header under a
+   * type) are the Customizações tree's sizes.
    */
-  labelVariant?: 'default' | 'mono' | 'group' | 'item' | 'heading';
+  labelVariant?: 'default' | 'mono' | 'group' | 'item' | 'heading' | 'origin';
   /** Marks the row as the current selection (Explorer multi-select). */
   selected?: boolean;
   /** Drag-and-drop feedback: 'valid' highlights the row as the drop target, 'invalid' dims it with a not-allowed cursor. */
@@ -70,6 +71,8 @@ function labelSx(variant: NonNullable<TreeRowProps['labelVariant']>): SxProps<Th
       return { fontSize: '0.8125rem' };
     case 'heading':
       return { fontSize: '0.75rem', fontWeight: 600, color: 'text.secondary' };
+    case 'origin':
+      return { fontSize: '0.6875rem', fontWeight: 500, color: 'text.secondary' };
     case 'default':
       return { fontSize: '0.8rem' };
     case 'mono':

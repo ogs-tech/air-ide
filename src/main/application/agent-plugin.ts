@@ -72,7 +72,7 @@ export function describeAgentPlugin(): AgentPluginInfo {
   const skills = APP_SKILL_NAMES.map((name): Skill => {
     const { path, content } = agentSkillFile('claude', name);
     const parsed = parseEntityFile({ kind: 'skill', name, raw: content, source }) as Skill;
-    return { ...parsed, urn: urn('skill', name), scopes: ['personal'], ext: { ...parsed.ext, path } };
+    return { ...parsed, urn: urn('skill', name), scopes: ['personal'], file: { path, content } };
   });
 
   const server = (JSON.parse(files['.mcp.json'] ?? '{}') as { mcpServers: Record<string, Record<string, unknown>> }).mcpServers;

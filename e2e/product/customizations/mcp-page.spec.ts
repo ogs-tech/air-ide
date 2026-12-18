@@ -66,7 +66,6 @@ test.describe('Customizations › MCP page', () => {
 
   test('Conectar, first in the row menu, opens the server page as a Workbench tab', async () => {
     const { page } = session;
-    await page.getByTestId('control-panel-section-global').click();
     await expect(row()).toBeVisible();
 
     await row().click({ button: 'right' });

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Box, InputBase, Tooltip, Typography } from '@mui/material';
 import { Link2, Pencil, TextAlignStart, TextCursorInput, Trash2 } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 import { TreeRow } from '../ds/TreeRow.js';
 import { treeIndent } from './TreeGroup.js';
+import { ActiveRowContext } from './CustomizationRow.js';
+import { partTabId } from '../../lib/customization-identity.js';
 import { RowContextMenu, useRowContextMenu, type RowContextMenuAction } from './RowContextMenu.js';
 import { RowMenuButton } from './RowMenuButton.js';
 import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
@@ -85,12 +87,13 @@ export function PartRow({ part, depth, onOpen, rename, ambiguous }: PartRowProps
   const requestDelete = useRequestDelete();
   const invalidate = useInvalidateInstructions();
   const menu = useRowContextMenu<Part>();
+  const active = useContext(ActiveRowContext);
   const editing = rename.editingId === part.id;
   const testId = `instruction-part-row-${part.id}`;
 
   const remove = (): void =>
     requestDelete({
-      key: part.id,
+      key: partTabId(part),
       message: `"${partFileName(part.name)}" excluído`,
       commit: async () => {
         await callIpc('part.delete', { level: part.level, owner: part.owner, name: part.name });
@@ -108,6 +111,7 @@ export function PartRow({ part, depth, onOpen, rename, ambiguous }: PartRowProps
     <>
       <TreeRow
         testId={testId}
+        selected={active === partTabId(part)}
         pl={treeIndent(depth)}
         chevron="spacer"
         glyph={TextAlignStart}

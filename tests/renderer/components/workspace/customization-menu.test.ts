@@ -14,58 +14,68 @@ const ctx = (over: Partial<MenuContext> = {}): MenuContext => ({
 const labels = (c: MenuContext): string[] => customizationMenu(c).map((a) => a.label);
 
 describe('customizationMenu', () => {
-  it('own skill: Visualizar, Editar, Desativar, Nova sessão, then Excluir last', () => {
-    expect(labels(ctx())).toEqual(['Visualizar', 'Editar', 'Desativar', 'Nova sessão', 'Excluir']);
-    expect(customizationMenu(ctx()).map((a) => a.key)).toEqual(['open', 'edit', 'toggle', 'new-action', 'delete']);
+  it('own skill: Nova sessão com esta skill, Desativar, Excluir', () => {
+    expect(labels(ctx())).toEqual(['Nova sessão com esta skill', 'Desativar', 'Excluir']);
+    expect(customizationMenu(ctx()).map((a) => a.key)).toEqual(['new-action', 'toggle', 'delete']);
   });
 
-  it('a disabled item leads with Ativar, the action that resolves its signal', () => {
+  it('own agent: Nova sessão without "com esta skill"', () => {
+    expect(labels(ctx({ entity: { kind: 'agent', name: 'reviewer', scopes: ['personal'] } }))).toEqual(['Nova sessão', 'Desativar', 'Excluir']);
+  });
+
+  it('own, disabled: Ativar leads, then Excluir, and no new session', () => {
     const menu = customizationMenu(ctx({ enabled: false }));
-    expect(menu.map((a) => a.label)).toEqual(['Ativar', 'Visualizar', 'Editar', 'Nova sessão', 'Excluir']);
+    expect(menu.map((a) => a.label)).toEqual(['Ativar', 'Excluir']);
     expect(menu[0]?.primary).toBe(true);
   });
 
-  it('the personal instruction cannot be deleted', () => {
-    expect(labels(ctx({ entity: { kind: 'instruction', name: 'default', scopes: ['personal'] } }))).not.toContain('Excluir');
-  });
-
-  it('plugin item: Visualizar only', () => {
-    expect(labels(ctx({ readOnly: 'plugin', newAction: false }))).toEqual(['Visualizar']);
-  });
-
-  it('toRowActions drops verbs with no handler and marks Excluir destructive', async () => {
-    const { toRowActions } = await import('../../../../src/renderer/components/workspace/customization-menu.js');
-    const actions = toRowActions(customizationMenu(ctx()), { edit: () => undefined, delete: () => undefined });
-    expect(actions.map((a) => a.key)).toEqual(['edit', 'delete']);
-    expect(actions[1]?.danger).toBe(true);
-  });
-
-  it('detected: Importar first, then Visualizar', () => {
-    expect(labels(ctx({ detected: true }))).toEqual(['Importar', 'Visualizar']);
-  });
-
-  it('installable: Instalar por cima first, and Desfazer right after when there is something to undo', () => {
-    expect(labels(ctx({ canInstallOver: true }))[0]).toBe('Instalar por cima');
+  it('own with a file in the way: Instalar por cima first, then the rest', () => {
+    expect(labels(ctx({ canInstallOver: true }))).toEqual(['Instalar por cima', 'Nova sessão com esta skill', 'Desativar', 'Excluir']);
     expect(labels(ctx({ canInstallOver: true, hasUndo: true })).slice(0, 2)).toEqual(['Instalar por cima', 'Desfazer']);
-    expect(labels(ctx())).not.toContain('Instalar por cima');
   });
 
-  it('no Nova sessão where the row has none', () => {
-    expect(labels(ctx({ newAction: false }))).toEqual(['Visualizar', 'Editar', 'Desativar', 'Excluir']);
+  it('plugin skill: Copiar para editar, Nova sessão', () => {
+    expect(labels(ctx({ readOnly: 'plugin' }))).toEqual(['Copiar para editar', 'Nova sessão com esta skill']);
+  });
+
+  it('app skill: Nova sessão only', () => {
+    expect(labels(ctx({ readOnly: 'app' }))).toEqual(['Nova sessão com esta skill']);
+  });
+
+  it('plugin items of other kinds: Nova sessão where there is one, else nothing', () => {
+    expect(labels(ctx({ readOnly: 'plugin', entity: { kind: 'agent', name: 'a', scopes: ['personal'] } }))).toEqual(['Nova sessão']);
+    expect(labels(ctx({ readOnly: 'plugin', newAction: false, entity: { kind: 'hook', name: 'h', scopes: ['personal'] } }))).toEqual([]);
+  });
+
+  it('detected: Importar only', () => {
+    expect(labels(ctx({ detected: true }))).toEqual(['Importar']);
+  });
+
+  it('the personal instruction cannot be deleted', () => {
+    expect(labels(ctx({ entity: { kind: 'instruction', name: 'default', scopes: ['personal'] } }))).toEqual(['Nova sessão', 'Desativar']);
+  });
+
+  it('offers the guide of a skill, agent or plugin where the row says so', () => {
+    expect(labels(ctx({ instructions: 'add' }))).toEqual(['Nova sessão com esta skill', 'Adicionar instruções', 'Desativar', 'Excluir']);
+    expect(labels(ctx({ readOnly: 'plugin', instructions: 'open' }))).toContain('Abrir instruções');
   });
 });
 
 describe('toRowActions', () => {
-  const all = { open: () => undefined, edit: () => undefined, toggle: () => undefined, delete: () => undefined, import: () => undefined, installOver: () => undefined, undo: () => undefined };
+  const all = { toggle: () => undefined, delete: () => undefined, import: () => undefined, installOver: () => undefined, undo: () => undefined };
+
+  it('drops verbs with no handler and marks Excluir destructive', () => {
+    const actions = toRowActions(customizationMenu(ctx()), { delete: () => undefined });
+    expect(actions.map((a) => a.key)).toEqual(['delete']);
+    expect(actions[0]?.danger).toBe(true);
+  });
 
   it('emphasizes the primary action and sets the rest apart with a divider', () => {
     const actions = toRowActions(customizationMenu(ctx({ canInstallOver: true, hasUndo: true, newAction: false })), all);
     expect(actions.map((a) => [a.key, a.emphasis === true, a.separatorBefore === true])).toEqual([
       ['installOver', true, false],
       ['undo', false, false],
-      ['open', false, true],
-      ['edit', false, false],
-      ['toggle', false, false],
+      ['toggle', false, true],
       ['delete', false, false],
     ]);
     expect(actions.at(-1)?.danger).toBe(true);

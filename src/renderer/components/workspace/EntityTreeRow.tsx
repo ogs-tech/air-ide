@@ -1,7 +1,11 @@
-import { TreeGroupRow } from './TreeGroup.js';
+import { useState } from 'react';
+import { Toast, type ToastMessage } from '../Toast.js';
+import { entityTabId } from '../../lib/customization-identity.js';
+import { partId } from '../../../shared/parts.js';
+import { CustomizationRow } from './CustomizationRow.js';
 import type { PartsToggle } from './PartGroup.js';
-import { RowLabel, RowSignal, rowMuted, rowMutedStyle, rowTestId, useInstallOver } from './RowBadgeSlot.js';
-import { RowContextMenu, useRowContextMenu } from './RowContextMenu.js';
+import { GuideTag, RowLabel, RowSignal, rowTestId, useInstallOver } from './RowBadgeSlot.js';
+import type { RowContextMenuAction } from './RowContextMenu.js';
 import { customizationMenu, toRowActions } from './customization-menu.js';
 import { useSetEntityEnabled } from '../../hooks/use-set-entity-enabled.js';
 import { useInvalidateCustomization } from '../../hooks/use-customization-list.js';
@@ -38,9 +42,10 @@ export interface EntityRowHandlers {
   /** Opens a create/edit tab for this entity in the Workbench. */
   onEdit: (kind: 'skill' | 'agent', entity: Skill | Agent, isCreate: boolean) => void;
   /** Right-click → "Preview": a read-only rendered-Markdown tab. */
-  onPreview?: (entity: Skill | Agent) => void;
   /** Right-click → "New Action": a new session with a draft first message referencing this entity. */
   onNewAction?: (kind: 'skill' | 'agent', entity: Skill | Agent) => void;
+  /** "Adicionar instruções" / "Abrir instruções": how the AI should use the item. Not offered for the app's own skills. */
+  onGuide?: (item: TreeItem) => void;
 }
 
 interface EntityTreeRowProps {
@@ -54,17 +59,16 @@ interface EntityTreeRowProps {
 }
 
 /**
- * One skill or agent of the tree; its menu comes from the kind registry. A plugin's is read-only (Visualizar), tagged
- * with the plugin; a Global one seen from a workspace is editable like any other. An app skill (`air`) opens its page,
- * and its "Nova sessão" runs it.
+ * One skill or agent of the tree; its menu comes from the kind registry. A plugin's is read-only; a Global one seen from
+ * a workspace is editable like any other. An app skill (`air`) opens its page, and its "Nova sessão" runs it.
  */
 export function EntityTreeRow({ item, handlers, depth = 1, partsToggle, alignWithChevron }: EntityTreeRowProps): React.ReactElement | null {
   const invalidate = useInvalidateCustomization();
   const requestDelete = useRequestDelete();
   const setEnabled = useSetEntityEnabled();
   const installOver = useInstallOver(item);
-  const rowMenu = useRowContextMenu<Skill | Agent>();
   const skillChannel = useAppSkillChannel();
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const { entity } = item;
   if (entity.kind !== 'skill' && entity.kind !== 'agent') return null;
   const { kind, value } = entity;
@@ -80,7 +84,9 @@ export function EntityTreeRow({ item, handlers, depth = 1, partsToggle, alignWit
   // Hidden at once; the list's undo toast runs the delete when its window ends (errors surface there).
   const handleDelete = (target: Skill | Agent): void =>
     requestDelete({
-      key: item.urn,
+      key: entityTabId(value),
+      // The item's part tabs go with it: saving one afterwards would write the folder back.
+      closes: [entityTabId(value), `part:${partId({ scope: target.scopes[0] === 'workspace' ? 'workspace' : 'personal' }, '', { kind, name: target.name })}`],
       message: `"${target.name}" excluído`,
       commit: async () => {
         await callIpc(`${kind}.delete`, { id: target.name, removeSymlinks: true });
@@ -88,40 +94,63 @@ export function EntityTreeRow({ item, handlers, depth = 1, partsToggle, alignWit
       },
     });
 
-  const target = rowMenu.state?.target;
-  const { onPreview } = handlers;
-  const actions = target
-    ? toRowActions(
-        customizationMenu({
-          entity: target,
-          enabled: target.enabled !== false,
-          readOnly: fromPlugin ? 'plugin' : false,
-          detected: false,
-          canInstallOver: installOver.available,
-          hasUndo: false,
-          newAction: newSession !== undefined,
-        }),
-        {
-          ...(onPreview ? { open: () => onPreview(target) } : {}),
-          edit: () => handlers.onEdit(kind, target, false),
-          toggle: () => setEnabled.mutate({ urn: target.urn, enabled: target.enabled === false }),
-          delete: () => handleDelete(target),
-          installOver: installOver.run,
-          ...(newSession ? { 'new-action': () => newSession(target) } : {}),
-        },
-      )
-    : [];
-  const open = (): void => {
-    if (fromPlugin && !fromApp) onPreview?.(value);
-    else handlers.onEdit(kind, value, false);
+  const guided = handlers.onGuide !== undefined && !fromApp;
+  const enabled = value.enabled !== false;
+  const toggle = (): void => setEnabled.mutate({ urn: value.urn, enabled: !enabled });
+  // A plugin's skill is read-only: editing it means working on an own copy.
+  const copy = async (pluginId: string): Promise<void> => {
+    try {
+      const { skill } = await callIpc<{ skill: Skill }>('skill.copy', { pluginId, name: value.name });
+      await invalidate('skill');
+      handlers.onEdit('skill', skill, false);
+    } catch (err) {
+      setToast({ variant: 'error', message: `Não foi possível copiar: ${err instanceof Error ? err.message : String(err)}` });
+    }
   };
+  const actions = (): RowContextMenuAction[] =>
+    toRowActions(
+      customizationMenu({
+        entity: value,
+        enabled,
+        readOnly: fromApp ? 'app' : fromPlugin ? 'plugin' : false,
+        detected: false,
+        canInstallOver: installOver.available,
+        hasUndo: false,
+        newAction: newSession !== undefined,
+        ...(guided ? { instructions: item.guide ? ('open' as const) : ('add' as const) } : {}),
+      }),
+      {
+        toggle,
+        delete: () => handleDelete(value),
+        installOver: installOver.run,
+        ...(value.source.kind === 'plugin' && !fromApp
+          ? { copy: () => void copy((value.source as { pluginId: string }).pluginId) }
+          : {}),
+        ...(newSession ? { 'new-action': () => newSession(value) } : {}),
+        ...(guided ? { instructions: () => handlers.onGuide?.(item) } : {}),
+      },
+    );
 
   return (
     <>
-      <TreeGroupRow
-        testId={rowTestId(item)}
-        primary={<RowLabel item={item} />}
+      <CustomizationRow
+        item={item}
         depth={depth}
+        label={<RowLabel item={item} />}
+        description={value.description}
+        onOpen={() => handlers.onEdit(kind, value, false)}
+        menu={actions}
+        {...(newSession
+          ? {
+              quickAction: {
+                kind: 'new-session' as const,
+                label: kind === 'skill' ? 'Nova sessão com esta skill' : 'Nova sessão',
+                testId: `row-new-${rowTestId(item)}`,
+                onClick: () => newSession(value),
+              },
+            }
+          : {})}
+        {...(!fromPlugin ? { onActivate: toggle } : {})}
         {...(partsToggle
           ? {
               chevron: partsToggle.expanded ? ('expanded' as const) : ('collapsed' as const),
@@ -131,14 +160,15 @@ export function EntityTreeRow({ item, handlers, depth = 1, partsToggle, alignWit
           : alignWithChevron
             ? { chevron: 'spacer' as const }
             : {})}
-        muted={rowMuted(item)}
-        mutedStyle={rowMutedStyle(item)}
-        onClick={open}
-        onContextMenu={(e) => rowMenu.openMenu(e, value)}
-        badge={<RowSignal item={item} usage={{ kind, name: fromApp ? `${AGENT_PLUGIN_NAME}:${value.name}` : value.name }} anchorUrn={value.urn} />}
+        badge={
+          <>
+            {guided && item.guide && <GuideTag onOpen={() => handlers.onGuide?.(item)} />}
+            <RowSignal item={item} usage={{ kind, name: fromApp ? `${AGENT_PLUGIN_NAME}:${value.name}` : value.name }} anchorUrn={value.urn} />
+          </>
+        }
       />
-      <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={actions} />
       {installOver.toast}
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </>
   );
 }

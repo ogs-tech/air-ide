@@ -11,18 +11,42 @@ the **Global** (personal) instruction, the **workspace** instruction, and, in a 
 **folder** instruction per folder. Instructions are stored without frontmatter: the file is the body.
 Targets: [Adapter targets](../../../technical/channels/reference/adapter-targets.md).
 
-Each level has an **Instructions** row at the top of its group in the **Customizações** panel. A row shows
-a chip per enabled harness (**Claude**, **Cursor**), green once that harness's file is in sync, and a status
-dot: synced, pending, not created, or detected. Hover the dot for its meaning.
+Each level has a row in **Instruções**, at the top of the **Customizações** panel, named after its level:
+`workspace.md`, `instructions.md` for a folder, and `global.md`, always last. (On disk every level is
+`instructions/instructions.md`; the names are labels.) A row shows a chip per enabled harness (**Claude**,
+**Cursor**), green once that harness's file is in sync, and a status dot: synced, pending, not created, or detected.
+Hover the dot for its meaning. A level with nothing written is dimmed. At Início there is only `global.md`.
+
+The **Global** instruction is edited in place from inside a workspace too: a change reaches every workspace.
+Every level can be turned off (it stays in its place, dimmed); only workspace and folder instructions can be deleted,
+with their parts and an **Desfazer** window.
 
 ## Write them with AI
 
-**✦** on any **Instructions** row starts a session with the app's `instructions` skill for that level: it reads the file, proposes the change and edits it, and each edit opens as a diff for you to **Aceitar** or **Recusar**. The **Global** row edits your home file even from inside a workspace. To run it by hand, type `/air:instructions` in Claude or `/air-instructions` in Cursor.
+**✦** on any instruction row — and **Editar com IA** at the foot of an instruction's page or of one of its parts — starts a
+session with the app's `instructions` skill for that file: it reads the file, proposes the change and edits it, and each
+edit opens as a diff for you to **Aceitar** or **Recusar** (with edit review off, edits are written directly). With
+unsaved text the page button reads **Salvar e editar com IA** and saves first, because the AI reads the file on disk;
+if the save fails nothing starts. Asking again for a file that already has a running session focuses it instead of
+opening another. The **Global** row edits your home file even from inside a workspace. To run it by hand, type
+`/air:instructions` in Claude or `/air-instructions` in Cursor.
+
+## Reuse a file you already wrote
+
+If a level has no instruction yet but a channel's own file sits there (`~/AGENTS.md`, `CLAUDE.md`, a Cursor rule),
+clicking the row opens that file read-only. **Importar** — a button on the row and on the page — turns it into the
+level's instruction (the original is backed up) and opens it for editing. Clicking an empty level with no such file
+opens a blank page instead; nothing is written until you save.
+
+## Tell the AI how to use a plugin, skill or agent
+
+**Adicionar instruções** on that row's **⋯** adds a part named after it to the level's instruction, plus a line that
+points to it. See [Tell the AI how to use one](create-skills-and-agents.md#tell-the-ai-how-to-use-one).
 
 ## Edit the personal instruction
 
 1. Go to **Início** (the logo button at the left of the header).
-2. In the panel, click the **Instructions** row. The first click on an empty one opens a new instruction tab.
+2. In the panel, click the `global.md` row. The first click on an empty one opens a blank instruction page.
 3. Write, then press **⌘S**.
 
 It is linked to `~/.claude/CLAUDE.md` **and** `~/AGENTS.md` (plus a Cursor rule, if Cursor is enabled).
@@ -32,14 +56,14 @@ on the first sync, and the Sync report tells you where. Copy anything you want t
 ## Add an instruction for a workspace
 
 1. Switch to the workspace.
-2. In the **Workspace** group, click the **Instructions** row (or **+** → **Instruction**), write, **⌘S**.
+2. In **Instruções**, click the `workspace.md` row (or **+** → **Instruction**), write, **⌘S**.
 
 Targets resolve to the workspace's primary folder: `<root>/.claude/CLAUDE.md` and `<root>/AGENTS.md`.
 
 ## Add an instruction for one folder
 
 Only in a multi-folder workspace (see [Work with multi-folder workspaces](../../workspaces/how-to/work-with-multi-folder-workspaces.md)).
-Click the folder's **Instructions · <folder>** row at the top of the **Workspace** section, write, **⌘S**. Targets are
+Click the folder's row in **Instruções**, write, **⌘S**. Targets are
 `<folder>/.claude/CLAUDE.md` and `<folder>/AGENTS.md` (plus `<folder>/.cursor/rules/<name>.mdc` with Cursor
 enabled). Inside a folder, the harness reads that folder's file and those of its parent directories.
 

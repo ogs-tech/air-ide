@@ -173,138 +173,129 @@ const HOME: TreeOptions = {
 };
 
 type Tree = ReturnType<typeof buildCustomizationTree>;
-const section = (tree: Tree, id: 'local' | 'global') => tree.sections.find((s) => s.id === id);
-const groupIds = (tree: Tree, id: 'local' | 'global' = 'local') =>
-  section(tree, id)?.groups.map((g) => g.id);
-/** A group of the local section, or of `sectionId`. */
-const group = (tree: Tree, id: string, sectionId: 'local' | 'global' = 'local') =>
-  section(tree, sectionId)?.groups.find((g) => g.id === id);
-const names = (tree: Tree, id: string, sectionId: 'local' | 'global' = 'local') =>
-  group(tree, id, sectionId)?.items.map((i) => i.name);
+const group = (tree: Tree, id: string) => tree.groups.find((g) => g.id === id);
+/** Every top-level row of a type, in the order listed; `instruction` is the list above the types. */
+const items = (tree: Tree, id: string): TreeItem[] =>
+  id === 'instruction' ? tree.instructions : (group(tree, id)?.origins.flatMap((o) => o.items) ?? []);
+const names = (tree: Tree, id: string) => items(tree, id).map((i) => i.name);
+const origins = (tree: Tree, id: string) => group(tree, id)?.origins.map((o) => [o.label, o.items.map((i) => i.name)]);
+const pluginRows = (tree: Tree, id = 'skill'): TreeItem[] => group(tree, id)?.origins.find((o) => o.id === 'plugins')?.items ?? [];
+const shipped = (item: TreeItem | undefined): TreeItem[] =>
+  item?.entity.kind === 'plugin' || item?.entity.kind === 'app-plugin' ? item.entity.items : [];
 
 describe('buildCustomizationTree', () => {
-  it('groups by type in fixed order', () => {
+  const MULTI_OPTIONS: TreeOptions = {
+    ...WS,
+    multi: true,
+    folders: ['/r/api', '/r/web'],
+    aliases: { '/r/api': 'api', '/r/web': 'web' },
+  };
+
+  it('groups by type in fixed order, with instructions apart', () => {
     const tree = buildCustomizationTree(
       input({
-        skills: [skill('s', { ws: 'ws1' })],
-        agents: [agent('a', { ws: 'ws1' })],
-        instructions: [instruction('i', { ws: 'ws1' })],
-        mcps: [mcp('m', { repoPath: '/r/app' })],
+        skills: [skill('s')],
+        agents: [agent('a')],
+        mcps: [mcp('m')],
         hooks: [hook('h')],
-        plugins: [plugin('p', { scope: 'project' })],
       }),
       HOME,
     );
-    expect(tree.sections.map((s) => s.id)).toEqual(['local']);
-    expect(groupIds(tree)).toEqual(['instruction', 'skill', 'agent', 'mcp', 'hook', 'plugin']);
-    expect(section(tree, 'local')?.groups.map((g) => g.label)).toEqual([
-      'Instruções',
-      'Skills',
-      'Agents',
-      'MCP',
-      'Hooks',
-      'Plugins',
+    expect(tree.groups.map((g) => [g.id, g.label])).toEqual([
+      ['skill', 'Skills'],
+      ['agent', 'Agents'],
+      ['mcp', 'MCP'],
+      ['hook', 'Hooks'],
     ]);
+    expect(tree.instructions).toHaveLength(1);
   });
 
-  it('splits a workspace into a Workspace section and a read-only Global section', () => {
+  it('groups skills by origin in the fixed order', () => {
     const tree = buildCustomizationTree(
       input({
         skills: [
-          skill('tdd'),
-          skill('review-pr', { ws: 'ws1' }),
-          skill('commit-msg', { ws: 'ws1' }),
+          skill('g'),
+          skill('wide', { ws: 'ws1' }),
+          skill('in-web', { ws: 'ws1', folder: '/r/web' }),
+          skill('in-api', { ws: 'ws1', folder: '/r/api' }),
+          skill('shipped', { plugin: 'kit' }),
         ],
-        hooks: [hook('h')],
+        plugins: [plugin('kit')],
+        detected: [detected('found')],
       }),
-      WS,
+      MULTI_OPTIONS,
     );
-    expect(tree.sections.map((s) => s.id)).toEqual(['local', 'global']);
-    expect(names(tree, 'skill')).toEqual(['commit-msg', 'review-pr']);
-    expect(names(tree, 'skill', 'global')).toEqual(['tdd']);
-    // Hooks have no workspace scoping: inside a workspace they are all Global's.
-    expect(groupIds(tree, 'global')).toEqual(['skill', 'hook']);
-    expect(section(tree, 'global')).toMatchObject({ count: 2 });
-    expect(section(tree, 'local')).toMatchObject({ count: 2 });
-    expect(tree.totals.global).toBe(2);
+    expect(group(tree, 'skill')?.origins.map((o) => o.label)).toEqual(['api', 'web', 'Workspace', 'Global', 'Detectadas', 'De plugins']);
   });
 
-  it('omits the Global section when nothing in it matches, and never keeps its empty groups', () => {
-    const tree = buildCustomizationTree(input({ skills: [skill('mine', { ws: 'ws1' })] }), WS);
-    expect(tree.sections.map((s) => s.id)).toEqual(['local']);
-    const searched = buildCustomizationTree(
-      input({ skills: [skill('mine', { ws: 'ws1' }), skill('tdd')] }),
-      { ...WS, query: 'mine' },
+  it('lists only Global, Detectadas and De plugins at home', () => {
+    const tree = buildCustomizationTree(
+      input({ skills: [skill('g')], detected: [detected('found', { scope: 'personal' })], plugins: [plugin('kit')] }),
+      HOME,
     );
-    expect(searched.sections.map((s) => s.id)).toEqual(['local']);
+    expect(origins(tree, 'skill')).toEqual([
+      ['Global', ['g']],
+      ['Detectadas', ['found']],
+      ['De plugins', ['kit']],
+    ]);
+  });
+
+  it('lists a personal detected skill inside a workspace', () => {
+    const tree = buildCustomizationTree(input({ detected: [detected('mine', { scope: 'personal' })] }), WS);
+    expect(origins(tree, 'skill')).toEqual([['Detectadas', ['mine']]]);
+  });
+
+  it('sorts disabled items to the end of their origin', () => {
+    const off = { ...skill('alpha'), enabled: false };
+    const tree = buildCustomizationTree(input({ skills: [off, skill('beta'), skill('gamma')] }), {
+      ...HOME,
+    });
+    expect(names(tree, 'skill')).toEqual(['beta', 'gamma', 'alpha']);
   });
 
   it('keeps local and Global items with the same name apart', () => {
-    const tree = buildCustomizationTree(
-      input({ skills: [skill('tdd'), skill('tdd', { ws: 'ws1' })] }),
-      WS,
-    );
-    const items = [
-      ...(group(tree, 'skill')?.items ?? []),
-      ...(group(tree, 'skill', 'global')?.items ?? []),
-    ];
-    expect(items.map((i) => i.origin)).toEqual(['local', 'global']);
-    expect(new Set(items.map((i) => i.key)).size).toBe(2);
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd'), skill('tdd', { ws: 'ws1' })] }), WS);
+    expect(items(tree, 'skill').map((i) => i.origin)).toEqual(['local', 'global']);
+    expect(new Set(items(tree, 'skill').map((i) => i.key)).size).toBe(2);
   });
 
   it('treats everything as local while the workspace loads', () => {
-    const loading: TreeOptions = {
-      isHome: false,
-      aliases: {},
-      folders: [],
-      multi: false,
-      query: '',
-      filter: 'all',
-    };
-    const tree = buildCustomizationTree(
-      input({ skills: [skill('tdd'), skill('x', { ws: 'ws1' })], hooks: [hook('h')] }),
-      loading,
-    );
+    const loading: TreeOptions = { isHome: false, aliases: {}, folders: [], multi: false, query: '', filter: 'all' };
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd'), skill('x', { ws: 'ws1' })], hooks: [hook('h')] }), loading);
     expect(tree.totals.global).toBe(0);
-    expect(tree.sections.map((s) => s.id)).toEqual(['local']);
-    expect(group(tree, 'skill')?.items.every((i) => i.origin === 'local')).toBe(true);
+    expect(items(tree, 'skill').every((i) => i.origin === 'local')).toBe(true);
   });
 
-  it('Início shows no Global and always lists the singleton instruction', () => {
-    const tree = buildCustomizationTree(
-      input({ skills: [skill('tdd')], hooks: [hook('h')], plugins: [plugin('p')] }),
-      HOME,
-    );
-    const instr = group(tree, 'instruction');
-    expect(instr?.items).toHaveLength(1);
-    expect(instr?.items[0]?.entity).toMatchObject({ kind: 'instruction', value: undefined });
+  it('Início always lists the singleton instruction', () => {
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd')] }), HOME);
+    expect(tree.instructions).toHaveLength(1);
+    expect(tree.instructions[0]?.entity).toMatchObject({ kind: 'instruction', value: undefined });
     expect(tree.totals.global).toBe(0);
   });
 
-  it('shows the saved personal instruction as Global inside a workspace', () => {
+  it('lists the saved personal instruction after the workspace row', () => {
     const tree = buildCustomizationTree(input({ personalInstruction: instruction('default') }), WS);
-    expect(group(tree, 'instruction')?.items[0]?.entity).toMatchObject({
-      kind: 'instruction',
-      value: undefined,
-      placement: 'workspace',
-    });
-    expect(group(tree, 'instruction', 'global')?.items.map((i) => i.origin)).toEqual(['global']);
+    expect(tree.instructions.map((i) => i.origin)).toEqual(['local', 'global']);
+    expect(tree.instructions[0]?.entity).toMatchObject({ kind: 'instruction', value: undefined, placement: 'workspace' });
+  });
+
+  it('lists workspace, folders and global, global last, even when global is empty', () => {
+    const tree = buildCustomizationTree(input(), { ...WS, multi: true, folders: ['/r/api'], aliases: { '/r/api': 'api' } });
+    expect(tree.instructions.map((i) => (i.entity.kind === 'instruction' ? i.entity.placement : null))).toEqual(['workspace', 'folder', 'personal']);
+    expect(tree.instructions.at(-1)?.entity).toMatchObject({ value: undefined });
+    expect(tree.totals.all).toBe(0);
   });
 
   it('placeholder instruction rows are not counted and hide while searching or filtering', () => {
     const tree = buildCustomizationTree(input(), WS);
-    expect(group(tree, 'instruction')?.items).toHaveLength(1);
+    expect(tree.instructions).toHaveLength(2);
     expect(tree.totals.all).toBe(0);
     expect(tree.shown).toBe(0);
-    expect(
-      group(buildCustomizationTree(input(), { ...WS, query: 'x' }), 'instruction'),
-    ).toBeUndefined();
-    expect(
-      group(buildCustomizationTree(input(), { ...WS, filter: 'draft' }), 'instruction'),
-    ).toBeUndefined();
+    expect(buildCustomizationTree(input(), { ...WS, query: 'x' }).instructions).toEqual([]);
+    expect(buildCustomizationTree(input(), { ...WS, filter: 'draft' }).instructions).toEqual([]);
   });
 
-  it("nests a plugin's items under its row, never in the kind groups", () => {
+  it('lists a plugin once per type it ships with that type count', () => {
     const tree = buildCustomizationTree(
       input({
         skills: [skill('own'), skill('from-plugin', { plugin: 'p1' })],
@@ -313,18 +304,31 @@ describe('buildCustomizationTree', () => {
       }),
       HOME,
     );
-    expect(names(tree, 'skill')).toEqual(['own']);
-    expect(group(tree, 'mcp')).toBeUndefined();
-    expect(names(tree, 'plugin')).toEqual(['p1']);
-    const row = group(tree, 'plugin')?.items[0]?.entity;
-    expect(row?.kind === 'plugin' ? row.items.map((i) => i.name) : undefined).toEqual([
-      'from-plugin',
-      'pm',
-    ]);
-    // The header names the plugins; what they ship still counts toward the section and the panel total.
-    expect(group(tree, 'plugin')?.count).toBe(1);
-    expect(tree.sections[0]?.count).toBe(4);
-    expect(tree.shown).toBe(tree.grandTotal);
+    expect(origins(tree, 'skill')).toEqual([['Global', ['own']], ['De plugins', ['p1']]]);
+    expect(shipped(pluginRows(tree, 'skill')[0]).map((i) => i.name)).toEqual(['from-plugin']);
+    expect(shipped(pluginRows(tree, 'mcp')[0]).map((i) => i.name)).toEqual(['pm']);
+    expect(group(tree, 'agent')).toBeUndefined();
+    expect(pluginRows(tree, 'skill')[0]?.key).not.toBe(pluginRows(tree, 'mcp')[0]?.key);
+  });
+
+  it('lists a plugin that ships nothing under Skills', () => {
+    const tree = buildCustomizationTree(input({ plugins: [plugin('empty')] }), HOME);
+    expect(pluginRows(tree, 'skill').map((i) => i.name)).toEqual(['empty']);
+    expect(group(tree, 'skill')?.count).toBe(0);
+  });
+
+  it('counts plugin items and not detected ones', () => {
+    const tree = buildCustomizationTree(
+      input({
+        skills: [skill('own'), skill('from-plugin', { plugin: 'p1' })],
+        plugins: [plugin('p1')],
+        detected: [detected('found', { scope: 'personal' })],
+      }),
+      HOME,
+    );
+    expect(group(tree, 'skill')).toMatchObject({ count: 2, rows: 4 });
+    expect(tree.shown).toBe(2);
+    expect(tree.grandTotal).toBe(2);
   });
 
   it('two plugins shipping a same-named agent each list it, under distinct row keys', () => {
@@ -338,22 +342,27 @@ describe('buildCustomizationTree', () => {
       }),
       HOME,
     );
-    const children = (group(tree, 'plugin')?.items ?? []).map((r) =>
-      r.entity.kind === 'plugin' ? r.entity.items : [],
-    );
-    expect(children.map((c) => c.map((i) => i.name))).toEqual([
-      ['code-simplifier'],
-      ['code-simplifier'],
-    ]);
+    const children = pluginRows(tree, 'agent').map(shipped);
+    expect(children.map((c) => c.map((i) => i.name))).toEqual([['code-simplifier'], ['code-simplifier']]);
     expect(children[0]?.[0]?.key).not.toBe(children[1]?.[0]?.key);
   });
 
-  it('keeps an item whose plugin is not listed in its kind group', () => {
-    const tree = buildCustomizationTree(
-      input({ skills: [skill('orphan', { plugin: 'gone' })] }),
-      HOME,
-    );
-    expect(names(tree, 'skill')).toEqual(['orphan']);
+  it('keeps an item whose plugin is not listed, under De plugins', () => {
+    const tree = buildCustomizationTree(input({ skills: [skill('orphan', { plugin: 'gone' })] }), HOME);
+    expect(origins(tree, 'skill')).toEqual([['De plugins', ['orphan']]]);
+  });
+
+  it('finds items by origin name and by plugin name', () => {
+    const base = input({
+      skills: [skill('wide', { ws: 'ws1' }), skill('mine'), skill('alpha', { plugin: 'kit' })],
+      plugins: [plugin('kit')],
+    });
+    const byOrigin = buildCustomizationTree(base, { ...WS, query: 'global' });
+    expect(names(byOrigin, 'skill')).toEqual(['mine']);
+    const byPlugin = buildCustomizationTree(base, { ...WS, query: 'kit' });
+    expect(shipped(pluginRows(byPlugin)[0]).map((i) => i.name)).toEqual(['alpha']);
+    const byFolder = buildCustomizationTree(input({ skills: [skill('deploy', { ws: 'ws1', folder: '/r/web' })] }), { ...MULTI_OPTIONS, query: 'web' });
+    expect(names(byFolder, 'skill')).toEqual(['deploy']);
   });
 
   it('search: a matching item shows its plugin with only the match; a matching plugin shows all it ships', () => {
@@ -361,18 +370,10 @@ describe('buildCustomizationTree', () => {
       skills: [skill('alpha', { plugin: 'kit' }), skill('beta', { plugin: 'kit' })],
       plugins: [plugin('kit')],
     });
-    const nested = (tree: Tree) => {
-      const e = group(tree, 'plugin')?.items[0]?.entity;
-      return e?.kind === 'plugin' ? e.items.map((i) => i.name) : undefined;
-    };
+    const nested = (tree: Tree) => shipped(pluginRows(tree)[0]).map((i) => i.name);
     expect(nested(buildCustomizationTree(base, { ...HOME, query: 'alpha' }))).toEqual(['alpha']);
-    expect(nested(buildCustomizationTree(base, { ...HOME, query: 'kit' }))).toEqual([
-      'alpha',
-      'beta',
-    ]);
-    expect(
-      group(buildCustomizationTree(base, { ...HOME, query: 'zzz' }), 'plugin'),
-    ).toBeUndefined();
+    expect(nested(buildCustomizationTree(base, { ...HOME, query: 'kit' }))).toEqual(['alpha', 'beta']);
+    expect(group(buildCustomizationTree(base, { ...HOME, query: 'zzz' }), 'skill')).toBeUndefined();
   });
 
   it("a disabled plugin's items stay listed under it and read desativado (Review Focus 5)", () => {
@@ -384,8 +385,7 @@ describe('buildCustomizationTree', () => {
       }),
       HOME,
     );
-    const row = group(tree, 'plugin')?.items[0]?.entity;
-    const item = row?.kind === 'plugin' ? row.items[0] : undefined;
+    const item = shipped(pluginRows(tree)[0])[0];
     expect(item?.name).toBe('brainstorming');
     expect(item !== undefined && isDisabled(item)).toBe(true);
   });
@@ -470,7 +470,8 @@ describe('buildCustomizationTree', () => {
       input({ skills: [skill('a', { ws: 'ws1' }), skill('g')] }),
       { ...WS, filter: 'draft' },
     );
-    expect(tree.sections).toEqual([{ id: 'local', groups: [], count: 0, rows: 0, problems: 0 }]);
+    expect(tree.groups).toEqual([]);
+    expect(tree.instructions).toEqual([]);
     expect(tree.shown).toBe(0);
     expect(tree.matched).toBe(0);
     expect(tree.grandTotal).toBe(2);
@@ -481,19 +482,16 @@ describe('buildCustomizationTree', () => {
       input({ skills: [skill('a')], detected: [detected('d', { scope: 'personal' })] }),
       HOME,
     );
-    const skills = tree.sections[0]?.groups.find((g) => g.id === 'skill');
-    expect(skills?.items.map((i) => i.name)).toEqual(['a', 'd']);
-    expect(skills?.count).toBe(1);
-    expect(skills?.rows).toBe(2);
+    expect(names(tree, 'skill')).toEqual(['a', 'd']);
+    expect(group(tree, 'skill')).toMatchObject({ count: 1, rows: 2 });
     expect(tree.grandTotal).toBe(1);
-    expect(tree.matched).toBe(tree.sections.reduce((n, s) => n + s.rows, 0));
+    expect(tree.matched).toBe(tree.groups.reduce((n, g) => n + g.rows, 0));
   });
 
-  it('hides empty groups except Skills and Agents when unfiltered', () => {
+  it('leaves out a type and an origin with nothing in them', () => {
     const tree = buildCustomizationTree(input({ mcps: [mcp('m')] }), HOME);
-    expect(groupIds(tree)).toEqual(['instruction', 'skill', 'agent', 'mcp']);
-    const searched = buildCustomizationTree(input({ mcps: [mcp('m')] }), { ...HOME, query: 'm' });
-    expect(groupIds(searched)).toEqual(['mcp']);
+    expect(tree.groups.map((g) => g.id)).toEqual(['mcp']);
+    expect(group(tree, 'mcp')?.origins.map((o) => o.id)).toEqual(['global']);
   });
 
   it('makes disabled MCP, hook and plugin a draft, whatever the report says', () => {
@@ -506,9 +504,9 @@ describe('buildCustomizationTree', () => {
       }),
       HOME,
     );
-    expect(group(tree, 'mcp')?.items[0] && isDisabled(group(tree, 'mcp')!.items[0]!)).toBe(true);
-    expect(group(tree, 'hook')?.items.map(isDisabled)).toEqual([true, false]);
-    expect(group(tree, 'plugin')?.items[0]?.status).toEqual({
+    expect(items(tree, 'mcp')[0] && isDisabled(items(tree, 'mcp')[0]!)).toBe(true);
+    expect(items(tree, 'hook').map(isDisabled)).toEqual([false, true]);
+    expect(pluginRows(tree)[0]?.status).toEqual({
       status: 'draft',
       reason: 'disabled',
       channels: {},
@@ -531,8 +529,10 @@ describe('buildCustomizationTree', () => {
     );
     // `p` only mirrors its MCP's error; `broken` has one of its own (nothing it ships explains it).
     expect(tree.totals).toMatchObject({ error: 2, byChannel: { error: { claude: 2 } } });
-    expect(group(tree, 'plugin')).toMatchObject({ count: 2, problems: 2 });
-    expect(group(tree, 'plugin')?.items.find((i) => i.name === 'p')?.status?.status).toBe('error');
+    // `broken` ships nothing, so it sits under Skills; `p` only mirrors its MCP's error.
+    expect(group(tree, 'skill')).toMatchObject({ count: 0, problems: 1 });
+    expect(group(tree, 'mcp')).toMatchObject({ count: 1, problems: 1 });
+    expect(pluginRows(tree, 'mcp')[0]?.status?.status).toBe('error');
   });
 
   it('a detected MCP server reporting enabled false is not "desativado" — only the user’s own can be turned off', () => {
@@ -540,7 +540,7 @@ describe('buildCustomizationTree', () => {
       input({ mcps: [{ ...mcp('claude-ai-Gmail', { detected: true }), enabled: false }] }),
       HOME,
     );
-    const item = group(tree, 'mcp')?.items[0];
+    const item = items(tree, 'mcp')[0];
     expect(item && isDisabled(item)).toBe(false);
     expect(item?.status).toMatchObject({ status: 'draft', reason: 'detected' });
   });
@@ -548,32 +548,26 @@ describe('buildCustomizationTree', () => {
   it('detected rows are drafts even before the report arrives; nothing else has a status meanwhile', () => {
     const withDetected = buildCustomizationTree(input({ detected: [detected('ghost')] }), WS);
     expect(withDetected.totals).toMatchObject({ draft: 1, error: 0 });
-    expect(group(withDetected, 'skill')?.items[0]?.origin).toBe('detected');
+    expect(items(withDetected, 'skill')[0]?.origin).toBe('detected');
     const empty = buildCustomizationTree(input({ skills: [skill('a', { ws: 'ws1' })] }), WS);
     expect(empty.totals).toMatchObject({ installed: 0, draft: 0, error: 0 });
-    expect(group(empty, 'skill')?.items[0]?.status).toBeUndefined();
+    expect(items(empty, 'skill')[0]?.status).toBeUndefined();
   });
 
-  it('lists detected items after local and Global ones, one row per harness', () => {
+  it('lists detected items under their own origin, one row per harness', () => {
     const tree = buildCustomizationTree(
       input({
         skills: [skill('z', { ws: 'ws1' }), skill('g')],
-        detected: [
-          detected('a'),
-          detected('a', { harness: 'cursor' }),
-          detected('home', { scope: 'personal' }),
-        ],
+        detected: [detected('a'), detected('a', { harness: 'cursor' }), detected('home', { scope: 'personal' })],
       }),
       WS,
     );
-    // Detected items are the workspace's own (found in its folders), listed after its saved ones.
-    expect(group(tree, 'skill')?.items.map((i) => `${i.origin}:${i.name}`)).toEqual([
-      'local:z',
-      'detected:a',
-      'detected:a',
+    expect(origins(tree, 'skill')).toEqual([
+      ['Workspace', ['z']],
+      ['Global', ['g']],
+      ['Detectadas', ['a', 'a', 'home']],
     ]);
-    expect(new Set(group(tree, 'skill')?.items.map((i) => i.key)).size).toBe(3);
-    expect(names(tree, 'skill', 'global')).toEqual(['g']);
+    expect(new Set(items(tree, 'skill').map((i) => i.key)).size).toBe(5);
   });
 
   it('marks detected MCP and hooks as detected', () => {
@@ -585,32 +579,16 @@ describe('buildCustomizationTree', () => {
       input({ mcps: [mcp('dm', { detected: true, repoPath: '/r/app' })], hooks: [detectedHook] }),
       WS,
     );
-    expect(group(tree, 'mcp')?.items[0]?.origin).toBe('detected');
-    expect(group(tree, 'hook')?.items[0]?.origin).toBe('detected');
+    expect(items(tree, 'mcp')[0]?.origin).toBe('detected');
+    expect(items(tree, 'hook')[0]?.origin).toBe('detected');
   });
 
-  it('lists an MCP server detected in the user’s own config under Global, one found in the workspace under it', () => {
+  it('lists every detected MCP server under Detectadas, wherever it was found', () => {
     const tree = buildCustomizationTree(
-      input({
-        mcps: [
-          mcp('home', { detected: true }),
-          mcp('here', { detected: true, repoPath: '/r/app' }),
-        ],
-      }),
+      input({ mcps: [mcp('home', { detected: true }), mcp('here', { detected: true, repoPath: '/r/app' })] }),
       WS,
     );
-    expect(names(tree, 'mcp', 'local')).toEqual(['here']);
-    expect(names(tree, 'mcp', 'global')).toEqual(['home']);
-    // Still a detected row (Importar, draft) wherever it is listed.
-    const globalMcp = tree.sections
-      .find((s) => s.id === 'global')
-      ?.groups.find((g) => g.id === 'mcp')?.items[0];
-    expect(globalMcp?.origin).toBe('detected');
-  });
-
-  it('keeps every detected MCP server in Início’s own section', () => {
-    const tree = buildCustomizationTree(input({ mcps: [mcp('home', { detected: true })] }), HOME);
-    expect(names(tree, 'mcp', 'local')).toEqual(['home']);
+    expect(origins(tree, 'mcp')).toEqual([['Detectadas', ['here', 'home']]]);
   });
 
   it('tags rows with their folder in a multi-folder workspace', () => {
@@ -627,11 +605,12 @@ describe('buildCustomizationTree', () => {
       }),
       multi,
     );
-    expect(group(tree, 'skill')?.items.map((i) => i.folderAlias)).toEqual(['api', 'api']);
-    const instr = group(tree, 'instruction')?.items ?? [];
+    expect(items(tree, 'skill').map((i) => i.folderAlias)).toEqual(['api', 'api']);
+    const instr = tree.instructions;
     expect(instr.map((i) => i.entity)).toEqual([
       expect.objectContaining({ placement: 'workspace' }),
       expect.objectContaining({ placement: 'folder', folder: '/r/api' }),
+      expect.objectContaining({ placement: 'personal' }),
     ]);
     expect(instr[1]?.folderAlias).toBe('api');
   });
@@ -644,28 +623,28 @@ describe('buildCustomizationTree', () => {
       aliases: { '/r/ui': 'ui-marketplace', '/r/core-services-folder': 'core-services-folder' },
     };
 
-    it('labels the personal row "Instruções globais" at Início and inside a workspace', () => {
+    it('labels the personal row "global.md" at Início and inside a workspace', () => {
       expect(names(buildCustomizationTree(input(), HOME), 'instruction')).toEqual([
-        'Instruções globais',
+        'global.md',
       ]);
       const inWs = buildCustomizationTree(input({ personalInstruction: instruction('default') }), WS);
-      expect(names(inWs, 'instruction', 'global')).toEqual(['Instruções globais']);
+      expect(names(inWs, 'instruction').at(-1)).toBe('global.md');
     });
 
-    it('labels the workspace row "Instruções" with one folder', () => {
-      const tree = buildCustomizationTree(input({ personalInstruction: instruction('default') }), WS);
-      expect(names(tree, 'instruction')).toEqual(['Instruções']);
+    it('labels the workspace row "workspace.md" with one folder', () => {
+      const tree = buildCustomizationTree(input(), WS);
+      expect(names(tree, 'instruction')).toEqual(['workspace.md', 'global.md']);
     });
 
-    it('keeps "Instruções" with one folder when a folder-scoped legacy instruction exists', () => {
+    it('keeps "workspace.md" with one folder when a folder-scoped legacy instruction exists', () => {
       const tree = buildCustomizationTree(
         input({ instructions: [instruction('legacy', { ws: 'ws1', folder: '/r/app' })] }),
         WS,
       );
-      expect(names(tree, 'instruction')).toEqual(['Instruções']);
+      expect(names(tree, 'instruction')).toEqual(['workspace.md', 'global.md']);
     });
 
-    it('labels the workspace row "Instruções do workspace" and each folder row with its alias when multi', () => {
+    it('labels the workspace row "workspace.md" and each folder row with its alias when multi', () => {
       const tree = buildCustomizationTree(
         input({
           instructions: [
@@ -677,28 +656,31 @@ describe('buildCustomizationTree', () => {
         multi,
       );
       expect(names(tree, 'instruction')).toEqual([
-        'Instruções do workspace',
+        'workspace.md',
         'main',
         'ui-marketplace',
         'core-services-folder',
+        'global.md',
       ]);
     });
 
-    it('labels the placeholder workspace row "Instruções do workspace" when multi', () => {
+    it('labels the placeholder workspace row "workspace.md" when multi', () => {
       const tree = buildCustomizationTree(input(), multi);
       expect(names(tree, 'instruction')).toEqual([
-        'Instruções do workspace',
+        'workspace.md',
         'ui-marketplace',
         'core-services-folder',
+        'global.md',
       ]);
     });
 
     it('falls back to the folder path when a folder has no alias', () => {
       const tree = buildCustomizationTree(input(), { ...multi, aliases: {} });
       expect(names(tree, 'instruction')).toEqual([
-        'Instruções do workspace',
+        'workspace.md',
         '/r/ui',
         '/r/core-services-folder',
+        'global.md',
       ]);
     });
 
@@ -712,12 +694,12 @@ describe('buildCustomizationTree', () => {
         ...WS,
         query: 'globais',
       });
-      expect(names(global, 'instruction', 'global')).toEqual(['Instruções globais']);
+      expect(names(global, 'instruction')).toEqual(['global.md']);
       const wide = buildCustomizationTree(
         input({ instructions: [instruction('main', { ws: 'ws1' })] }),
         { ...multi, query: 'workspace' },
       );
-      expect(names(wide, 'instruction')).toEqual(['Instruções do workspace']);
+      expect(names(wide, 'instruction')).toEqual(['workspace.md']);
     });
   });
 
@@ -770,11 +752,8 @@ const part = (name: string, level: PartLevel = { scope: 'workspace' }): Part => 
   usedByOthers: 0, type: 'part', owner: { kind: 'instruction' },
 });
 
-const partsUnder = (tree: Tree, sectionId: 'local' | 'global' = 'local') =>
-  group(tree, 'instruction', sectionId)?.items.map((i) => [
-    i.name,
-    i.entity.kind === 'instruction' ? i.entity.parts.map((p) => p.name) : [],
-  ]);
+const partsUnder = (tree: Tree) =>
+  tree.instructions.map((i) => [i.name, i.entity.kind === 'instruction' ? i.entity.parts.map((p) => p.name) : []]);
 
 describe('buildCustomizationTree instruction parts', () => {
   const MULTI: TreeOptions = { ...WS, multi: true, folders: ['/r/api'], aliases: { '/r/api': 'api' } };
@@ -792,15 +771,15 @@ describe('buildCustomizationTree instruction parts', () => {
   it('nests parts under the instruction of their own level', () => {
     const tree = buildCustomizationTree(all, MULTI);
     expect(partsUnder(tree)).toEqual([
-      ['Instruções do workspace', ['shared']],
+      ['workspace.md', ['shared']],
       ['api', ['api-tests']],
+      ['global.md', ['tone']],
     ]);
-    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
   });
 
   it('lists a Global part even before Global has an instruction', () => {
     const tree = buildCustomizationTree(input({ parts: [part('tone', { scope: 'personal' })] }), WS);
-    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
+    expect(partsUnder(tree).at(-1)).toEqual(['global.md', ['tone']]);
   });
 
   it('parts count in grandTotal and shown', () => {
@@ -810,7 +789,6 @@ describe('buildCustomizationTree instruction parts', () => {
     expect(tree.shown).toBe(5);
     expect(tree.totals.all).toBe(5);
     expect(tree.totals.global).toBe(2);
-    expect(section(tree, 'global')?.count).toBe(2);
   });
 
   it('search matches a part and keeps its instruction as context', () => {
@@ -823,7 +801,7 @@ describe('buildCustomizationTree instruction parts', () => {
 
   it('a matching instruction brings all its parts', () => {
     const tree = buildCustomizationTree(all, { ...MULTI, query: 'default' });
-    expect(partsUnder(tree, 'global')).toEqual([['Instruções globais', ['tone']]]);
+    expect(partsUnder(tree)).toEqual([['global.md', ['tone']]]);
   });
 
   it('lists no part under a status filter', () => {
@@ -831,13 +809,13 @@ describe('buildCustomizationTree instruction parts', () => {
       { ...all, status: { 'urn:instruction:ws': err('claude') } },
       { ...MULTI, filter: 'error' },
     );
-    expect(partsUnder(tree)).toEqual([['Instruções do workspace', []]]);
+    expect(partsUnder(tree)).toEqual([['workspace.md', []]]);
     expect(tree.shown).toBe(1);
   });
 
   it('parts keep the order they arrive in, not the alphabet', () => {
     const tree = buildCustomizationTree(input({ parts: [part('zeta'), part('alpha')] }), WS);
-    expect(partsUnder(tree)).toEqual([['Instruções', ['zeta', 'alpha']]]);
+    expect(partsUnder(tree)).toEqual([['workspace.md', ['zeta', 'alpha']], ['global.md', []]]);
   });
 });
 
@@ -851,31 +829,24 @@ describe('buildCustomizationTree: the AIR plugin', () => {
       { id: 'urn:hook:air:review', event: 'PreToolUse', matcher: 'Write', handler: { type: 'command' as const, command: 'review', timeout: 1 }, source: { kind: 'plugin' as const, pluginId: 'air' } },
     ],
   };
-  const air = (tree: Tree, id: 'local' | 'global' = 'local') => group(tree, 'plugin', id)?.items.find((i) => i.name === 'AIR');
-  const nested = (tree: Tree, id: 'local' | 'global' = 'local'): TreeItem[] => {
-    const entity = air(tree, id)?.entity;
-    return entity?.kind === 'app-plugin' ? entity.items : [];
-  };
+  const air = (tree: Tree, id = 'skill') => pluginRows(tree, id).find((i) => i.name === 'AIR');
+  const nested = (tree: Tree): TreeItem[] => ['skill', 'mcp', 'hook'].flatMap((id) => shipped(air(tree, id)));
 
   it.each([
-    ['at Início', HOME, 'local'],
-    ['inside a workspace', WS, 'global'],
-  ] as const)('lists AIR once in Plugins, with its four items nested, %s', (_where, options, id) => {
+    ['at Início', HOME],
+    ['inside a workspace', WS],
+  ] as const)('lists AIR under each type it ships, %s', (_where, options) => {
     const tree = buildCustomizationTree(input({ agentPlugin }), options);
-    expect(air(tree, id)?.origin).toBe(id);
-    expect(nested(tree, id).map((i) => i.urn)).toEqual(['urn:skill:air:commit', 'urn:skill:air:instructions', 'urn:mcp:air:ide', 'urn:hook:air:review']);
-    expect(group(tree, 'plugin', id)?.count).toBe(1);
-    for (const kind of ['mcp', 'hook']) expect(group(tree, kind, id)).toBeUndefined();
-    expect(group(tree, 'skill', id)?.items ?? []).toEqual([]);
+    expect(nested(tree).map((i) => i.urn)).toEqual(['urn:skill:air:commit', 'urn:skill:air:instructions', 'urn:mcp:air:ide', 'urn:hook:air:review']);
+    expect(air(tree, 'agent')).toBeUndefined();
   });
 
   it.each([
-    ['at Início', HOME, 'local'],
-    ['inside a workspace', WS, 'global'],
-  ] as const)('leaves AIR out of the totals that name the user’s customizations, %s', (_where, options, id) => {
+    ['at Início', HOME],
+    ['inside a workspace', WS],
+  ] as const)('leaves AIR out of the totals that name the user’s customizations, %s', (_where, options) => {
     const tree = buildCustomizationTree(input({ agentPlugin, skills: [skill('mine')] }), options);
-    expect([tree.grandTotal, tree.shown, tree.totals.all, section(tree, id)?.count]).toEqual([1, 1, 1, 1]);
-    expect(group(tree, 'plugin', id)?.count).toBe(1);
+    expect([tree.grandTotal, tree.shown, tree.totals.all, group(tree, 'skill')?.count]).toEqual([1, 1, 1, 1]);
   });
 
   it('keeps a user’s commit skill beside AIR’s, and neither shows the other’s state', () => {
@@ -883,7 +854,7 @@ describe('buildCustomizationTree: the AIR plugin', () => {
       input({ agentPlugin, skills: [skill('commit')], status: { 'urn:skill:commit': err('claude'), 'urn:mcp:ide': err('claude') } }),
       HOME,
     );
-    const own = group(tree, 'skill')!.items[0]!;
+    const own = items(tree, 'skill')[0]!;
     const theirs = nested(tree)[0]!;
     expect([own.urn, theirs.urn]).toEqual(['urn:skill:commit', 'urn:skill:air:commit']);
     expect(own.key).not.toBe(theirs.key);
@@ -897,14 +868,56 @@ describe('buildCustomizationTree: the AIR plugin', () => {
 
   it('an installed plugin called air keeps its own row and items', () => {
     const tree = buildCustomizationTree(input({ agentPlugin, plugins: [plugin('air')], skills: [skill('deploy', { plugin: 'air' })] }), HOME);
-    const installed = group(tree, 'plugin')!.items.find((i) => i.entity.kind === 'plugin')!;
+    const installed = pluginRows(tree).find((i) => i.entity.kind === 'plugin')!;
     expect(installed.name).toBe('air');
-    expect(installed.entity.kind === 'plugin' && installed.entity.items.map((i) => i.name)).toEqual(['deploy']);
+    expect(shipped(installed).map((i) => i.name)).toEqual(['deploy']);
     expect(nested(tree)).toHaveLength(4);
   });
 
   it('blank is true with only AIR, false with one user skill', () => {
     expect(buildCustomizationTree(input({ agentPlugin }), HOME).blank).toBe(true);
     expect(buildCustomizationTree(input({ agentPlugin, skills: [skill('mine')] }), HOME).blank).toBe(false);
+  });
+});
+
+describe('buildCustomizationTree guide', () => {
+  const guideOf = (item: TreeItem | undefined): string | undefined => item?.guide?.id;
+  const tdd = (level: PartLevel): Part => part('tdd', level);
+
+  it('hangs the instruction part named after an item on the item', () => {
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd', { ws: 'ws1' }), skill('lint', { ws: 'ws1' })], parts: [tdd({ scope: 'workspace' })] }), WS);
+    const [lint, tddRow] = items(tree, 'skill');
+    expect([guideOf(tddRow), guideOf(lint)]).toEqual([tdd({ scope: 'workspace' }).id, undefined]);
+  });
+
+  it('reads the part under the slug of the name', () => {
+    const tree = buildCustomizationTree(input({ agents: [agent('Revisor de Código', { ws: 'ws1' })], parts: [part('revisor-de-codigo')] }), WS);
+    expect(guideOf(items(tree, 'agent')[0])).toBeDefined();
+  });
+
+  it('prefers the workspace level over Global', () => {
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd')], parts: [tdd({ scope: 'personal' }), tdd({ scope: 'workspace' })] }), WS);
+    expect(guideOf(items(tree, 'skill')[0])).toBe(tdd({ scope: 'workspace' }).id);
+    const home = buildCustomizationTree(input({ skills: [skill('tdd')], parts: [tdd({ scope: 'personal' })] }), HOME);
+    expect(guideOf(items(home, 'skill')[0])).toBe(tdd({ scope: 'personal' }).id);
+  });
+
+  it('serves a plugin, and a skill it ships, the same way', () => {
+    const tree = buildCustomizationTree(input({ plugins: [plugin('superpowers')], skills: [skill('tdd', { plugin: 'superpowers' })], parts: [part('superpowers'), tdd({ scope: 'personal' })] }), HOME);
+    const row = pluginRows(tree).find((i) => i.entity.kind === 'plugin')!;
+    expect(guideOf(row)).toBeDefined();
+    expect(guideOf(shipped(row)[0])).toBeDefined();
+  });
+
+  it('gives no guide to a detected item', () => {
+    const tree = buildCustomizationTree(input({ detected: [detected('tdd')], parts: [tdd({ scope: 'workspace' })] }), WS);
+    const row = group(tree, 'skill')!.origins.find((o) => o.id === 'detected')!.items[0]!;
+    expect(row.guide).toBeUndefined();
+  });
+
+  it('ignores a part of a skill that happens to share the name', () => {
+    const owned: Part = { ...tdd({ scope: 'workspace' }), owner: { kind: 'skill', name: 'tdd' } };
+    const tree = buildCustomizationTree(input({ skills: [skill('tdd', { ws: 'ws1' })], parts: [owned] }), WS);
+    expect(guideOf(items(tree, 'skill')[0])).toBeUndefined();
   });
 });

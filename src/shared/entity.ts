@@ -56,6 +56,8 @@ export interface Entity {
    */
   enabled: boolean;
   ext?: Record<string, unknown>;
+  /** Plugin and app entities only: the file as it sits on disk, shown by the read-only page. Never serialized. */
+  file?: { path: string; content: string };
 }
 
 export interface Skill extends Entity {

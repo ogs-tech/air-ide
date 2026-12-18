@@ -25,6 +25,7 @@ export function switcherGroupOf(kind: TabKind): (typeof GROUP_ORDER)[number] {
     case 'agent':
     case 'instruction':
     case 'mcp':
+    case 'detected':
       return 'Customizações';
     case 'terminal':
       return 'Terminais';

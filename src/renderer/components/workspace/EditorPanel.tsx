@@ -34,9 +34,7 @@ import type { EditableEntity } from '../../lib/customization-file/customization-
 
 export type { EditableEntity };
 
-export type PreviewSource =
-  | { kind: 'file'; path: string }
-  | { kind: 'entity'; body: string };
+export type PreviewSource = { kind: 'file'; path: string };
 
 function fileTitle(path: string): string {
   return path.split('/').pop() || path;
@@ -247,17 +245,7 @@ type PreviewSubjectProps = Extract<EditorPanelProps, { subject: 'preview' }>;
 function PreviewSubject({ source }: PreviewSubjectProps): React.ReactElement {
   return (
     <Box data-testid="editor-panel" sx={{ height: '100%', overflow: 'auto', px: 2, py: 2 }}>
-      {source.kind === 'entity' ? (
-        <MarkdownBody
-          mode="preview"
-          body={source.body}
-          onChangeBody={() => {}}
-          disabled
-          language="markdown"
-        />
-      ) : (
-        <FilePreviewBody path={source.path} />
-      )}
+      <FilePreviewBody path={source.path} />
     </Box>
   );
 }

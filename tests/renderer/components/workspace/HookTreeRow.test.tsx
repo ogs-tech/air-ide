@@ -18,12 +18,18 @@ beforeEach(() => {
 });
 
 describe('HookTreeRow', () => {
-  it('Editar opens the hook editor on an own hook', async () => {
+  it('a click opens the hook editor on an own hook', async () => {
     const item = itemOf(own);
     renderWithShell(<HookTreeRow item={item} />);
-    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
-    await userEvent.setup().click(await screen.findByTestId('row-context-menu-edit'));
+    await userEvent.setup().click(screen.getByTestId(rowId(item)));
     expect(await screen.findByTestId('hook-editor-dialog')).toBeInTheDocument();
+  });
+
+  it('a click does nothing on a plugin hook', async () => {
+    const item = itemOf({ ...own, source: { kind: 'plugin', pluginId: 'kit' } });
+    renderWithShell(<HookTreeRow item={item} />);
+    await userEvent.setup().click(screen.getByTestId(rowId(item)));
+    expect(screen.queryByTestId('hook-editor-dialog')).not.toBeInTheDocument();
   });
 
   it('Excluir hands the delete to the undo window, with no confirm dialog', async () => {
@@ -38,16 +44,17 @@ describe('HookTreeRow', () => {
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
     await userEvent.setup().click(await screen.findByTestId('row-context-menu-delete'));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: 'urn:hook:h1', message: '"fmt" excluído' }));
+    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: 'hook:h1', message: '"fmt" excluído' }));
     await requestDelete.mock.calls[0]![0].commit();
     await waitFor(() => expect(call).toHaveBeenCalledWith('hook.delete', { id: 'h1', scope: 'personal' }));
     confirmSpy.mockRestore();
   });
 
-  it('a disabled hook reads Desativado', () => {
+  it('a disabled hook is named desativado and offers Ativar', () => {
     const item = itemOf({ ...own, enabled: false }, { disabled: true });
     renderWithShell(<HookTreeRow item={item} />);
-    expect(screen.getByTestId(rowId(item))).toHaveTextContent('Desativado');
+    expect(screen.getByTestId(rowId(item))).toHaveAccessibleName('fmt, desativado');
+    expect(screen.getByRole('button', { name: 'Ativar' })).toBeInTheDocument();
   });
 
   it('imports a detected hook from its menu', async () => {

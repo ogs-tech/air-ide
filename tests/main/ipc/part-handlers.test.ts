@@ -7,10 +7,11 @@ const setup = () => {
     save: vi.fn(async () => 'saved'),
     usage: vi.fn(async () => 'usage'),
     rename: vi.fn(async () => 'renamed'),
-    delete: vi.fn(async () => undefined),
     mainPath: vi.fn(() => '/h/.air-ide/instructions/instructions.md'),
   };
-  return { service, handlers: buildPartHandlers(service as never) };
+  // Deleting goes through guidance, which takes the instruction line a guide added with the part.
+  const guidance = { delete: vi.fn(async () => undefined) };
+  return { service, guidance, handlers: buildPartHandlers(service as never, guidance as never) };
 };
 const level = { scope: 'workspace', folder: '/w/api' };
 
@@ -22,7 +23,7 @@ describe('instructionPart handlers', () => {
   });
 
   it('passes each method its parameters', async () => {
-    const { service, handlers } = setup();
+    const { service, guidance, handlers } = setup();
     await handlers['part.list']!(undefined);
     await handlers['part.save']!({ level, name: 'a', content: '', isCreate: true });
     await handlers['part.usage']!({ level: { scope: 'personal' }, name: 'a' });
@@ -32,7 +33,7 @@ describe('instructionPart handlers', () => {
     expect(service.save).toHaveBeenCalledWith({ level, owner, name: 'a', content: '', isCreate: true });
     expect(service.usage).toHaveBeenCalledWith({ level: { scope: 'personal' }, owner, name: 'a' });
     expect(service.rename).toHaveBeenCalledWith({ level, owner, name: 'a', newName: 'b', updateLinks: false });
-    expect(service.delete).toHaveBeenCalledWith({ level, owner, name: 'a' });
+    expect(guidance.delete).toHaveBeenCalledWith({ level, owner, name: 'a' });
     expect(service.list).toHaveBeenCalled();
   });
 

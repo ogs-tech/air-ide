@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Typography } from '@mui/material';
-import { TreeGroupRow } from './TreeGroup.js';
-import { PluginItems } from './PluginItems.js';
-import { RowLabel, rowTestId } from './RowBadgeSlot.js';
+import { CustomizationRow } from './CustomizationRow.js';
+import { RowLabel } from './RowBadgeSlot.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
 
 interface AppPluginTreeRowProps {
@@ -20,19 +19,20 @@ export function AppPluginTreeRow({ item, depth = 1, renderChild, forceOpen = fal
 
   return (
     <>
-      <TreeGroupRow
-        testId={rowTestId(item)}
+      <CustomizationRow
+        item={item}
         depth={depth}
         chevron={open ? 'expanded' : 'collapsed'}
-        onClick={() => setUserOpen((v) => !v)}
-        primary={<RowLabel item={item} />}
+        onOpen={() => setUserOpen((v) => !v)}
+        label={<RowLabel item={item} />}
+        menu={() => []}
         badge={
           <Typography component="span" sx={{ flexShrink: 0, fontSize: '0.75rem', color: 'text.secondary', whiteSpace: 'nowrap', mr: 0.5 }}>
             Do app
           </Typography>
         }
       />
-      <PluginItems pluginKey={item.name} items={item.entity.items} open={open} depth={depth} renderChild={renderChild} forceOpen={forceOpen} />
+      {open && item.entity.items.map((child) => renderChild(child, depth + 1))}
     </>
   );
 }

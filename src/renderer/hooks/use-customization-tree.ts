@@ -9,6 +9,7 @@ import { useParts } from './use-parts.js';
 import { useInstructionsList, usePersonalInstruction } from './use-instructions.js';
 import { useMcpList } from './use-mcp-list.js';
 import { usePluginList } from './use-plugins.js';
+import { entityTabId } from '../lib/customization-identity.js';
 import { buildCustomizationTree, type CustomizationTree, type TreeFilter } from '../lib/customization-tree.js';
 import type { ChannelId } from '../../shared/channel.js';
 import type { Agent, Skill } from '../../shared/entity.js';
@@ -19,8 +20,9 @@ const EMPTY: readonly never[] = [];
 /** `own` plus the plugin-provided entries of the `project` listing it lacks (by urn). */
 function withProjectPlugins<T extends Skill | Agent>(own: readonly T[] | undefined, project: readonly T[] | undefined): readonly T[] | undefined {
   if (project === undefined) return own;
-  const urns = new Set((own ?? []).map((e) => e.urn));
-  return [...(own ?? []), ...project.filter((e) => e.source.kind === 'plugin' && !urns.has(e.urn))];
+  // An own entity and a plugin's can share a urn; identity keeps both.
+  const listed = new Set((own ?? []).map(entityTabId));
+  return [...(own ?? []), ...project.filter((e) => e.source.kind === 'plugin' && !listed.has(entityTabId(e)))];
 }
 
 export interface UseCustomizationTreeOptions {

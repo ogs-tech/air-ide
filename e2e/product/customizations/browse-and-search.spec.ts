@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { expect, type AppSession } from '../../fixtures/app.js';
 import { activePage, launchCustomizationsApp, seedSkill } from '../../fixtures/customizations-app.js';
 
-// Journey: open a workspace and read the Customizações panel — own items first, Global's below (editable from here too) —
-// then narrow the list with the search box and clear it again.
+// Journey: open a workspace and read the Customizações panel — each type split by origin (Workspace, Global, De plugins),
+// Global's items editable from here too — then narrow the list with the search box and clear it again.
 
 let session: AppSession;
 
@@ -15,15 +15,14 @@ test.afterAll(async () => {
   await session?.close();
 });
 
-/** Expands the app's plugin and its skills. */
+/** Expands the app's plugin under Skills: its skills are listed only inside it. */
 const openAirSkills = async (): Promise<void> => {
   const { page } = session;
-  await page.getByTestId(/^tree-row-.*:urn:app-plugin:AIR$/).click();
-  await page.getByTestId('tree-plugin-kind-AIR-skill').click();
+  await page.getByTestId(/^tree-row-.*:urn:app-plugin:AIR:skill$/).click();
 };
 
 test.describe('Customizations › browse and search', () => {
-  test('The workspace lists its own items, Global stays collapsed below', async () => {
+  test('The workspace lists its own items, and Global’s beside them under their origin', async () => {
     const { page } = session;
     const panel = page.getByTestId('control-panel-customizations');
 
@@ -33,31 +32,24 @@ test.describe('Customizations › browse and search', () => {
     });
 
     await test.step('Workspace shows its instruction, skill and agent', async () => {
-      await expect(page.getByTestId('control-panel-section-local')).toBeVisible();
       await expect(page.getByTestId('workspace-instruction-row-acme-rules')).toBeVisible();
+      await expect(page.getByTestId('tree-origin-skill-workspace')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:agent:api-architect')).toBeVisible();
     });
 
-    await test.step('Global starts collapsed: its rows are not on screen', async () => {
-      await expect(page.getByTestId('control-panel-section-global')).toBeVisible();
-      await expect(page.getByTestId('tree-row-global::urn:skill:global-lint')).toBeHidden();
-    });
-
-    await test.step('expanding Global lists the personal skills, agent and instruction', async () => {
-      await page.getByTestId('control-panel-section-global').click();
-      await expect(page.getByTestId('personal-instruction-row')).toBeVisible();
+    await test.step('Global is listed beside it, under its own sub-header, with the instruction last', async () => {
+      await expect(page.getByTestId('tree-origin-skill-global')).toBeVisible();
       await expect(page.getByTestId('tree-row-global::urn:skill:global-lint')).toBeVisible();
       await expect(page.getByTestId('tree-row-global::urn:skill:release-notes')).toBeVisible();
       await expect(page.getByTestId('tree-row-global::urn:agent:global-reviewer')).toBeVisible();
-    });
-
-    await test.step('Global skills and agents offer no "create" — they are edited at Início', async () => {
+      await expect(page.getByTestId('personal-instruction-row')).toBeVisible();
+      await expect(page.getByTestId('personal-instruction-row')).toHaveText(/global\.md/);
     });
 
     await test.step('a Global skill opens editable right here, its path saying it is Global', async () => {
       await page.getByTestId('tree-row-global::urn:skill:global-lint').getByText('global-lint', { exact: true }).click();
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:global-lint')).toBeVisible();
+      await expect(page.getByTestId('workbench-tab-entity:personal:urn:skill:global-lint')).toBeVisible();
       await expect(activePage(page).getByText('Global', { exact: true })).toBeVisible();
       await expect(page.getByTestId('body-editor')).toBeVisible();
     });
@@ -77,7 +69,7 @@ test.describe('Customizations › browse and search', () => {
       await expect(shown).toHaveText(`1 de ${totalBefore}`);
     });
 
-    await test.step('by description, reaching into collapsed Global', async () => {
+    await test.step('by description, reaching into Global', async () => {
       await search.fill('release notes');
       await expect(page.getByTestId('tree-row-global::urn:skill:release-notes')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toBeHidden();
@@ -135,39 +127,39 @@ test.describe('Customizations › browse and search', () => {
     await expect(page.getByTestId('control-panel-count')).toHaveText(String(totalBefore));
   });
 
-  test('AIR, the app’s own plugin, sits under Global and its commit opens read-only beside the user’s own', async () => {
+  test('AIR, the app’s own plugin, sits under De plugins and its commit opens read-only beside the user’s own', async () => {
     const { page } = session;
     seedSkill(join(session.home, '.air-ide'), 'commit', 'My own commit skill', 'personal');
     await expect(page.getByTestId('tree-row-global::urn:skill:commit')).toBeVisible();
 
-    await test.step('AIR expands under Global', async () => {
+    await test.step('AIR expands under De plugins', async () => {
       await openAirSkills();
       await expect(page.getByTestId('tree-row-global::urn:skill:air:commit')).toBeVisible();
     });
 
     await test.step('its commit opens read-only, saying it ships with the app', async () => {
       await page.getByTestId('tree-row-global::urn:skill:air:commit').click();
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:air:commit')).toHaveAttribute('data-active', 'true');
-      await expect(activePage(page).getByTestId('read-only-notice')).toHaveText(/Esta skill vem com o app e é somente leitura\./);
+      await expect(page.getByTestId(/^workbench-tab-entity:plugin:.*:urn:skill:air:commit$/)).toHaveAttribute('data-active', 'true');
+      await expect(activePage(page).getByText('Somente leitura')).toBeVisible();
+      await expect(activePage(page).getByText('Plugin AIR')).toBeVisible();
       await expect(activePage(page).getByRole('button', { name: 'Salvar' })).toHaveCount(0);
     });
 
     await test.step('the user’s commit skill opens editable in another tab', async () => {
       await page.getByTestId('tree-row-global::urn:skill:commit').click();
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:commit')).toHaveAttribute('data-active', 'true');
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:air:commit')).toBeVisible();
-      await expect(activePage(page).getByTestId('read-only-notice')).toHaveCount(0);
+      await expect(page.getByTestId('workbench-tab-entity:personal:urn:skill:commit')).toHaveAttribute('data-active', 'true');
+      await expect(page.getByTestId(/^workbench-tab-entity:plugin:.*:urn:skill:air:commit$/)).toBeVisible();
+      await expect(activePage(page).getByText('Somente leitura')).toHaveCount(0);
       await expect(activePage(page).getByRole('button', { name: 'Salvar' })).toBeVisible();
     });
   });
 
-  test('At Início, AIR is listed under Plugins', async () => {
+  test('At Início, AIR is listed under De plugins', async () => {
     const { page } = session;
     await page.getByTestId('nav-home').click();
     // The panel rows of Início have their own keys: a `local` origin.
-    await expect(page.getByTestId('tree-row-local::urn:app-plugin:AIR')).toBeVisible();
-    await page.getByTestId('tree-row-local::urn:app-plugin:AIR').click();
-    await page.getByTestId('tree-plugin-kind-AIR-skill').click();
+    await expect(page.getByTestId('tree-row-local::urn:app-plugin:AIR:skill')).toBeVisible();
+    await page.getByTestId('tree-row-local::urn:app-plugin:AIR:skill').click();
     await expect(page.getByTestId('tree-row-local::urn:skill:air:instructions')).toBeVisible();
   });
 });

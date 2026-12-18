@@ -50,7 +50,7 @@ async function readPluginEntity(deps: EntityPluginDeps, spec: CollectSpec, ref: 
   const raw = await deps.fs.readFile(file);
   const source: EntitySource = { kind: 'plugin', pluginId: ref.pluginId, provenance: ref.provenance };
   const entity = parseEntityFile({ kind: spec.kind, name: ref.name, raw, source });
-  return spec.explicitOnly === true ? ({ ...entity, explicitOnly: true } as Entity) : entity;
+  return { ...entity, ...(spec.explicitOnly === true ? { explicitOnly: true } : {}), file: { path: file, content: raw } } as Entity;
 }
 
 /** Where each plugin-provided entity lives; shared by the lists and the Diagnósticos scan. */
@@ -87,15 +87,15 @@ export async function findUnreadablePluginEntities(
 }
 
 /**
- * Throws OperationNotAllowedForOriginError if a workspace entity of this
- * kind/name is actually provided (shadowed) by an installed plugin, making
- * save/delete illegal. No-op when provenance deps are not configured.
+ * Throws OperationNotAllowedForOriginError if the name is only provided by an
+ * installed plugin, making save/delete illegal. An own entity coexists with a
+ * plugin's of the same name, so `isOwn` passes. No-op without provenance deps.
  */
 export async function assertEntityNotPluginSourced(
   deps: EntityPluginDeps | undefined,
-  args: { kind: 'skill' | 'agent'; operation: 'save' | 'delete'; name: string; scope: Scope },
+  args: { kind: 'skill' | 'agent'; operation: 'save' | 'delete'; name: string; scope: Scope; isOwn: boolean },
 ): Promise<void> {
-  if (!deps) return;
+  if (!deps || args.isOwn) return;
   const map = await deps.provenance.forScope(args.scope);
   const pid = map.get(provenanceKey({ type: args.kind, name: args.name }));
   if (pid != null) {

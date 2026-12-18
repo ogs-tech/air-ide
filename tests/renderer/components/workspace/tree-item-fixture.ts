@@ -1,5 +1,6 @@
 import type { TreeEntity, TreeItem, TreeOrigin } from '../../../../src/renderer/lib/customization-tree.js';
 import type { ChannelId } from '../../../../src/shared/channel.js';
+import type { Part } from '../../../../src/shared/parts.js';
 import type { ItemStatus } from '../../../../src/shared/customization-status.js';
 
 /** A tree row as the model builds it, for rendering one row component on its own. */
@@ -16,6 +17,7 @@ export function treeItem(
     disabled?: boolean;
     status?: ItemStatus;
     folderAlias?: string;
+    guide?: Part;
   },
 ): TreeItem {
   const origin = opts.origin ?? 'local';
@@ -36,6 +38,7 @@ export function treeItem(
     ...(opts.folderAlias !== undefined ? { folderAlias: opts.folderAlias } : {}),
     ...(status !== undefined ? { status } : {}),
     entity,
+    ...(opts.guide !== undefined ? { guide: opts.guide } : {}),
   };
 }
 

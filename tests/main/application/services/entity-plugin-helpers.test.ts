@@ -29,6 +29,12 @@ describe('collectPluginEntities', () => {
     expect(skills[0]?.urn).toBe('urn:skill:demo');
     expect(skills[0]?.source).toEqual({ kind: 'plugin', pluginId: 'p1', provenance: 'workspace-managed' });
   });
+
+  it('keeps the plugin file path and raw content', async () => {
+    const [entity] = await collectPluginEntities(makeDeps(), { kind: 'skill', relPath: (n) => `skills/${n}/SKILL.md` }, 'personal');
+    expect(entity?.file).toEqual({ path: '/plugins/p1/skills/demo/SKILL.md', content: SKILL_MD });
+    expect(entity?.ext ?? {}).not.toHaveProperty('path');
+  });
 });
 
 describe('collectPluginEntities with plugin commands', () => {
@@ -74,13 +80,13 @@ describe('assertEntityNotPluginSourced', () => {
   it('throws when the name is owned by a plugin', async () => {
     const deps = makeDeps();
     await expect(
-      assertEntityNotPluginSourced(deps, { kind: 'skill', operation: 'save', name: 'demo', scope: 'personal' }),
+      assertEntityNotPluginSourced(deps, { kind: 'skill', operation: 'save', name: 'demo', scope: 'personal', isOwn: false }),
     ).rejects.toMatchObject({ kind: 'validation' });
   });
 
   it('is a no-op when deps are absent', async () => {
     await expect(
-      assertEntityNotPluginSourced(undefined, { kind: 'skill', operation: 'save', name: 'x', scope: 'personal' }),
+      assertEntityNotPluginSourced(undefined, { kind: 'skill', operation: 'save', name: 'x', scope: 'personal', isOwn: false }),
     ).resolves.toBeUndefined();
   });
 });

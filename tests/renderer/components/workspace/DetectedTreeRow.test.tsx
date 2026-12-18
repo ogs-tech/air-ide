@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DetectedTreeRow } from '../../../../src/renderer/components/workspace/DetectedTreeRow.js';
@@ -20,7 +20,7 @@ beforeEach(() => {
 describe('DetectedTreeRow', () => {
   it('recedes in place with no tag, and imports from the first item of its menu', async () => {
     const item = itemOf(detected());
-    renderWithShell(<DetectedTreeRow item={item} />);
+    renderWithShell(<DetectedTreeRow item={item} onImported={vi.fn()} />);
     const row = screen.getByTestId(rowId(item));
     expect(row).toHaveTextContent(/^big$/);
     fireEvent.contextMenu(row);
@@ -32,10 +32,35 @@ describe('DetectedTreeRow', () => {
 
   it('a non-importable item has no menu and says why', () => {
     const item = itemOf(detected({ importable: false, reason: 'symlink' }));
-    renderWithShell(<DetectedTreeRow item={item} />);
+    renderWithShell(<DetectedTreeRow item={item} onImported={vi.fn()} />);
     const row = screen.getByTestId(rowId(item));
     expect(screen.getByTestId('row-tag-unimportable')).toHaveTextContent('symlink');
     fireEvent.contextMenu(row);
     expect(screen.queryByTestId('row-context-menu-import')).not.toBeInTheDocument();
+  });
+
+  const importFromMenu = async (item: ReturnType<typeof itemOf>): Promise<void> => {
+    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-import'));
+  };
+
+  it.each(['skill', 'agent'] as const)('opens the imported %s', async (kind) => {
+    const entity = { kind, name: 'big', urn: `urn:${kind}:big` };
+    call.mockImplementation(async (method: string) => ok(method === 'detected.import' ? { entity, syncReport: [] } : undefined));
+    const onImported = vi.fn();
+    const item = itemOf(detected({ kind }));
+    renderWithShell(<DetectedTreeRow item={item} onImported={onImported} />);
+    await importFromMenu(item);
+    await waitFor(() => expect(onImported).toHaveBeenCalledExactlyOnceWith(entity));
+  });
+
+  it('a failed import says so and opens nothing', async () => {
+    call.mockImplementation(async () => ({ ok: false, error: { kind: 'validation', message: 'Não deu' } }));
+    const onImported = vi.fn();
+    const item = itemOf(detected());
+    renderWithShell(<DetectedTreeRow item={item} onImported={onImported} />);
+    await importFromMenu(item);
+    expect(await screen.findByText('Não deu')).toBeInTheDocument();
+    expect(onImported).not.toHaveBeenCalled();
   });
 });

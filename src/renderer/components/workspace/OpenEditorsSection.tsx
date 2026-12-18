@@ -19,7 +19,8 @@ interface OpenEditorsSectionProps {
  * long strip never hides one. Pinned at the top of the Explorer; the mirror of
  * the Terminais section at its bottom.
  */
-export function OpenEditorsSection({ tabs, activeTabId, onSelect, onCloseAll }: OpenEditorsSectionProps): React.ReactElement {
+export function OpenEditorsSection({ tabs: all, activeTabId, onSelect, onCloseAll }: OpenEditorsSectionProps): React.ReactElement {
+  const tabs = all.filter((tab) => tab.concealed !== true);
   const [expanded, setExpanded] = useState(true);
 
   return (

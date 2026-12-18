@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Box, Divider, Menu, MenuItem } from '@mui/material';
-import { TreeGroupRow } from './TreeGroup.js';
-import { PluginItems } from './PluginItems.js';
-import { RowLabel, RowSignal, rowMuted, rowTestId } from './RowBadgeSlot.js';
+import { Box } from '@mui/material';
+import { Info, Power, RefreshCw, ScrollText, Trash2, Upload } from 'lucide-react';
+import { itemIdentity, mcpTabId } from '../../lib/customization-identity.js';
+import { CustomizationRow } from './CustomizationRow.js';
+import type { RowContextMenuAction } from './RowContextMenu.js';
+import { GuideTag, RowLabel, RowSignal } from './RowBadgeSlot.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import {
   pluginsQueryKey,
@@ -42,18 +44,19 @@ function canUpdate(plugin: PluginListItemIpc): boolean {
 interface PluginTreeRowProps {
   item: TreeItem;
   depth?: number;
-  /** Renders one item the plugin ships (a skill, agent, MCP server or hook row) one level deeper. */
+  /** Renders one item the plugin ships of this row's type, one level deeper. */
   renderChild?: (child: TreeItem, depth: number) => React.ReactNode;
   /** Keeps the plugin open regardless of the user's choice (an active search or chip shows its matches). */
   forceOpen?: boolean;
+  /** "Adicionar instruções" / "Abrir instruções" for the plugin. */
+  onGuide?: (item: TreeItem) => void;
 }
 
 /**
  * One plugin as a closed folder: name and version, then only what needs attention — the error mark when something it
  * ships fails. A disabled plugin reads muted. Pulling it again (Atualizar) is its menu's first item, not a channel
- * signal: an update belongs to the plugin, not to a channel. Clicking it lists what it ships underneath, one collapsible sub-header per kind (closed until clicked, open while a
- * search or chip forces the plugin open) — those items are listed only here,
- * never in the kind groups. Menu: (Atualizar) · Ativar/Desativar · (Publicar) · Remover; read-only, with the reason, for a plugin
+ * signal: an update belongs to the plugin, not to a channel. Clicking it lists what it ships of the type it is listed
+ * under (closed until clicked, open while a search or chip forces it) — those items are listed only here. Menu: (Atualizar) · Ativar/Desativar · (Publicar) · Remover; read-only, with the reason, for a plugin
  * only Claude installed.
  */
 export function PluginTreeRow({
@@ -61,13 +64,13 @@ export function PluginTreeRow({
   depth = 1,
   renderChild,
   forceOpen = false,
+  onGuide,
 }: PluginTreeRowProps): React.ReactElement | null {
   const qc = useQueryClient();
   const toggle = useTogglePlugin();
   const update = useUpdatePlugin();
   const remove = useRemovePlugin();
   const requestDelete = useRequestDelete();
-  const [menuAt, setMenuAt] = useState<{ top: number; left: number } | null>(null);
   const [publishing, setPublishing] = useState<PublishState | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [userOpen, setUserOpen] = useState(false);
@@ -77,13 +80,12 @@ export function PluginTreeRow({
   const expandable = children.length > 0;
   const open = expandable && (forceOpen || userOpen);
 
-  const closeMenu = (): void => setMenuAt(null);
   const onError = (err: unknown): void =>
     setToast({ variant: 'error', message: errorMessage(err) });
   const handleRemove = (): void => {
-    closeMenu();
     requestDelete({
-      key: item.urn,
+      key: itemIdentity(item),
+      closes: [`entity:plugin:${plugin.id}:`, ...children.flatMap((c) => (c.entity.kind === 'mcp' ? [mcpTabId(c.entity.value.id)] : []))],
       message: `Plugin "${plugin.id}" removido`,
       commit: () => remove.mutateAsync({ id: plugin.id, scope: plugin.scope }),
     });
@@ -95,7 +97,6 @@ export function PluginTreeRow({
   };
 
   const handleUpdate = (): void => {
-    closeMenu();
     update.mutate(
       { id: plugin.id, scope: plugin.scope },
       {
@@ -106,20 +107,55 @@ export function PluginTreeRow({
     );
   };
   const claudeOnly = plugin.installedBy === 'claude';
+  const actions = (): RowContextMenuAction[] => {
+    // Claude's own: nothing here manages it, so the menu only says where to.
+    const guide: RowContextMenuAction[] = onGuide
+      ? [{ key: 'instructions', label: item.guide ? 'Abrir instruções' : 'Adicionar instruções', glyph: ScrollText, onSelect: () => onGuide(item) }]
+      : [];
+    if (claudeOnly) return [{ key: 'claude-note', label: 'Instalado pelo Claude Code. Gerencie com /plugin.', glyph: Info, onSelect: () => undefined }, ...guide];
+    return [
+      ...(canUpdate(plugin)
+        ? [{ key: 'update', label: update.isPending ? 'Atualizando…' : 'Atualizar', glyph: RefreshCw, emphasis: true, onSelect: handleUpdate }]
+        : []),
+      ...(plugin.origin === 'owned'
+        ? [
+            {
+              key: 'publish',
+              label: 'Publicar',
+              glyph: Upload,
+              onSelect: () =>
+                setPublishing({
+                  pluginId: plugin.id,
+                  scope: plugin.scope,
+                  hasPublishInfo: Boolean(plugin.publishInfo),
+                  ...(plugin.publishInfo?.lastPublishedVersion ? { currentVersion: plugin.publishInfo.lastPublishedVersion } : {}),
+                }),
+            },
+          ]
+        : []),
+      ...guide,
+      {
+        key: 'toggle',
+        label: plugin.enabled ? 'Desativar plugin' : 'Ativar plugin',
+        glyph: Power,
+        onSelect: () => toggle.mutate({ id: plugin.id, scope: plugin.scope, enabled: !plugin.enabled }, { onError }),
+      },
+      { key: 'remove', label: 'Remover plugin', glyph: Trash2, danger: true, onSelect: handleRemove },
+    ];
+  };
   return (
     <>
-      <TreeGroupRow
-        testId={rowTestId(item)}
+      <CustomizationRow
+        item={item}
         depth={depth}
-        muted={rowMuted(item)}
         {...(expandable
           ? {
               chevron: open ? ('expanded' as const) : ('collapsed' as const),
-              onClick: () => setUserOpen((v) => !v),
+              onOpen: () => setUserOpen((v) => !v),
             }
           : // Nothing to list: keep the chevron's column so it lines up with the plugins that expand.
             { chevron: 'spacer' as const })}
-        primary={
+        label={
           <>
             <RowLabel item={item} />
             {plugin.version !== undefined && (
@@ -133,78 +169,17 @@ export function PluginTreeRow({
             )}
           </>
         }
+        menu={actions}
+        {...(claudeOnly ? {} : { onActivate: () => toggle.mutate({ id: plugin.id, scope: plugin.scope, enabled: true }, { onError }) })}
         // Errors of what it provides roll up here.
-        badge={<RowSignal item={item} relatedUrns={children.map((c) => c.urn)} />}
-        onContextMenu={(e: React.MouseEvent) => {
-          e.preventDefault();
-          // The hover `⋯` opens this too; its click must not also toggle the row.
-          e.stopPropagation();
-          setMenuAt({ top: e.clientY, left: e.clientX });
-        }}
+        badge={
+          <>
+            {onGuide && item.guide && <GuideTag onOpen={() => onGuide(item)} />}
+            <RowSignal item={item} relatedUrns={children.map((c) => c.urn)} />
+          </>
+        }
       />
-      {renderChild && (
-        <PluginItems pluginKey={plugin.id} items={children} open={open} depth={depth} renderChild={renderChild} forceOpen={forceOpen} />
-      )}
-
-      <Menu
-        anchorReference="anchorPosition"
-        {...(menuAt ? { anchorPosition: menuAt } : {})}
-        open={menuAt !== null}
-        onClose={closeMenu}
-      >
-        {canUpdate(plugin) && (
-          <MenuItem data-testid={`tree-plugin-update-${plugin.id}`} disabled={update.isPending} onClick={handleUpdate} sx={{ fontWeight: 600 }}>
-            {update.isPending ? 'Atualizando…' : 'Atualizar'}
-          </MenuItem>
-        )}
-        {canUpdate(plugin) && <Divider />}
-        {claudeOnly && (
-          <MenuItem
-            disabled
-            data-testid={`tree-plugin-claude-note-${plugin.id}`}
-            sx={{ fontSize: '0.75rem', whiteSpace: 'normal', maxWidth: 240 }}
-          >
-            Instalado pelo Claude Code. Gerencie com /plugin.
-          </MenuItem>
-        )}
-        <MenuItem
-          data-testid={`tree-plugin-toggle-${plugin.id}`}
-          disabled={claudeOnly}
-          onClick={() => {
-            closeMenu();
-            toggle.mutate(
-              { id: plugin.id, scope: plugin.scope, enabled: !plugin.enabled },
-              { onError },
-            );
-          }}
-        >
-          {plugin.enabled ? 'Desativar' : 'Ativar'}
-        </MenuItem>
-        {plugin.origin === 'owned' && (
-          <MenuItem
-            onClick={() => {
-              closeMenu();
-              setPublishing({
-                pluginId: plugin.id,
-                scope: plugin.scope,
-                hasPublishInfo: Boolean(plugin.publishInfo),
-                ...(plugin.publishInfo?.lastPublishedVersion
-                  ? { currentVersion: plugin.publishInfo.lastPublishedVersion }
-                  : {}),
-              });
-            }}
-          >
-            Publicar
-          </MenuItem>
-        )}
-        <MenuItem
-          data-testid={`tree-plugin-remove-${plugin.id}`}
-          disabled={claudeOnly}
-          onClick={handleRemove}
-        >
-          Remover
-        </MenuItem>
-      </Menu>
+      {open && renderChild && children.map((child) => renderChild(child, depth + 1))}
 
       {publishing && (
         <PublishPluginDialog

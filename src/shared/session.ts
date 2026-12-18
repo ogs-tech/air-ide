@@ -1,3 +1,4 @@
+import type { SessionSkill } from './app-skills.js';
 import type { ChannelId } from './channel.js';
 import type { PendingReview } from './review.js';
 import type { SessionMetrics } from './session-metrics.js';
@@ -80,6 +81,8 @@ export interface CommitDraft {
 
 export interface SessionSnapshot {
   commitDraft?: CommitDraft;
+  /** The app skill the session was started with (`session.spawn` `skill`); absent for a session of the user's own. */
+  appSkill?: SessionSkill;
   sessionId: string;
   /** The harness whose CLI runs this session. */
   harness: ChannelId;

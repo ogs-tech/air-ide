@@ -31,8 +31,11 @@ export class AgentService {
       PLUGIN_AGENT_SPEC,
       scope,
     )) as Agent[];
-    const urns = new Set(workspace.map((a) => a.urn));
-    return [...workspace, ...plugin.filter((a) => !urns.has(a.urn))];
+    return [...workspace, ...plugin];
+  }
+
+  private async hasOwn(name: string): Promise<boolean> {
+    return (await this.base.list('agent')).some((a) => a.name === name);
   }
 
   async get(id: AgentId): Promise<Agent> {
@@ -55,6 +58,7 @@ export class AgentService {
       operation: 'save',
       name: input.agent.name,
       scope: input.scope ?? 'personal',
+      isOwn: input.isCreate === true || (await this.hasOwn(input.agent.name)),
     });
     const result = await this.base.save({
       entity: { ...input.agent, source: WORKSPACE_SOURCE },
@@ -72,6 +76,7 @@ export class AgentService {
       operation: 'delete',
       name: input.id,
       scope: input.scope ?? 'personal',
+      isOwn: await this.hasOwn(input.id),
     });
     return this.base.delete({ urn: entityUrn('agent', input.id), removeSymlinks: input.removeSymlinks });
   }

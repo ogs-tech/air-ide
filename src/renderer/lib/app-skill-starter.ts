@@ -5,7 +5,8 @@ import type { SessionAnchor } from '../../shared/session.js';
 
 export type AppSkillRequest =
   | { name: 'commit'; folder?: string }
-  | { name: 'instructions'; level?: PartLevel };
+  /** `file`: the part to edit (its `absPath`); without it, the level's main instruction file. */
+  | { name: 'instructions'; level?: PartLevel; file?: string };
 
 let starter: ((request: AppSkillRequest) => void) | null = null;
 

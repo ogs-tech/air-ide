@@ -161,7 +161,7 @@ describe('SkillService — provenance merging', () => {
     }
   });
 
-  it('list prefers workspace when name collides with a plugin-provided skill', async () => {
+  it('list keeps a workspace skill and a plugin skill of the same name', async () => {
     const { repo, cache, fs, skills } = setup();
     await repo.save(skill('foo', 'workspace'));
     const pid = pluginId('superpowers');
@@ -180,8 +180,7 @@ describe('SkillService — provenance merging', () => {
     await fs.writeFile(`${cache.pluginDir('personal', pid)}/skills/foo/SKILL.md`, skillFile('foo'));
 
     const list = await skills.list('personal');
-    expect(list).toHaveLength(1);
-    expect(list[0]!.source.kind).toBe('workspace');
+    expect(list.map((e) => e.source.kind)).toEqual(['workspace', 'plugin']);
     expect((list[0] as Skill).content).toBe('workspace');
   });
 

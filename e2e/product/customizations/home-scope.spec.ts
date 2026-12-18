@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 import { expect } from '../../fixtures/app.js';
 import { activePage, launchCustomizationsApp, type CustomizationsApp } from '../../fixtures/customizations-app.js';
 
-// Journey: Global's items sit in their own section inside a workspace but are the main list at Início — and the panel follows
+// Journey: Global's items sit under their own origin inside a workspace and are the main list at Início — and the panel follows
 // the scope switch both ways (Início ↔ workspace) without leaking one scope's rows into the other.
 
 let session: CustomizationsApp;
@@ -15,13 +15,14 @@ test.afterAll(async () => {
 });
 
 test.describe('Customizations › scope switch', () => {
-  test('Início shows Global as editable, with no Workspace section; coming back restores the workspace', async () => {
+  test('Início shows Global as editable, with no Workspace origin; coming back restores the workspace', async () => {
     const { page } = session;
 
-    await test.step('inside the workspace, Workspace and Global sections both exist', async () => {
-      await expect(page.getByTestId('control-panel-section-local')).toBeVisible();
-      await expect(page.getByTestId('control-panel-section-global')).toBeVisible();
+    await test.step('inside the workspace, Workspace and Global are both listed, each under its origin', async () => {
+      await expect(page.getByTestId('tree-origin-skill-workspace')).toBeVisible();
+      await expect(page.getByTestId('tree-origin-skill-global')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toBeVisible();
+      await expect(page.getByTestId('tree-row-global::urn:skill:global-lint')).toBeVisible();
     });
 
     await test.step('going to Início drops the workspace rows and lists Global as the main list', async () => {
@@ -31,13 +32,12 @@ test.describe('Customizations › scope switch', () => {
       await expect(page.getByTestId('tree-row-local::urn:agent:global-reviewer')).toBeVisible();
       await expect(page.getByTestId('personal-instruction-row')).toBeVisible();
       await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toHaveCount(0);
-      await expect(page.getByTestId('control-panel-section-local')).toHaveCount(0);
-      await expect(page.getByTestId('control-panel-section-global')).toHaveCount(0);
+      await expect(page.getByTestId('tree-origin-skill-workspace')).toHaveCount(0);
     });
 
     await test.step('a Global skill opens editable at Início, its path saying it is Global', async () => {
       await page.getByTestId('tree-row-local::urn:skill:global-lint').getByText('global-lint', { exact: true }).click();
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:global-lint')).toBeVisible();
+      await expect(page.getByTestId('workbench-tab-entity:personal:urn:skill:global-lint')).toBeVisible();
       await expect(activePage(page).getByText('Global', { exact: true })).toBeVisible();
       await expect(activePage(page).getByRole('button', { name: 'Este workspace' })).toHaveCount(0);
     });
@@ -55,7 +55,7 @@ test.describe('Customizations › scope switch', () => {
       await page.locator('[data-testid^="workspace-list-row-"]').first().click();
       await expect(page.getByTestId('tree-row-local::urn:skill:deploy-checklist')).toBeVisible();
       await expect(page.getByTestId('control-panel-search')).toHaveValue('');
-      await expect(page.getByTestId('tree-row-local::urn:skill:global-lint')).toHaveCount(0); // Global's rows live in the Global section here
+      await expect(page.getByTestId('tree-row-local::urn:skill:global-lint')).toHaveCount(0); // here Global's rows carry their own origin
     });
   });
 

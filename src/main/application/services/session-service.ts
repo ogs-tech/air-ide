@@ -373,6 +373,13 @@ export class SessionService {
     if (skill && (anchor.kind === 'entity' || (harness !== 'claude' && harness !== 'cursor'))) {
       throw new DomainError('validation', 'A skill can only start a new Claude or Cursor session', { harness, skill: skill.name });
     }
+    // One session edits a file's instructions at a time: asking again focuses it (an ended one does not count).
+    if (skill?.name === 'instructions' && skill.args !== undefined) {
+      const open = [...this.sessions.values()].find(
+        (s) => s.status === 'running' && s.appSkill?.name === 'instructions' && s.appSkill.args === skill.args,
+      );
+      if (open) return this.withOutput(open);
+    }
     if (anchor.kind !== 'entity') return this.launch(randomUUID(), anchor, harness, skill ? { skill } : {});
 
     const sessionId = sessionAnchorKey(anchor);
@@ -537,6 +544,7 @@ export class SessionService {
       browserEnabled: previous?.browserEnabled ?? false,
     };
     this.setReviewState(session, reviewEnabled);
+    if (skill) session.appSkill = skill;
     if (skill?.name === 'commit' && skill.background) session.commitDraft = { background: true, state: 'generating' };
     this.sessions.set(sessionId, session);
     this.startActivity(session);

@@ -63,7 +63,7 @@ test.describe('Customizations › create and edit', () => {
       expect(body).toContain('name: db-migrations');
       expect(body).toContain('description: Write safe database migrations');
       expect(body).toContain('scopeId: acme');
-      await expect(page.getByTestId('workbench-tab-entity:urn:skill:db-migrations')).toContainText('db-migrations');
+      await expect(page.getByTestId('workbench-tab-entity:workspace:urn:skill:db-migrations')).toContainText('db-migrations');
       await expect(activePage(page).getByTestId('page-status')).toHaveText('Salvo');
     });
 
@@ -82,17 +82,18 @@ test.describe('Customizations › create and edit', () => {
   test('Opening a workspace skill and changing its description saves to disk', async () => {
     const { page, app, acmeData } = session;
     await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByText('deploy-checklist', { exact: true }).click();
-    const tab = page.getByTestId('workbench-tab-entity:urn:skill:deploy-checklist');
+    const tab = page.getByTestId('workbench-tab-entity:workspace:urn:skill:deploy-checklist');
     await expect(tab).toBeVisible();
     await expect(activePage(page).getByText('Este workspace')).toBeVisible();
     await expect(activePage(page).getByText('Instructions for deploy-checklist.')).toBeVisible();
 
-    await test.step('Editar stays on the file; changing it marks the tab dirty', async () => {
+    await test.step('the row has no Editar: the click already opened the file; changing it marks the tab dirty', async () => {
       await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Editar' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Editar' })).toHaveCount(0);
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await setKey(page, 'description', 'Steps to ship acme-api safely');
-      await expect(page.getByTestId('workbench-tab-dirty-entity:urn:skill:deploy-checklist')).toBeVisible();
+      await expect(page.getByTestId('workbench-tab-dirty-entity:workspace:urn:skill:deploy-checklist')).toBeVisible();
     });
 
     await test.step('saving rewrites the file and clears the dirty mark', async () => {
@@ -101,7 +102,7 @@ test.describe('Customizations › create and edit', () => {
       await expect
         .poll(() => readFileSync(file, 'utf8').includes('Steps to ship acme-api safely'))
         .toBe(true);
-      await expect(page.getByTestId('workbench-tab-dirty-entity:urn:skill:deploy-checklist')).toHaveCount(0);
+      await expect(page.getByTestId('workbench-tab-dirty-entity:workspace:urn:skill:deploy-checklist')).toHaveCount(0);
     });
   });
 

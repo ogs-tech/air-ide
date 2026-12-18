@@ -9,12 +9,17 @@ Skills, agents, instructions, MCP servers, hooks and plugins: one source of trut
 
 The app keeps the canonical copy and links it into each harness (`~/.claude/`, `~/.cursor/`, `<repo>/.claude/`, …). See [Harnesses](../channels/index.md) for how that works.
 
-Every kind follows one lifecycle, with the same words on every row's menu: **Visualizar · Editar · Desativar/Ativar ·
-Excluir · Importar · Instalar por cima**. A verb a row can't do is not shown. **Desativar** keeps the item but
-takes it out of every channel (the row reads *Desativado*); **Excluir** hides the row at once and deletes
-it when the toast's **Desfazer** window (6 s) ends. A plugin's items are read-only and offer only
-**Visualizar**. Global's items inside a workspace are edited right there, like the workspace's own — the editor notes
-that the change reaches every workspace.
+Every kind follows one lifecycle, with the same words on every row's menu: **Desativar/Ativar · Excluir · Importar ·
+Instalar por cima**. Clicking a row opens it; there is no separate "view" or "edit" verb. A verb a row can't do is not
+shown. **Desativar** keeps the item but takes it out of every channel (the row's name reads quieter and sorts last);
+**Excluir** hides the row and closes its tab at once, and deletes it when the toast's **Desfazer** window (6 s) ends.
+A plugin's skills and agents open the same page, read-only (*Somente leitura*); **Copiar para editar** makes an
+editable Global copy. Global's items inside a workspace are edited right there, like the workspace's own — the editor
+notes that the change reaches every workspace.
+
+A page and the list never disagree: one item has one tab, the row of the tab on screen is highlighted, turning an item
+off in the list moves the page's **Ativa** switch (keeping what you typed), and a file that changes on disk reloads an
+open page — or, with unsaved text, asks **Recarregar** or **Manter o meu**.
 
 The app decides which channel gets what: Cursor reads Claude's skills, agents and hooks on its own, so while Claude
 is on the app writes them only to Claude, and the editor's **Sincronização** says *Cursor — lê o mesmo arquivo do
@@ -22,6 +27,6 @@ Claude*. Turn that off in Config › Canais › Cursor (*O Cursor importa as con
 its own copies. Instructions and MCP servers always get Cursor's own copy.
 
 - [Create skills, slash-commands and agents](how-to/create-skills-and-agents.md) — including the Customizações tree.
-- [Write instructions](how-to/write-instructions.md) — personal, per-workspace and per-folder; reply language.
+- [Write instructions](how-to/write-instructions.md) — personal, per-workspace and per-folder; reply language; instructions for a skill, agent or plugin.
 - [Configure MCP servers and hooks](how-to/configure-mcp-servers-and-hooks.md)
 - [Install plugins and marketplaces](how-to/install-plugins-and-marketplaces.md) — Starter Pack, marketplaces, Git URLs, publishing.

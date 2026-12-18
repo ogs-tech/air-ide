@@ -1,3 +1,4 @@
+import * as areaStore from '../../../../src/renderer/lib/workspace-area-store.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,12 +27,13 @@ describe('McpTreeRow', () => {
     await waitFor(() => expect(call).toHaveBeenCalledWith('entity.setEnabled', { urn: 'urn:mcp:github', enabled: false }));
   });
 
-  it('a disabled server reads Desativado and offers Ativar', async () => {
+  it('a disabled server is named desativado and offers Ativar', async () => {
     const item = itemOf({ ...own, enabled: false }, { disabled: true });
     renderWithShell(<McpTreeRow item={item} />);
-    expect(screen.getByTestId(rowId(item))).toHaveTextContent('Desativado');
+    expect(screen.getByTestId(rowId(item))).toHaveAccessibleName('github, desativado');
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
     expect(await screen.findByTestId('row-context-menu-toggle')).toHaveTextContent('Ativar');
+    expect(screen.queryByTestId('row-context-menu-edit')).not.toBeInTheDocument();
   });
 
   it('says where a same-named server is configured only when asked', () => {
@@ -87,6 +89,34 @@ describe('McpTreeRow', () => {
     expect(opened).toEqual(['c1', 'c1']);
     expect(call).not.toHaveBeenCalledWith('mcp.authenticate', expect.anything());
     registerMcpOpener(null);
+  });
+});
+
+describe('McpTreeRow: Importar', () => {
+  const found = itemOf({ ...own, id: 'd1', scope: 'detected', source: { kind: 'detected', detectedId: 'det-1', harness: 'cursor', importable: true } }, { origin: 'detected' });
+  const imported: McpServer = { ...own, id: 's9' };
+
+  it('opens the imported server page', async () => {
+    call.mockImplementation(async (method: string) => ok(method === 'mcp.list' ? [imported] : undefined));
+    const open = vi.spyOn(areaStore, 'openMcpPage');
+    renderWithShell(<McpTreeRow item={found} />);
+    fireEvent.contextMenu(screen.getByTestId(rowId(found)));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-import'));
+    await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(imported));
+    open.mockRestore();
+  });
+
+  it('a failed import opens nothing', async () => {
+    call.mockImplementation(async (method: string) =>
+      method === 'detected.import' ? { ok: false, error: { kind: 'validation', message: 'Não deu' } } : ok(undefined),
+    );
+    const open = vi.spyOn(areaStore, 'openMcpPage');
+    renderWithShell(<McpTreeRow item={found} />);
+    fireEvent.contextMenu(screen.getByTestId(rowId(found)));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-import'));
+    expect(await screen.findByText('Não deu')).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
   });
 });
 

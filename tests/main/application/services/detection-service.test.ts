@@ -141,6 +141,9 @@ describe('DetectionService — instructions', () => {
       'workspace:cursor:style.mdc',
     ]);
     expect(list.find((d) => d.scope === 'personal')).toMatchObject({ name: 'default', importable: true });
+    // Opening the file shows its text, whatever the harness wrote.
+    expect(list.find((d) => d.scope === 'personal')?.preview).toEqual({ file: 'AGENTS.md', content: '# mine' });
+    expect(list.find((d) => d.preview['file'] === 'style.mdc')?.preview['content']).toBe('---\nalwaysApply: true\n---\nUse tabs');
     // Single-folder workspace: the workspace-wide level, so no folder.
     expect(list.find((d) => d.scope === 'workspace')?.folder).toBeUndefined();
   });

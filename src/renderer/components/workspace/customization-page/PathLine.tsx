@@ -10,10 +10,11 @@ interface PathLineProps {
   onScopeChange?: ((scope: Scope) => void) | undefined;
   /** Names where the file comes from when it is not a scope (the app's plugin). */
   origin?: string | undefined;
+  readOnly?: boolean | undefined;
 }
 
 /** Where the file lives: the scope, then the path. */
-export function PathLine({ scope, path, onScopeChange, origin }: PathLineProps): React.ReactElement {
+export function PathLine({ scope, path, onScopeChange, origin, readOnly }: PathLineProps): React.ReactElement {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
       {onScopeChange ? (
@@ -23,6 +24,11 @@ export function PathLine({ scope, path, onScopeChange, origin }: PathLineProps):
         </ToggleButtonGroup>
       ) : (
         <Chip size="small" variant="outlined" label={origin ?? SCOPE_LABEL[scope]} />
+      )}
+      {readOnly && (
+        <Typography component="span" sx={{ fontSize: '0.75rem', color: 'text.secondary', flexShrink: 0 }}>
+          Somente leitura
+        </Typography>
       )}
       <Typography
         component="span"

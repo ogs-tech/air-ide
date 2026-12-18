@@ -1554,6 +1554,49 @@ describe('SessionService agent plugin and review', () => {
     expect(claudeSession.writes).toEqual([]);
   });
 
+  it('records the skill a session was started with', async () => {
+    const { service } = setup({ bridge: new FakeAgentBridge() });
+    const session = await service.spawn(workspaceAnchor, 'claude', { name: 'instructions', args: '/h/.air-ide/instructions/instructions.md' });
+    expect(session.appSkill).toEqual({ name: 'instructions', args: '/h/.air-ide/instructions/instructions.md' });
+    expect((await service.spawn(workspaceAnchor)).appSkill).toBeUndefined();
+  });
+
+  describe('the instructions skill on one file', () => {
+    const skill = (file: string) => ({ name: 'instructions' as const, args: file });
+
+    it('focuses the running session of that file instead of spawning another', async () => {
+      const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+      const first = await service.spawn(workspaceAnchor, 'claude', skill('/w/.air-ide/instructions/instructions.md'));
+      const again = await service.spawn(workspaceAnchor, 'claude', skill('/w/.air-ide/instructions/instructions.md'));
+      expect(again.sessionId).toBe(first.sessionId);
+      expect(claudeSession.spawnCalls).toHaveLength(1);
+    });
+
+    it('spawns again once that session has exited', async () => {
+      const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+      const first = await service.spawn(workspaceAnchor, 'claude', skill('/w/a.md'));
+      claudeSession.simulateExit(first.sessionId, 0);
+      const again = await service.spawn(workspaceAnchor, 'claude', skill('/w/a.md'));
+      expect(again.sessionId).not.toBe(first.sessionId);
+      expect(claudeSession.spawnCalls).toHaveLength(2);
+    });
+
+    it('gives another file its own session', async () => {
+      const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+      await service.spawn(workspaceAnchor, 'claude', skill('/w/a.md'));
+      await service.spawn(workspaceAnchor, 'claude', skill('/w/b.md'));
+      expect(claudeSession.spawnCalls).toHaveLength(2);
+    });
+
+    it('does not take a commit session for it, nor one with no file', async () => {
+      const { service, claudeSession } = setup({ bridge: new FakeAgentBridge() });
+      await service.spawn(workspaceAnchor, 'claude', { name: 'commit' });
+      await service.spawn(workspaceAnchor, 'claude', { name: 'instructions' });
+      await service.spawn(workspaceAnchor, 'claude', { name: 'instructions' });
+      expect(claudeSession.spawnCalls).toHaveLength(3);
+    });
+  });
+
   it('invokes the Cursor name of the skill on Cursor', async () => {
     const { base, embeddedBrowser, fs, claudeSession } = setup();
     const cursorRuntime = new FakeSessionRuntimePort();

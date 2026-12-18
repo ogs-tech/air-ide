@@ -1,10 +1,11 @@
 import type { IpcHandlers } from './dispatcher.js';
+import type { GuidanceService } from '../application/services/guidance-service.js';
 import type { PartService } from '../application/services/part-service.js';
 import { INSTRUCTION_OWNER, type PartLevel, type PartOwner } from '../../shared/parts.js';
 import { DomainError } from '../domain/errors.js';
 import { asBoolean, asObject, asOptString, asRawString, asString } from './_validators.js';
 
-function asLevel(value: unknown): PartLevel {
+export function asLevel(value: unknown): PartLevel {
   const raw = asObject(value, 'level');
   if (raw['scope'] === 'personal') return { scope: 'personal' };
   if (raw['scope'] !== 'workspace') throw new DomainError('validation', "Missing or invalid 'level.scope'");
@@ -43,7 +44,7 @@ function asCustomization(value: unknown, field: string) {
   return { level: asLevel(raw['level']), kind: asKind(raw['kind']), name: asSegment(raw['name'], `${field}.name`) };
 }
 
-export function buildPartHandlers(service: PartService): IpcHandlers {
+export function buildPartHandlers(service: PartService, guidance: Pick<GuidanceService, 'delete'>): IpcHandlers {
   return {
     'part.list': async () => service.list(),
     'part.customizations': async () => service.customizations(),
@@ -88,7 +89,8 @@ export function buildPartHandlers(service: PartService): IpcHandlers {
     },
     'part.delete': async (params) => {
       const { level, owner, name } = asPartRef(params, 'part.delete');
-      await service.delete({ level, owner, name });
+      // A part a guide added takes its instruction line with it.
+      await guidance.delete({ level, owner, name });
     },
   };
 }

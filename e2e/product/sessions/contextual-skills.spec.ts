@@ -159,7 +159,6 @@ test.describe('Sessions › skills of the app, other starts', () => {
       seed: (dir) => writeFile(join(dir, '.air-ide', 'instructions', 'instructions.md'), 'Answer briefly.\n'),
     });
     try {
-      await session.page.getByTestId('control-panel-section-global').click();
       await session.page.getByTestId('row-ai-personal-instruction-row').click();
       await expect.poll(printed, { timeout: 15_000 }).toContain('editing ');
       expect(await printed()).toContain(join(home, '.air-ide', 'instructions', 'instructions.md'));

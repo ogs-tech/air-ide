@@ -37,6 +37,7 @@ import { ClaudeAdapter } from '../infrastructure/adapters/claude-adapter.js';
 import { CursorAdapter } from '../infrastructure/adapters/cursor-adapter.js';
 import { EntityWatchService } from './services/entity-watch-service.js';
 import { PartService } from './services/part-service.js';
+import { GuidanceService } from './services/guidance-service.js';
 import { FsPartStore } from '../infrastructure/entity/fs-part-store.js';
 import type { FileWatcherPort } from './ports/file-watcher-port.js';
 import { LaunchConfigService } from './services/launch-config-service.js';
@@ -83,6 +84,7 @@ export interface WorkspaceScopedServices {
   healthService: HealthService;
   entityWatchService: EntityWatchService;
   partService: PartService;
+  guidanceService: GuidanceService;
   launchConfigService: LaunchConfigService;
   terminalService: TerminalService;
   openEditorsService: OpenEditorsService;
@@ -188,6 +190,7 @@ export function buildWorkspaceScopedServices(
     globalDataDir,
     workspace: activeWorkspace,
   });
+  const guidanceService = new GuidanceService({ parts: partService, instructions: instructionService });
   // Reads the CLI's own transcripts, which live outside any workspace — but
   // the service is per-workspace because its default scope, and its warm
   // readings, belong to the workspace being looked at.
@@ -241,7 +244,7 @@ export function buildWorkspaceScopedServices(
   return {
     entityRepository, symlinkManager, fileMaterializer, adapterManager, gitIgnoreService, entityService, detectionService,
     skillService, agentService, instructionService, sessionHistoryService,
-    healthService, entityWatchService, partService, launchConfigService, terminalService, openEditorsService,
+    healthService, entityWatchService, partService, guidanceService, launchConfigService, terminalService, openEditorsService,
     gitService,
   };
 }

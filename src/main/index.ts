@@ -807,6 +807,7 @@ async function wireIpc(): Promise<void> {
     hookService,
     instructionService: workspaceScoped.instructionService,
     partService: workspaceScoped.partService,
+    guidanceService: workspaceScoped.guidanceService,
     sessionService,
     externalSessions: externalSessionHandlers,
     ide: { reviews: reviewService, editor: editorBridge },

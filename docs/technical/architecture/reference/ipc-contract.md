@@ -260,6 +260,7 @@ copy and removes it from every channel; `true` syncs it back. Unknown urn → `n
 | `skill.get` | `{ id: string }` | `Skill` |
 | `skill.resolvePath` | `{ id: string }` | `{ absolutePath: string }` |
 | `skill.save` | `{ skill: Skill; isCreate?: boolean }` | `{ skill: Skill; syncReport: SyncResult[] }` |
+| `skill.copy` | `{ pluginId: string; name: string }` | `{ skill: Skill; syncReport: SyncResult[] }` — a plugin's skill or command as an own Global skill, with its folder's files; a taken name gets `-copia`, `-copia-2`… |
 | `skill.delete` | `{ id: string; removeSymlinks: boolean }` | `{ ok: true }` |
 
 `Skill` is the canonical `Entity` shape (`kind: 'skill'`) from [`src/shared/entity.ts`](../../../../src/shared/entity.ts) — flat fields (`name`, `description`, `content`, …), no nested `frontmatter`/`body`. A slash-command is now just a skill with `explicitOnly: true` (on-disk `disable-model-invocation: true`); there is no separate `command.*` namespace.
@@ -312,11 +313,19 @@ The Markdown files that belong to an instruction, a skill or an agent (see [Enti
 | `part.save` | `{ level, owner?, name, content, isCreate }` | `Part` |
 | `part.usage` | `{ level, owner?, name }` | `{ users: { label, place }[]; unreachable: string[] }`, read from every registered workspace |
 | `part.rename` | `{ level, owner?, name, newName, updateLinks }` | `{ part, updated, unreachable }` — `newName` is a file name, the part stays in its folder; a failed write restores every file |
-| `part.delete` | `{ level, owner?, name }` | — |
+| `part.delete` | `{ level, owner?, name }` | — — goes through `GuidanceService`: deleting a part of an instruction also removes the line a guide added for it, if the user has not edited it |
 | `part.linkUsage` | `{ from: ref, to: ref }` | Same shape as `usage`: other texts still linking a renamed skill or agent at `from` |
 | `part.relink` | `{ from: ref, to: ref, updateLinks }` | `{ updated }` — its own texts always follow; others only with `updateLinks` |
 
 `validation` errors carry `details.reason` `name-taken` or `invalid-name`.
+
+### `guidance`
+
+How the AI should use a plugin, skill or agent: an ordinary part of a level's instruction, plus one line in that instruction (`Ao usar <name>, leia [<name>](<path>)`) that points at it.
+
+| Method | Params | Result |
+|---|---|---|
+| `guidance.save` | `{ level, name, content, seed }` | `Part` — writes the part (a `name-taken` validation error if it exists), then adds the line to the level's instruction, creating the instruction from `seed` when the level has none. If the instruction cannot be saved the part is deleted again. |
 
 ### `git`
 
@@ -433,7 +442,7 @@ its `ipc` prop. Terminals end with the app (`killAll` on quit). An unknown metho
 
 | Method | Params | Result |
 |---|---|---|
-| `session.spawn` | `{ anchor: SessionAnchor; harness?: ChannelId; skill?: { name: 'commit' \| 'instructions'; args?: string; background?: boolean } }` | `SessionSnapshotWithOutput` — `skill` starts the CLI with one of the app's skills as its initial prompt (the skill's text when the CLI cannot load plugins); only for `claude` / `cursor` and not for an `entity` anchor (`validation`). |
+| `session.spawn` | `{ anchor: SessionAnchor; harness?: ChannelId; skill?: { name: 'commit' \| 'instructions'; args?: string; background?: boolean } }` | `SessionSnapshotWithOutput` — `skill` starts the CLI with one of the app's skills as its initial prompt (the skill's text when the CLI cannot load plugins); only for `claude` / `cursor` and not for an `entity` anchor (`validation`). `instructions` with an `args` file answers the running session already editing that file instead of spawning another (an exited one does not count); the snapshot carries `appSkill` (the `skill` it started with). |
 | `session.availableHarnesses` | — | `ChannelId[]` |
 | `session.write` | `{ sessionId: string; data: string }` | `void` |
 | `session.stageAttachment` | `{ fileName: string; dataBase64: string }` | `{ absolutePath: string }` |

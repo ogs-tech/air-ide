@@ -36,13 +36,14 @@ export function WorkbenchCanvas({ tabs, activeTabId, onSelect, onReorder, tabMen
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const [newAnchor, setNewAnchor] = useState<HTMLElement | null>(null);
   const hasNewMenu = (newMenu?.length ?? 0) > 0;
+  const listed = tabs.filter((tab) => tab.concealed !== true);
   const [switcher, setSwitcher] = useState<{ anchor: HTMLElement; filter: SwitcherFilter | undefined } | null>(null);
 
   return (
     <Box data-testid="workbench-canvas" sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
-      {(tabs.length > 0 || hasNewMenu) && (
+      {(listed.length > 0 || hasNewMenu) && (
         <WorkbenchTabStrip
-          tabs={tabs}
+          tabs={listed}
           activeTabId={activeTabId}
           onSelect={onSelect}
           onReorder={onReorder}
@@ -57,7 +58,7 @@ export function WorkbenchCanvas({ tabs, activeTabId, onSelect, onReorder, tabMen
       {switcher && (
         <WorkbenchTabSwitcher
           key={switcher.filter ?? 'all'}
-          tabs={tabs}
+          tabs={listed}
           activeTabId={activeTabId}
           anchor={switcher.anchor}
           initialFilter={switcher.filter}

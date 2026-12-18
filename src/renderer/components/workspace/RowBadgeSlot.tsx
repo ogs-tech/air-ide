@@ -8,7 +8,7 @@ import { useInstallEntity, useUndoInstall } from '../../hooks/use-install-entity
 import { useItemSessions, type ItemSession } from '../../hooks/use-sessions.js';
 import { IpcCallError } from '../../lib/ipc.js';
 import { openDiagnosticsFor } from '../../lib/diagnostics-focus.js';
-import { channelsWith, isDisabled, type TreeItem } from '../../lib/customization-tree.js';
+import { channelsWith, type TreeItem } from '../../lib/customization-tree.js';
 import { CHANNEL_IDS, CHANNELS, type ChannelId } from '../../../shared/channel.js';
 import type { SessionUsage } from '../../../shared/session.js';
 
@@ -66,6 +66,34 @@ export function useInstallOver(item: TreeItem | undefined): { available: boolean
     pending: install.isPending,
     toast: <Toast toast={toast} onDismiss={() => setToast(null)} />,
   };
+}
+
+/** The row has instructions for the AI: a word, not a mark, that opens them. */
+export function GuideTag({ onOpen }: { onOpen: () => void }): React.ReactElement {
+  return (
+    <Box
+      component="button"
+      type="button"
+      data-testid="guide-tag"
+      onClick={(e: React.MouseEvent) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      sx={(theme) => ({
+        ...TAG_SX,
+        mr: 0.5,
+        p: 0,
+        border: 0,
+        background: 'none',
+        cursor: 'pointer',
+        color: 'text.secondary',
+        fontFamily: theme.typography.fontFamily,
+        '&:hover': { color: 'text.primary', textDecoration: 'underline' },
+      })}
+    >
+      instruções
+    </Box>
+  );
 }
 
 function ErrorBadge(): React.ReactElement {
@@ -178,13 +206,6 @@ export function RowSignal({ item, usage, anchorUrn, authChannel, relatedUrns = [
     );
   }
   if (sessionMark !== null) return sessionMark;
-  if (isDisabled(item)) {
-    return (
-      <Typography component="span" data-testid="row-tag-disabled" sx={{ ...TAG_SX, color: 'text.secondary' }}>
-        Desativado
-      </Typography>
-    );
-  }
   const reason = unimportableReason(item);
   if (reason !== undefined) {
     return (
@@ -196,35 +217,9 @@ export function RowSignal({ item, usage, anchorUrn, authChannel, relatedUrns = [
   return null;
 }
 
-/** The row's label: the name, then the folder tag of a multi-folder workspace. */
+/** The row's label. Where the item comes from is said by its sub-header. */
 export function RowLabel({ item, label = item.name }: { item: TreeItem; label?: string }): React.ReactElement {
-  return (
-    <>
-      {label}
-      {item.folderAlias !== undefined && (
-        <Box component="span" data-testid="row-folder" sx={{ color: 'text.secondary' }}>
-          {' · '}
-          {item.folderAlias}
-        </Box>
-      )}
-    </>
-  );
-}
-
-/**
- * Disabled and detected rows read quieter than active ones. Global rows don't: inside a workspace they are as
- * editable as the workspace's own, and their section header already says where they live.
- */
-export function rowMuted(item: TreeItem): boolean {
-  return item.origin === 'detected' || isDisabled(item);
-}
-
-/**
- * Detected rows recede (primary text at lower opacity, back to full on hover/focus) so they stay readable in place;
- * disabled ones go quiet (secondary text).
- */
-export function rowMutedStyle(item: TreeItem): 'quiet' | 'recede' {
-  return item.origin === 'detected' ? 'recede' : 'quiet';
+  return <>{label}</>;
 }
 
 export function rowTestId(item: TreeItem): string {

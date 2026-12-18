@@ -13,6 +13,7 @@ export type TabKind =
   | 'agent'
   | 'instruction'
   | 'mcp'
+  | 'detected'
   | 'preview'
   | 'terminal'
   | 'history'
@@ -29,6 +30,7 @@ export function tabToneColor(theme: Theme, kind: TabKind, channel?: ChannelId): 
     case 'file':
     case 'browser':
     case 'preview':
+    case 'detected':
       return palette.info.main;
     case 'git-diff':
     case 'mcp':

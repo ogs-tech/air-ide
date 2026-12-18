@@ -7,6 +7,7 @@ import type { AdapterManager } from '../../../../src/main/application/services/a
 import { WORKSPACE_SOURCE, type Agent } from '../../../../src/shared/entity.js';
 import { agentId } from '../../../../src/main/domain/agent-id.js';
 import { scopedRepository } from '../../helpers/scoped-repository.js';
+import { samePluginNames } from '../../helpers/same-plugin-names.js';
 
 const agent = (name = 'rev'): Agent => ({
   urn: `urn:agent:${name}`, kind: 'agent', enabled: true, name, description: 'reviewer', scopes: ['personal'],
@@ -39,5 +40,33 @@ describe('AgentService', () => {
     const { service } = setup();
     await service.save({ agent: agent(), isCreate: true });
     expect(await service.resolvePath(agentId('rev'))).toBe('/in-memory/urn:agent:rev');
+  });
+});
+
+describe('AgentService with plugins shipping the same name', () => {
+  const own = (): Agent => agent('tdd');
+  const withPlugins = () => {
+    const adapterManager = { syncEntity: vi.fn().mockResolvedValue([]), removeEntity: vi.fn().mockResolvedValue([]) } as unknown as AdapterManager;
+    const base = new EntityService(scopedRepository({ global: new InMemoryEntityRepository() }).scoped, new FixedClock(new Date('2026-04-26T10:00:00.000Z')), adapterManager);
+    return new AgentService(base, samePluginNames('agent', 'tdd'));
+  };
+
+  it('lists an own agent beside plugin agents of the same name', async () => {
+    const service = withPlugins();
+    await service.save({ agent: own(), isCreate: true });
+    const list = await service.list();
+    expect(list.map((e) => e.name)).toEqual(['tdd', 'tdd', 'tdd']);
+    expect(list.map((e) => (e.source.kind === 'plugin' ? e.source.pluginId : e.source.kind))).toEqual(['workspace', 'a', 'b']);
+  });
+
+  it('saves and deletes an own agent whose name a plugin also ships', async () => {
+    const service = withPlugins();
+    await service.save({ agent: own(), isCreate: true });
+    await expect(service.save({ agent: own() })).resolves.toBeDefined();
+    await expect(service.delete({ id: agentId('tdd'), removeSymlinks: true })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('still rejects deleting a name that only a plugin has', async () => {
+    await expect(withPlugins().delete({ id: agentId('tdd'), removeSymlinks: true })).rejects.toMatchObject({ kind: 'validation' });
   });
 });

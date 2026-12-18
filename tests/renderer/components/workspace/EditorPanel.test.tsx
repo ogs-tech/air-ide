@@ -311,7 +311,7 @@ describe('EditorPanel — entity page', () => {
 
   it('renders a plugin skill read-only without switch or button', async () => {
     renderPage(skill({ source: { kind: 'plugin', pluginId: 'acme-plugin', provenance: 'workspace-managed' } }));
-    expect(screen.getByTestId('read-only-notice')).toHaveTextContent('somente leitura');
+    expect(screen.getByText('Somente leitura')).toBeInTheDocument();
     expect(editorView().state.readOnly).toBe(true);
     expect(screen.queryByLabelText('Ativa')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
@@ -996,12 +996,6 @@ describe('EditorPanel — file subject', () => {
 });
 
 describe('EditorPanel — preview subject', () => {
-  it("renders an entity's already-loaded body as read-only rendered Markdown", () => {
-    renderWithQuery(<EditorPanel subject="preview" source={{ kind: 'entity', body: '# Hello' }} />);
-    expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
-    expect(screen.queryByTestId('body-editor')).not.toBeInTheDocument();
-  });
-
   it("fetches and renders a file's content as read-only rendered Markdown", async () => {
     call.mockImplementation(async (method: string) => {
       if (method === 'workspace.readFile')

@@ -29,27 +29,21 @@ describe('PluginTreeRow', () => {
     const item = itemOf(plugin);
     renderWithShell(<PluginTreeRow item={item} />);
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
-    await userEvent.setup().click(await screen.findByTestId('tree-plugin-toggle-local-plugin'));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-toggle'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('plugin.toggle', { id: 'local-plugin', scope: 'project', enabled: false }));
   });
 
-  it('expands on click to one collapsed sub-header per kind; each opens to its items, two levels deeper', async () => {
+  it('starts collapsed and expands straight to its items, one level in', async () => {
     const child = treeItem({ kind: 'skill', value: { name: 'brainstorm' } as never }, { urn: 'urn:skill:brainstorm', name: 'brainstorm' });
     const item = treeItem({ kind: 'plugin', value: plugin, items: [child] }, { urn: `urn:plugin:${plugin.id}`, name: plugin.id });
     const renderChild = vi.fn((c: typeof child, depth: number) => <div key={c.key} data-testid={`child-${c.name}-${depth}`} />);
     renderWithShell(<PluginTreeRow item={item} depth={1} renderChild={renderChild} />);
-    const rowEl = screen.getByTestId(rowId(item));
-    expect(screen.queryByTestId('child-brainstorm-3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('child-brainstorm-2')).not.toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(rowEl);
-    const skills = screen.getByTestId('tree-plugin-kind-local-plugin-skill');
-    expect(skills).toHaveTextContent('Skills1');
-    expect(screen.queryByTestId('tree-plugin-kind-local-plugin-agent')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('child-brainstorm-3')).not.toBeInTheDocument();
-    await user.click(skills);
-    expect(screen.getByTestId('child-brainstorm-3')).toBeInTheDocument();
-    await user.click(skills);
-    expect(screen.queryByTestId('child-brainstorm-3')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId(rowId(item)));
+    expect(screen.getByTestId('child-brainstorm-2')).toBeInTheDocument();
+    await user.click(screen.getByTestId(rowId(item)));
+    expect(screen.queryByTestId('child-brainstorm-2')).not.toBeInTheDocument();
   });
 
   it('a plugin with nothing to list keeps the chevron column, so it lines up with the ones that expand', () => {
@@ -81,7 +75,7 @@ describe('PluginTreeRow', () => {
     renderWithShell(<PluginTreeRow item={item} renderChild={(c) => <div key={c.key} data-testid={`child-${c.name}`} />} />);
     expect(screen.getByTestId(rowId(item))).not.toHaveTextContent('Atualizar');
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
-    await userEvent.setup().click(await screen.findByTestId('tree-plugin-update-local-plugin'));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-update'));
     await waitFor(() => expect(call).toHaveBeenCalledWith('plugin.update', { id: 'local-plugin', scope: 'project' }));
     expect(await screen.findByText('Plugin "local-plugin" atualizado')).toBeInTheDocument();
     expect(screen.queryByTestId('child-brainstorm')).not.toBeInTheDocument();
@@ -97,27 +91,26 @@ describe('PluginTreeRow', () => {
       const { unmount } = renderWithShell(<PluginTreeRow item={item} />);
       fireEvent.contextMenu(screen.getByTestId(rowId(item)));
       expect(screen.getByRole('menu')).toBeInTheDocument();
-      expect(screen.queryByTestId('tree-plugin-update-local-plugin')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('row-context-menu-update')).not.toBeInTheDocument();
       unmount();
     }
   });
 
-  it('a plugin only Claude installed opens a read-only menu that says why', async () => {
+  it('a plugin only Claude installed opens a menu that only says why', async () => {
     const item = itemOf({ ...plugin, installedBy: 'claude' });
     renderWithShell(<PluginTreeRow item={item} />);
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
-    expect(await screen.findByTestId('tree-plugin-claude-note-local-plugin')).toHaveTextContent('/plugin');
-    expect(screen.getByTestId('tree-plugin-toggle-local-plugin')).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByTestId('tree-plugin-remove-local-plugin')).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByTestId('row-context-menu-claude-note')).toHaveTextContent('Instalado pelo Claude Code. Gerencie com /plugin.');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
   });
 
-  it('menu: Atualizar first, then Desativar, Remover', async () => {
+  it('menu: Atualizar first, then Desativar plugin, Remover plugin', async () => {
     const item = itemOf({ ...plugin, drift: { kind: 'diverged' } as never });
     renderWithShell(<PluginTreeRow item={item} />);
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
     const { within } = await import('@testing-library/react');
     const labels = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent);
-    expect(labels).toEqual(['Atualizar', 'Desativar', 'Remover']);
+    expect(labels).toEqual(['Atualizar', 'Desativar plugin', 'Remover plugin']);
   });
 
   it('Remover hands the removal to the undo window, with no confirm dialog', async () => {
@@ -130,18 +123,18 @@ describe('PluginTreeRow', () => {
       </UndoableDeleteContext.Provider>,
     );
     fireEvent.contextMenu(screen.getByTestId(rowId(item)));
-    await userEvent.setup().click(await screen.findByText('Remover'));
+    await userEvent.setup().click(await screen.findByText('Remover plugin'));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: item.urn, message: 'Plugin "local-plugin" removido' }));
+    expect(requestDelete).toHaveBeenCalledWith(expect.objectContaining({ key: 'plugin:local-plugin', message: 'Plugin "local-plugin" removido' }));
     await requestDelete.mock.calls[0]![0].commit();
     await waitFor(() => expect(call).toHaveBeenCalledWith('plugin.remove', { id: 'local-plugin', scope: 'project' }));
     confirmSpy.mockRestore();
   });
 
-  it('a disabled plugin reads muted and says Desativado, like any other row', () => {
+  it('a disabled plugin is named desativado, like any other row', () => {
     const item = itemOf({ ...plugin, enabled: false }, { disabled: true });
     renderWithShell(<PluginTreeRow item={item} />);
-    expect(screen.getByTestId(rowId(item))).toHaveTextContent('Desativado');
+    expect(screen.getByTestId(rowId(item))).toHaveAccessibleName('local-plugin, desativado');
   });
 
   it('its ⚠ opens Diagnósticos on the plugin and on what it ships, where the error was reported', async () => {
@@ -161,5 +154,20 @@ describe('PluginTreeRow', () => {
     await userEvent.setup().click(screen.getByTestId('channel-warning'));
     expect(screen.getByTestId('focus')).toHaveTextContent('urn:plugin:local-plugin,urn:mcp:context7');
     clearDiagnosticsFocus();
+  });
+
+  it('Adicionar instruções hands the plugin row to the flow; once written the row says instruções', async () => {
+    const onGuide = vi.fn();
+    const item = itemOf(plugin);
+    const { unmount } = renderWithShell(<PluginTreeRow item={item} onGuide={onGuide} />);
+    fireEvent.contextMenu(screen.getByTestId(rowId(item)));
+    await userEvent.setup().click(await screen.findByTestId('row-context-menu-instructions'));
+    expect(onGuide).toHaveBeenCalledExactlyOnceWith(item);
+    unmount();
+
+    const guided = treeItem({ kind: 'plugin', value: plugin, items: [] }, { urn: `urn:plugin:${plugin.id}`, name: plugin.id, guide: { id: 'personal:local-plugin' } as never });
+    renderWithShell(<PluginTreeRow item={guided} onGuide={onGuide} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'instruções' }));
+    expect(onGuide).toHaveBeenLastCalledWith(guided);
   });
 });

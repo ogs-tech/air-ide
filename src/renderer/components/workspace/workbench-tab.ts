@@ -5,6 +5,8 @@ import type { SessionRowState } from '../../lib/session-attention.js';
 import type { TabKind } from '../../lib/tab-tone.js';
 
 export interface WorkbenchTab {
+  /** Left out of the strip and the switcher, its content still mounted: a delete that can still be undone. */
+  concealed?: boolean;
   id: string;
   /** What the tab shows: drives its tone (top rule, glyph) and its group in the tab switcher. */
   kind: TabKind;

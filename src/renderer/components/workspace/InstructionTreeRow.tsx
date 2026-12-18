@@ -1,14 +1,12 @@
-import { Box, IconButton, Tooltip, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { useState } from 'react';
-import { Download, Folder, ScrollText, Sparkles } from 'lucide-react';
-import { Icon } from '../ds/Icon.js';
-import { TreeRow } from '../ds/TreeRow.js';
-import { RowMenuButton } from './RowMenuButton.js';
-import { treeIndent } from './TreeGroup.js';
+import { Download, Folder, ScrollText } from 'lucide-react';
+import { entityTabId } from '../../lib/customization-identity.js';
+import { CustomizationRow } from './CustomizationRow.js';
 import { RowLabel, RowSignal, useInstallOver } from './RowBadgeSlot.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
 import { Toast, type ToastMessage } from '../Toast.js';
-import { RowContextMenu, useRowContextMenu, type RowContextMenuAction } from './RowContextMenu.js';
+import type { RowContextMenuAction } from './RowContextMenu.js';
 import { customizationMenu, toRowActions } from './customization-menu.js';
 import { useSetEntityEnabled } from '../../hooks/use-set-entity-enabled.js';
 import { callIpc, IpcCallError } from '../../lib/ipc.js';
@@ -24,25 +22,30 @@ import type { Instruction } from '../../../shared/entity.js';
 type InstructionRowKind = 'personal' | 'workspace' | 'folder';
 
 const ROW_COPY: Record<InstructionRowKind, { label: string; removeLabel?: (name: string) => string }> = {
-  personal: { label: 'Instruções globais' },
+  personal: { label: 'global.md' },
   workspace: {
-    label: 'Instruções',
+    label: 'workspace.md',
     removeLabel: (name) => `Remover as instruções deste workspace (${name})?`,
   },
   folder: {
-    label: 'Instruções',
+    label: 'instructions.md',
     removeLabel: (name) => `Remover as instruções desta pasta (${name})?`,
   },
 };
 
-/** An "Importar" chip at the end of the row; the detected file's name is its tooltip, and importing it is also the row menu's first item. */
-function DetectedFile({ detected }: { detected: DetectedEntity }): React.ReactElement {
+/** An "Importar" button at the end of the row; the detected file's name is its tooltip, and importing it is also the row menu's first item. */
+function DetectedFile({ detected, onImport }: { detected: DetectedEntity; onImport: () => void }): React.ReactElement {
   return (
     <Box
-      component="span"
+      component="button"
+      type="button"
       data-testid="detected-file"
       title={String(detected.preview['file'] ?? detected.description)}
-      sx={(theme) => ({ flexShrink: 0, px: 0.75, borderRadius: 0.5, border: 1, borderColor: 'divider', fontSize: '0.6875rem', lineHeight: 1.6, color: 'text.secondary', whiteSpace: 'nowrap', fontFamily: theme.typography.fontFamily })}
+      onClick={(e: React.MouseEvent) => {
+        e.stopPropagation();
+        onImport();
+      }}
+      sx={(theme) => ({ flexShrink: 0, px: 0.75, borderRadius: 0.5, border: 1, borderColor: 'divider', background: 'none', cursor: 'pointer', fontSize: '0.6875rem', lineHeight: 1.6, color: 'text.secondary', whiteSpace: 'nowrap', fontFamily: theme.typography.fontFamily, '&:hover': { color: 'text.primary' } })}
     >
       Importar
     </Box>
@@ -54,8 +57,8 @@ interface InstructionTreeRowProps {
   instruction: Instruction | null | undefined;
   seed: () => Instruction;
   onOpen: (entity: Instruction, isCreate: boolean) => void;
-  /** Right-click → "Preview". Omitted entirely (no context menu) while `instruction` is null/undefined — nothing saved yet to preview. */
-  onPreview?: (entity: Instruction) => void;
+  /** Opens the file a channel keeps at this level, read-only. */
+  onOpenDetected?: (item: DetectedEntity) => void;
   /** Right-click → "New Action" — opens a brand-new session with a draft first message referencing this instruction. Gated on `instruction` being configured (nothing to reference otherwise), and offered for `kind="personal"` too, since starting a session from it is meaningful too. */
   onNewAction?: (entity: Instruction) => void;
   /** Overrides the default `data-testid` (`${kind}-instruction-row`). */
@@ -82,26 +85,6 @@ const TAG_SX = { flexShrink: 0, fontSize: '0.75rem', whiteSpace: 'nowrap', mr: 0
 
 const AI_LABEL = 'Editar instruções com IA';
 
-/** The "✦" a tree row reveals on hover, beside its "⋯". */
-function AskAiButton({ testId, onClick }: { testId: string; onClick: () => void }): React.ReactElement {
-  return (
-    <Tooltip title={AI_LABEL}>
-      <IconButton
-        size="small"
-        data-testid={testId}
-        aria-label={AI_LABEL}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick();
-        }}
-        sx={{ p: 0.25 }}
-      >
-        <Icon glyph={Sparkles} size={14} />
-      </IconButton>
-    </Tooltip>
-  );
-}
-
 /** How many references to missing parts this instruction holds; their names are the tooltip. */
 function BrokenReferences({ names }: { names: string[] }): React.ReactElement {
   return (
@@ -122,7 +105,7 @@ function BrokenReferences({ names }: { names: string[] }): React.ReactElement {
  * same trailing action-icon treatment) so it reads as one more node rather
  * than a distinct UI concept.
  */
-export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview, onNewAction, testId, label, depth = 0, detected, item, partsToggle, onAskAi }: InstructionTreeRowProps): React.ReactElement {
+export function InstructionTreeRow({ kind, instruction, seed, onOpen, onOpenDetected, onNewAction, testId, label, depth = 0, detected, item, partsToggle, onAskAi }: InstructionTreeRowProps): React.ReactElement {
   const copy = ROW_COPY[kind];
   const rowTestId = testId ?? `${kind}-instruction-row`;
   const invalidate = useInvalidateInstructions();
@@ -144,22 +127,17 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
       },
     );
   const canDelete = instruction != null && copy.removeLabel !== undefined;
-  const rowMenu = useRowContextMenu<Instruction>();
-  // While the level has no instruction, the file found there is offered: the row recedes and its menu imports it.
-  const offeredMenu = useRowContextMenu<DetectedEntity>();
-  const offeredActions: RowContextMenuAction[] =
-    offeredMenu.state && offered
-      ? toRowActions(
-          customizationMenu({ entity: { kind: 'instruction', name: offered.name, scopes: ['personal'] }, enabled: true, readOnly: false, detected: true, canInstallOver: false, hasUndo: false, newAction: false }),
-          { import: () => apply(offered) },
-        ).map((a) => (a.key === 'import' ? { ...a, glyph: Download, label: `Importar ${String(offered.preview['file'] ?? 'arquivo detectado')}` } : a))
-      : [];
-  const rowMenuTarget = rowMenu.state?.target;
-  const rowMenuActions = rowMenuTarget
-    ? toRowActions(
+  const enabled = instruction?.enabled !== false;
+  const toggle = (): void => {
+    if (instruction) setEnabled.mutate({ urn: instruction.urn, enabled: !enabled });
+  };
+  // While the level has no instruction, the file found there is offered: its menu imports it.
+  const actions = (): RowContextMenuAction[] => {
+    if (instruction) {
+      return toRowActions(
         customizationMenu({
-          entity: rowMenuTarget,
-          enabled: rowMenuTarget.enabled !== false,
+          entity: instruction,
+          enabled,
           readOnly: false,
           detected: false,
           canInstallOver: installOver.available,
@@ -167,32 +145,35 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
           newAction: onNewAction !== undefined,
         }),
         {
-          ...(onPreview ? { open: () => onPreview(rowMenuTarget) } : {}),
-          edit: () => onOpen(rowMenuTarget, false),
-          toggle: () => setEnabled.mutate({ urn: rowMenuTarget.urn, enabled: rowMenuTarget.enabled === false }),
+          toggle,
           ...(canDelete ? { delete: () => handleDelete() } : {}),
           installOver: installOver.run,
-          ...(onNewAction ? { 'new-action': () => onNewAction(rowMenuTarget) } : {}),
+          ...(onNewAction ? { 'new-action': () => onNewAction(instruction) } : {}),
         },
-      )
-    : [];
+      );
+    }
+    if (!offered) return [];
+    return toRowActions(
+      customizationMenu({ entity: { kind: 'instruction', name: offered.name, scopes: ['personal'] }, enabled: true, readOnly: false, detected: true, canInstallOver: false, hasUndo: false, newAction: false }),
+      { import: () => apply(offered) },
+    ).map((a) => (a.key === 'import' ? { ...a, glyph: Download, label: `Importar ${String(offered.preview['file'] ?? 'arquivo detectado')}` } : a));
+  };
 
   const handleDelete = (): void => {
     if (!instruction || !copy.removeLabel) return;
-    const { name, urn } = instruction;
+    const { name } = instruction;
+    const level = instruction.scopes[0] === 'workspace'
+      ? { scope: 'workspace' as const, ...(instruction.folder !== undefined ? { folder: instruction.folder } : {}) }
+      : { scope: 'personal' as const };
+    const key = entityTabId(instruction);
     requestDelete({
-      key: urn,
+      key,
+      // The instruction's part files go with it.
+      closes: [key, `part:${partId(level, '')}`],
       message: `"${name}" excluído`,
       commit: async () => {
         await callIpc('instruction.delete', { name, removeSymlinks: true });
-        // The instruction's part files go with it.
-        const level = partId(
-          instruction.scopes[0] === 'workspace'
-            ? { scope: 'workspace', ...(instruction.folder !== undefined ? { folder: instruction.folder } : {}) }
-            : { scope: 'personal' },
-          '',
-        );
-        emitPartsRemoved((part) => partId(part.level, '') === level);
+        emitPartsRemoved((part) => partId(part.level, '') === partId(level, ''));
         await invalidate();
       },
     });
@@ -200,11 +181,13 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
 
   return (
     <>
-      <TreeRow
+      <CustomizationRow
+        item={item}
         testId={rowTestId}
-        pl={treeIndent(depth)}
+        {...(instruction ? { identity: entityTabId(instruction) } : {})}
+        depth={depth}
         glyph={kind === 'folder' && label === undefined ? Folder : ScrollText}
-        primary={
+        label={
           item === undefined ? (
             (label ?? copy.label)
           ) : kind === 'folder' ? (
@@ -213,10 +196,8 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
             <RowLabel item={item} {...(label !== undefined ? { label } : {})} />
           )
         }
-        labelVariant="item"
-        density="comfortable"
-        mutedStyle={offered ? 'recede' : 'quiet'}
-        muted={instruction == null || (item?.entity.kind === 'instruction' && item.entity.context === true)}
+        description={instruction?.description}
+        {...(instruction == null ? { muted: true } : {})}
         {...(partsToggle
           ? {
               chevron: partsToggle.expanded ? ('expanded' as const) : ('collapsed' as const),
@@ -224,25 +205,14 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
               chevronLabel: partsToggle.expanded ? 'Recolher partes' : 'Expandir partes',
             }
           : {})}
-        onClick={() => onOpen(instruction ?? seed(), !instruction)}
-        onContextMenu={(e) => {
-          if (instruction) rowMenu.openMenu(e, instruction);
-          else if (offered) offeredMenu.openMenu(e, offered);
+        onOpen={() => {
+          // A level that only has a file of a channel opens that file; Importar is its own button.
+          if (offered && onOpenDetected) onOpenDetected(offered);
+          else onOpen(instruction ?? seed(), !instruction);
         }}
-        {...(onAskAi || instruction || offered
-          ? {
-              actions: (
-                <>
-                  {onAskAi && <AskAiButton testId={`row-ai-${rowTestId}`} onClick={onAskAi} />}
-                  {instruction ? (
-                    <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => rowMenu.openMenu(e, instruction)} />
-                  ) : offered ? (
-                    <RowMenuButton testId={`row-actions-${rowTestId}-btn`} label="Ações" onOpen={(e) => offeredMenu.openMenu(e, offered)} />
-                  ) : null}
-                </>
-              ),
-            }
-          : {})}
+        menu={actions}
+        {...(onAskAi ? { quickAction: { kind: 'ai' as const, label: AI_LABEL, testId: `row-ai-${rowTestId}`, onClick: onAskAi } } : {})}
+        {...(instruction ? { onActivate: toggle } : {})}
         badge={
           <>
             {partsToggle && !partsToggle.expanded && (
@@ -254,13 +224,11 @@ export function InstructionTreeRow({ kind, instruction, seed, onOpen, onPreview,
             {instruction ? (
               item ? <RowSignal item={item} anchorUrn={instruction.urn} /> : <SessionStatusBadge anchor={{ kind: 'entity', urn: instruction.urn }} />
             ) : offered ? (
-              <DetectedFile detected={offered} />
+              <DetectedFile detected={offered} onImport={() => apply(offered)} />
             ) : null}
           </>
         }
       />
-      <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={rowMenuActions} />
-      <RowContextMenu state={offeredMenu.state} onClose={offeredMenu.closeMenu} actions={offeredActions} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
       {installOver.toast}
     </>

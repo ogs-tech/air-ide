@@ -37,7 +37,7 @@ test.describe('Customizations › channel warnings', () => {
     const { page } = session;
     await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByTestId('channel-warning').click();
     await expect(page.getByTestId('workbench-tab-diagnostico')).toBeVisible();
-    await expect(page.getByTestId('workbench-tab-entity:urn:skill:deploy-checklist')).toHaveCount(0);
+    await expect(page.getByTestId('workbench-tab-entity:workspace:urn:skill:deploy-checklist')).toHaveCount(0);
     await expect(page.getByTestId('health-focus')).toContainText('urn:skill:deploy-checklist');
     await expect(page.getByTestId('health-screen')).not.toContainText('api-architect');
   });
@@ -51,8 +51,7 @@ test.describe('Customizations › channel warnings', () => {
 
   test('Saving an item from the editor clears its own warning at once, and leaves the others', async () => {
     const { page, app } = session;
-    await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Editar' }).click();
+    await page.getByTestId('tree-row-local::urn:skill:deploy-checklist').getByText('deploy-checklist', { exact: true }).click();
     await setKey(page, 'description', 'Steps to ship acme-api safely');
     await saveFromMenu(app);
     await expect(activePage(page).getByRole('img', { name: /^Claude: / })).toBeVisible();

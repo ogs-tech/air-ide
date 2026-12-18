@@ -42,15 +42,15 @@ test.describe('Customizations › lifecycle', () => {
       await page.getByRole('menuitem', { name: label }).click();
     };
 
-    await test.step('Desativar: the row reads desativado and there is no Claude link', async () => {
+    await test.step('Desativar: the row is named desativado and there is no Claude link', async () => {
       await toggle('Desativar');
-      await expect(row.getByTestId('row-tag-disabled')).toHaveText('Desativado');
+      await expect(row).toHaveAttribute('aria-label', 'deploy-checklist, desativado');
       await expect.poll(() => isLink(link)).toBe(false);
     });
 
-    await test.step('Ativar: the skill is linked into Claude and the tag goes away', async () => {
+    await test.step('Ativar: the skill is linked into Claude and the row is named as before', async () => {
       await toggle('Ativar');
-      await expect(row.getByTestId('row-tag-disabled')).toHaveCount(0);
+      await expect(row).not.toHaveAttribute('aria-label', /desativado/);
       await expect.poll(() => isLink(link)).toBe(true);
     });
 
@@ -106,41 +106,37 @@ test.describe('Customizations › lifecycle', () => {
       await expect.poll(() => savedHook()?.['matcher']).toBe('Bash');
     });
 
-    await test.step('Editar changes the matcher on disk', async () => {
-      await page.getByTestId('control-panel-section-global').click();
+    await test.step('clicking the row opens its editor, and changing the matcher saves to disk', async () => {
       // The row names the hook by its event and script: `PreToolUse · check`.
       const row = page.locator('[data-testid^="tree-row-global:"]').filter({ hasText: 'PreToolUse · check' });
       await expect(row).toBeVisible();
-      await row.click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Editar' }).click();
+      await row.click();
       const matcher = page.getByTestId('hook-editor-matcher').getByRole('textbox');
       await expect(matcher).toHaveValue('Bash');
       await matcher.fill('Bash|Edit');
       await page.getByTestId('hook-editor-save').click();
       await expect(page.getByTestId('hook-editor-dialog')).toBeHidden();
       await expect.poll(() => savedHook()?.['matcher']).toBe('Bash|Edit');
-      await page.getByTestId('control-panel-section-global').click();
     });
   });
 
   test('A plugin lists what it ships under its row; turning it off marks its items desativado', async () => {
     const { page } = session;
 
-    await test.step('importing the plugin lists it once, in Plugins', async () => {
+    await test.step('importing the plugin lists it under De plugins of Skills, the type it ships', async () => {
       await page.getByTestId('control-panel-new').click();
       await page.getByTestId('control-panel-new-plugin').click();
       await page.getByTestId('plugin-url-input').locator('input').fill(pluginUrl);
       await page.getByTestId('plugin-import-btn').click();
       await expect(page.getByTestId('plugin-import-dialog')).toBeHidden({ timeout: 30_000 });
-      await expect(page.getByTestId('tree-group-plugin')).toContainText('Plugins');
+      await expect(page.getByTestId('tree-origin-skill-plugins')).toContainText('De plugins');
     });
 
-    const pluginRow = page.locator('[data-testid$=":urn:plugin:demo-plugin"]');
-    const greet = page.locator('[data-testid$=":urn:skill:greet"]');
-    await test.step('its skill is not in Skills; opening the plugin and its Skills sub-header lists it', async () => {
+    const pluginRow = page.locator('[data-testid$=":urn:plugin:demo-plugin:skill"]');
+    const greet = page.locator('[data-testid^="tree-row-"][data-testid$=":urn:skill:greet"]');
+    await test.step('its skill is not listed under Workspace or Global; opening the plugin row lists it', async () => {
       await expect(greet).toHaveCount(0);
       await pluginRow.click();
-      await page.getByTestId('tree-plugin-kind-demo-plugin-skill').click();
       await expect(greet).toBeVisible();
     });
 
@@ -151,7 +147,7 @@ test.describe('Customizations › lifecycle', () => {
       await expect(page.getByRole('menuitem', { name: 'Ativar' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(greet).toBeVisible();
-      await expect(greet.getByTestId('row-tag-disabled')).toHaveText('Desativado');
+      await expect(greet).toHaveAttribute('aria-label', 'greet, desativado');
     });
   });
 });

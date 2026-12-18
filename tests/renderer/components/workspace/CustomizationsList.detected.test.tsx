@@ -13,6 +13,8 @@ const detected = (id: string, folder: string, harness: 'claude' | 'cursor' = 'cu
 });
 const row = (origin: string, identity: string, alias = ''): string => `tree-row-${origin}:${alias}:${identity}`;
 
+const follows = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
 let call: CallSpy;
 beforeEach(() => {
   window.localStorage.clear();
@@ -20,6 +22,7 @@ beforeEach(() => {
   call.mockImplementation(async (method: string) => {
     if (method === 'workspace.getActive') return ok(workspace);
     if (method === 'detected.list') return ok([detected('backlog', '/r/bees'), detected('planner', '/r/ui'), detected('smoke', '/r/ui', 'claude')]);
+    if (method === 'instruction.get') return ok(null);
     return ok([]);
   });
 });
@@ -27,14 +30,14 @@ beforeEach(() => {
 const props = (): CustomizationsListProps => ({
   isHome: false,
   localScope: { scope: 'workspace', scopeId: 'w1' },
-  onEditEntity: vi.fn(), onPreviewEntity: vi.fn(), onNewActionForEntity: vi.fn(),
-  onOpenInstruction: vi.fn(), onNewActionForInstruction: vi.fn(), onOpenPart: vi.fn(),
+  onEditEntity: vi.fn(), onNewActionForEntity: vi.fn(),
+  onOpenInstruction: vi.fn(), onOpenDetected: vi.fn(), onNewActionForInstruction: vi.fn(), onOpenPart: vi.fn(),
   seedWorkspaceInstruction: () => ({ urn: '', kind: 'instruction', enabled: true, name: 'core', description: '', scopes: ['workspace'], scopeId: 'w1', metadata, source: { kind: 'workspace' }, content: '' }),
   seedFolderInstruction: (folder, taken) => seedFolderInstruction(workspace, folder, taken),
 });
 
 describe('CustomizationsList detected items and folders', () => {
-  it('lists detected skills in Skills after the scope’s own, tagged with their folder, uncounted, importable from the menu', async () => {
+  it('lists detected skills under Detectadas, after the scope’s own, uncounted, importable from the menu', async () => {
     const user = userEvent.setup();
     call.mockImplementation(async (method: string, params?: unknown) => {
       if (method === 'workspace.getActive') return ok(workspace);
@@ -48,7 +51,8 @@ describe('CustomizationsList detected items and folders', () => {
     const backlog = await screen.findByTestId(row('detected', 'detected:backlog', 'bees'));
     const own = screen.getByTestId(row('local', 'urn:skill:zeta'));
     expect((own.compareDocumentPosition(backlog) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
-    expect(within(backlog).getByTestId('row-folder')).toHaveTextContent('bees');
+    expect(follows(screen.getByTestId('tree-origin-skill-detected'), backlog)).toBe(true);
+    expect(screen.queryByTestId('row-folder')).not.toBeInTheDocument();
     // Where it was found is not on the row, and detected items are listed, not counted.
     expect(screen.getByTestId(row('detected', 'detected:planner', 'ui'))).not.toHaveTextContent('Cursor');
     expect(screen.getByTestId('control-panel-count')).toHaveTextContent('1');
@@ -61,6 +65,7 @@ describe('CustomizationsList detected items and folders', () => {
 
   it('keeps one row per harness for the same detected name', async () => {
     call.mockImplementation(async (method: string) => {
+      if (method === 'instruction.get') return ok(null);
       if (method === 'workspace.getActive') return ok(workspace);
       if (method === 'detected.list') return ok([detected('smoke', '/r/ui', 'claude'), { ...detected('smoke', '/r/ui', 'cursor'), id: 'smoke-cursor' }]);
       return ok([]);
@@ -93,13 +98,13 @@ describe('CustomizationsList detected items and folders', () => {
     const group = screen.getByTestId('folder-instruction-group-ui');
     expect(group).toHaveTextContent('ui');
     expect(group).toHaveAttribute('aria-expanded', 'true');
-    expect(ui).toHaveTextContent('Instruções');
+    expect(ui).toHaveTextContent('instructions.md');
     await userEvent.setup().click(group);
     await waitFor(() => expect(screen.queryByTestId('folder-instruction-row-ui')).not.toBeInTheDocument());
     await userEvent.setup().click(group);
     expect(await screen.findByTestId('folder-instruction-row-ui')).toBeInTheDocument();
     expect(within(ui).queryByTestId('row-folder')).not.toBeInTheDocument();
-    expect(workspaceRow).toHaveTextContent('Instruções do workspace');
+    expect(workspaceRow).toHaveTextContent('workspace.md');
     // Placeholders are places to create, not items.
     expect(screen.getByTestId('control-panel-count')).toHaveTextContent('0');
 

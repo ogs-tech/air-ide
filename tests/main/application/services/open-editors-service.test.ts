@@ -21,6 +21,7 @@ describe('OpenEditorsService', () => {
       tabs: [
         { id: 'file:a.ts', kind: 'file', relPath: 'a.ts' },
         { id: 'entity:urn:skill:x', kind: 'entity', entityKind: 'skill', urn: 'urn:skill:x' },
+        { id: 'entity:plugin:kit:urn:skill:x', kind: 'entity', entityKind: 'skill', urn: 'urn:skill:x', identity: 'entity:plugin:kit:urn:skill:x' },
         { id: 'terminal:t1', kind: 'terminal', terminalId: 't1' },
         { id: 'git-diff:index:a.ts', kind: 'git-diff', path: 'a.ts', source: { kind: 'index' } },
         { id: 'history', kind: 'history' },

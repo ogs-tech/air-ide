@@ -363,7 +363,7 @@ Same shell in both contexts; the content changes, the positions don't:
 | StatusBar (footer, left) | context switcher (`ContextSwitcher`, menu opens upward) | `📁 Abrir workspace ▾` | `📁 <name> ▾` + `⎇ branch` (root path in the tooltip) |
 | Left panel (`ExplorerPanelContent`) | **where** | Rail: Workspaces · Starter Pack · Marketplaces · Diagnóstico; body is the workspaces list (`WorkspacesList`) | Rail: Arquivos · Git · Terminais; body is that view over the workspace's 1..N folders |
 | Workbench (`WorkbenchCanvas`) | **work** | pinned Visão geral (`HomeOverview`) + tabs | pinned Visão geral (`WorkspaceOverview`) + tabs |
-| Right panel (`ControlPanelContent`) | **what** (current scope) | Global | Sessões + Workspace customizations, with a Global section |
+| Right panel (`ControlPanelContent`) | **what** (current scope) | Global | Sessões + Customizações: one list of what applies to the scope, each type split by origin (folder, Workspace, Global, Detectadas, De plugins) |
 
 The **Visão geral** tab (id `overview`) is not part of `WorkspaceScreen`'s `openTabs` state: it is
 prepended to the canvas tabs on every render, icon-only, with no close control. Every close/reset path only
@@ -471,20 +471,23 @@ row component (`EntityTreeRow` for Skill/Agent, `DetectedTreeRow`, `McpTreeRow`,
 `PluginTreeRow`, `InstructionTreeRow`) rendered by `CustomizationsList`, the lower half of `WorkspaceScreen`'s
 Control Panel (`ControlPanelContent`). The rows hold no lists: `useCustomizationTree` reads every query once
 (skills, agents, instructions, MCP, hooks, plugins, detected, `customization.status`, folder routing) and hands them to the pure
-`buildCustomizationTree` (`lib/customization-tree.ts`), which returns **sections** (`local`, plus `global` inside a
-workspace) › type groups (Instruções, Skills, Agents, MCP, Hooks, Plugins) › items, each with origin
+`buildCustomizationTree` (`lib/customization-tree.ts`), which returns the **instruction rows** (one per level, Global
+last) and **type groups** (Skills, Agents, MCP, Hooks) › **origin sub-headers** (`folder:<path>` in a multi-folder
+workspace, `workspace`, `global`, `detected`, `plugins`) › items, each with origin
 (`local`/`global`/`detected`), `status` (`installed`/`draft`/`error` per item and per channel, computed in main by
 `CustomizationStatusService` — see [ipc-contract.md](ipc-contract.md#customization)), chip totals on the searched set, and
-`shown`/`grandTotal` for the footer. Plugin-provided items are dropped from the type groups (listed inside their
-plugin). A row's trailing slot shows its status (`rowBadge`): `⚠ <channels>` (error — something the app installed went
+`shown`/`grandTotal` for the footer. Plugin-provided items are not listed under an origin: they sit inside the
+plugin row of the **De plugins** sub-header (one row per plugin and type it ships; a plugin shipping none of the four
+is listed under Skills). A `TreeItem` may carry a `guide` (the instruction part named after it, for plugins, skills and
+agents — see `guidance.*`). A row's trailing slot shows its status (`rowBadge`): `⚠ <channels>` (error — something the app installed went
 wrong) or `draft · importar | instalar | desativado` (`instalar` = a file the app doesn't own holds the destination;
 clicking installs over it with a Desfazer toast); installed is silent. The panel has a search box, status chips (**Todos ·
 Instalado · Draft · Com erro**, `TreeFilterChips`, with a channel row under Draft / Com erro) and a "+" menu (Skill/Agent/Instruction/Servidor MCP/Importar plugin). Nothing polls: the status
 and the health report refetch on load, scope switch and after writes. Search and
-chip are local state; the list is keyed by scope, so they reset on a scope switch. Sections: at Início
-(`isHome`) none (one editable list); in a workspace, **Workspace** (editable) then **Global** (collapsed,
-also editable; see below). Each section starts with its Instructions row(s), outside any group. Collapse state is
-kept per `tree-group:<scopeId|home>:<section>:<group>`. The Explorer ends in a **Terminais** section (`TerminalsSection`) under the file tree — the one list of everything running in the workspace; its ＋▾ menu starts a shell at the root, in a folder (`FolderPickerDialog`) or a launch configuration, and a folder row's context menu offers "Abrir terminal aqui". Rows open the same editors as before (`EditorPanel` tabs, `McpEditorDialog`); `PluginTreeRow` keeps the
+chip are local state; the list is keyed by scope, so they reset on a scope switch. There are no sections: at Início
+the user origins are **Global** and **Detectadas**; in a workspace the sub-headers above apply, all editable
+(Global's too; see below). The Instructions rows come first, outside any group. Collapse state is kept per
+`tree-group:<scopeId|home>:<group>`. The Explorer ends in a **Terminais** section (`TerminalsSection`) under the file tree — the one list of everything running in the workspace; its ＋▾ menu starts a shell at the root, in a folder (`FolderPickerDialog`) or a launch configuration, and a folder row's context menu offers "Abrir terminal aqui". Rows open the same editors as before (`EditorPanel` tabs, `McpEditorDialog`); `PluginTreeRow` keeps the
 "Publicar" action (`PublishPluginDialog`) in its row menu, and "Importar plugin" lives in the "+" menu. Editing a
 an MCP server or a hook shows `ChannelSyncSection`: per channel, the destination path and how it is delivered,
 or the failing check with "Abrir diagnóstico"; the skill/agent/instruction page shows the same rows as one dot
@@ -499,10 +502,24 @@ on Início's Visão geral card. "Ver todas" opens the Histórico tab with scope 
 
 An item is "local" when `scopes[0] === 'workspace'` and `scopeId` is the open workspace
 (`buildCustomizationTree`'s origin rule); at Início, or while the workspace loads, every item is local.
-Inside a workspace, Global's skills/agents, MCP servers, hooks, plugins and the personal instruction are listed
-in the collapsed **Global** section below the workspace's own items, with the same menu and the same editable
-`entity:<urn>` tab as a local item — `ScopedEntityRepository` routes a `personal` save to Global whichever scope
-is open. `EditorPanel`'s `fromGlobal` prop (a `personal` entity with a workspace open) shows a notice that the
+Inside a workspace, Global's skills/agents, MCP servers, hooks and the personal instruction are listed under the
+**Global** sub-header of their type, with the same menu and the same editable tab as a local item —
+`ScopedEntityRepository` routes a `personal` save to Global whichever scope is open.
+
+**One identity per item.** `lib/customization-identity.ts` derives the one string that names an item across the list,
+the Workbench tab, the highlight and the undoable delete: `entityTabId` (`entity:<levelKey>:<urn>`, or
+`entity:plugin:<pluginId>:<urn>` for a plugin's — so an own skill, a plugin's and another plugin's of the same name
+get three tabs), `partTabId`, `mcpTabId`, `detectedTabId`. The entity preview tab no longer exists: a plugin's skill or
+agent opens the same `CustomizationPage`, read-only (`file` on the `Entity` carries the real file for it), and a level
+with only a channel's file opens `DetectedFilePage` (`detected` tab, never persisted). Pages follow the list instead
+of owning a frozen copy: `useDiskFollow` / `reconcileWithDisk` (`lib/customization-file/reconcile.ts`) reload a clean
+page when its file changes and ask `Recarregar` / `Manter o meu` when there is unsaved text. A delete hides the row and
+conceals its tabs (`pending-delete-store.ts`) until it commits, then closes them.
+
+**Guidance.** `GuidanceService` (`guidance.save`; `part.delete` goes through it too) writes an item's "how to use it"
+part and the one-line link in the level's instruction together (`shared/guidance.ts`: `guidePartName`, `guideLine`,
+`addGuideLine`, `removeGuideLine`), and `skill.copy` (`SkillService.copyFromPlugin`) copies a plugin skill with all its
+files into Global. `EditorPanel`'s `fromGlobal` prop (a `personal` entity with a workspace open) shows a notice that the
 change reaches every workspace.
 The same model decides the other kinds' origin: hooks have no workspace scoping, so inside a workspace they
 all fall under **Global**; an MCP server's `project-local`/`project-shared` scope is matched against the open

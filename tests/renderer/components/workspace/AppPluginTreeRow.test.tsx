@@ -29,10 +29,7 @@ describe('AppPluginTreeRow', () => {
 
     const user = userEvent.setup();
     await user.click(row);
-    expect(screen.getByTestId('tree-plugin-kind-AIR-skill')).toHaveTextContent('2');
-    expect(screen.getByTestId('tree-plugin-kind-AIR-mcp')).toHaveTextContent('1');
-    expect(screen.getByTestId('tree-plugin-kind-AIR-hook')).toHaveTextContent('1');
-    await user.click(screen.getByTestId('tree-plugin-kind-AIR-skill'));
     expect(screen.getByText('commit')).toBeInTheDocument();
+    expect(screen.getByText('instructions')).toBeInTheDocument();
   });
 });

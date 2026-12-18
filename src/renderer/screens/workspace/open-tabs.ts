@@ -1,7 +1,10 @@
+import { entityTabId } from '../../lib/customization-identity.js';
 import type { PreviewSource } from '../../components/workspace/EditorPanel.js';
 import type { WorkspaceAreaTab } from '../../lib/workspace-area-store.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
 import type { Part } from '../../../shared/parts.js';
+import type { PartDraft } from '../../components/workspace/PartPage.js';
+import type { DetectedEntity } from '../../../shared/detected.js';
 import type { GitDiffSource } from '../../../shared/git.js';
 import type { PersistedTab } from '../../../shared/open-editors.js';
 import type { SessionAnchor } from '../../../shared/session.js';
@@ -16,7 +19,8 @@ export type OpenTab =
   | { id: string; kind: EntityKind; entity: Skill | Agent; isCreate: boolean; dirty?: boolean }
   | { id: string; kind: 'instruction'; entity: Instruction; isCreate: boolean; dirty?: boolean }
   // A renamed part keeps the tab's id, so `part.id` is what says which part it shows.
-  | { id: string; kind: 'part'; part: Part; dirty?: boolean }
+  /** `draft`: not on disk yet — an item's instructions, written by the flow that started it. Saving clears it. */
+  | { id: string; kind: 'part'; part: Part; dirty?: boolean; draft?: PartDraft }
   // `scopeId`: the scope that owns the session (`null` = Início), known when it was opened from the list.
   // A session tab whose scope is not the active one is "foreign": it follows the user across switches
   // and is never saved with the active scope's tabs.
@@ -27,6 +31,8 @@ export type OpenTab =
   | { id: string; kind: 'preview'; label: string; source: PreviewSource }
   | { id: string; kind: 'history' }
   | { id: string; kind: 'config'; page: string }
+  // A file a channel keeps, read-only until imported. Not persisted: it exists while the channel's file does.
+  | { id: string; kind: 'detected'; item: DetectedEntity }
   // Not persisted: a server's id follows its scope and source, which a later launch may not have.
   | { id: string; kind: 'mcp'; serverId: string; label: string }
   | { id: string; kind: 'browser'; tabId: string }
@@ -37,7 +43,8 @@ export type OpenTab =
 
 /** What a restore checks a saved reference against — what still exists right now. */
 export interface RestoreContext {
-  entitiesByUrn: ReadonlyMap<string, Skill | Agent | Instruction>;
+  /** Keyed by `entityTabId`, and by the bare urn for own items (tabs saved without an identity). */
+  entitiesByIdentity: ReadonlyMap<string, Skill | Agent | Instruction>;
   partsById: ReadonlyMap<string, Part>;
   terminalIds: ReadonlySet<string>;
   sessionIds: ReadonlySet<string>;
@@ -57,13 +64,13 @@ export function toPersisted(tabs: readonly OpenTab[]): PersistedTab[] {
         if (tab.external === true) return [];
         return [{ id: tab.id, kind: 'file', relPath: tab.relPath, ...(tab.pinned === true ? { pinned: true } : {}) }];
       case 'preview':
-        return tab.source.kind === 'file' ? [{ id: tab.id, kind: 'file-preview', relPath: tab.source.path }] : [];
+        return [{ id: tab.id, kind: 'file-preview', relPath: tab.source.path }];
       case 'skill':
       case 'agent':
       case 'instruction':
-        return tab.isCreate ? [] : [{ id: tab.id, kind: 'entity', entityKind: tab.kind, urn: tab.entity.urn }];
+        return tab.isCreate ? [] : [{ id: tab.id, kind: 'entity', entityKind: tab.kind, urn: tab.entity.urn, identity: entityTabId(tab.entity) }];
       case 'part':
-        return [{ id: tab.id, kind: 'part', partId: tab.part.id }];
+        return tab.draft !== undefined ? [] : [{ id: tab.id, kind: 'part', partId: tab.part.id }];
       case 'session':
         return [{ id: tab.id, kind: 'session', anchor: tab.anchor, sessionId: tab.sessionId, label: tab.label }];
       case 'terminal':
@@ -77,6 +84,7 @@ export function toPersisted(tabs: readonly OpenTab[]): PersistedTab[] {
       case 'browser':
         return []; // recovered from the main process by `reconcileBrowserTabs`
       case 'mcp':
+      case 'detected':
       case 'external-session':
       case 'review':
         return [];
@@ -100,11 +108,12 @@ export async function restoreTabs(saved: readonly PersistedTab[], ctx: RestoreCo
             ? { id: tab.id, kind: 'preview', label: tab.relPath.split('/').pop() || tab.relPath, source: { kind: 'file', path: tab.relPath } }
             : null;
         case 'entity': {
-          const entity = ctx.entitiesByUrn.get(tab.urn);
+          const entity = ctx.entitiesByIdentity.get(tab.identity ?? tab.urn);
           if (entity === undefined) return null;
+          const id = entityTabId(entity);
           return tab.entityKind === 'instruction'
-            ? { id: tab.id, kind: 'instruction', entity: entity as Instruction, isCreate: false }
-            : { id: tab.id, kind: tab.entityKind, entity: entity as Skill | Agent, isCreate: false };
+            ? { id, kind: 'instruction', entity: entity as Instruction, isCreate: false }
+            : { id, kind: tab.entityKind, entity: entity as Skill | Agent, isCreate: false };
         }
         case 'part': {
           const part = ctx.partsById.get(tab.partId);

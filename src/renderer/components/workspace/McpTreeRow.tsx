@@ -1,18 +1,19 @@
+import { callIpc } from '../../lib/ipc.js';
 import { useState } from 'react';
-import { Tooltip, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import { KeyRound } from 'lucide-react';
-import { TreeGroupRow } from './TreeGroup.js';
-import { RowLabel, RowSignal, rowMuted, rowMutedStyle, rowTestId } from './RowBadgeSlot.js';
+import { mcpTabId } from '../../lib/customization-identity.js';
+import { CustomizationRow } from './CustomizationRow.js';
+import { RowLabel, RowSignal } from './RowBadgeSlot.js';
 import { customizationMenu, toRowActions } from './customization-menu.js';
 import { useRequestDelete } from '../../hooks/use-undoable-delete.js';
-import { RowContextMenu, useRowContextMenu, type RowContextMenuAction } from './RowContextMenu.js';
+import type { RowContextMenuAction } from './RowContextMenu.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { useImportDetected } from '../../hooks/use-detected.js';
 import { useDeleteMcp } from '../../hooks/use-mcp-mutations.js';
 import { useSetEntityEnabled } from '../../hooks/use-set-entity-enabled.js';
 import { IpcCallError } from '../../lib/ipc.js';
 import { openMcpPage } from '../../lib/workspace-area-store.js';
-import { McpEditorDialog } from '../../screens/mcps/McpEditorDialog.js';
 import { needsAuth, type McpServer } from '../../../shared/mcp.js';
 import type { TreeItem } from '../../lib/customization-tree.js';
 import { entityUrn, isAppSource } from '../../../shared/entity.js';
@@ -43,26 +44,31 @@ interface McpTreeRowProps {
 }
 
 /**
- * One MCP server: a click opens its page (`McpPage`), where sign-in happens. Its one signal is a channel mark with a
- * badge (sign-in pending reads as an error there); the menu leads with what resolves it — Conectar (to the same
- * page) or Importar — then toggle/edit/delete for the user's own.
+ * One MCP server: a click opens its page (`McpPage`), where sign-in and editing happen. Its one signal is a channel mark
+ * with a badge (sign-in pending reads as an error there); the menu leads with what resolves it — Conectar (to the same
+ * page) or Importar — then toggle/delete for the user's own.
  */
 export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowProps): React.ReactElement | null {
   const del = useDeleteMcp();
   const requestDelete = useRequestDelete();
   const setEnabled = useSetEntityEnabled();
   const importer = useImportDetected();
-  const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const rowMenu = useRowContextMenu<McpServer>();
   if (item.entity.kind !== 'mcp') return null;
   const server = item.entity.value;
   const fromApp = server.source.kind === 'plugin' && isAppSource(server.source);
   const onMutationError = (err: unknown): void => setToast({ variant: 'error', message: errorMessage(err) });
   const detectedId = server.source.kind === 'detected' && server.source.importable === true ? server.source.detectedId : undefined;
-  const runImport = detectedId !== undefined ? (): void => importer.mutate({ id: detectedId, kind: 'mcp' }, { onError: onMutationError }) : undefined;
+  // The imported server's page opens, found by name in the list as it is after the import.
+  const importAndOpen = async (id: string): Promise<void> => {
+    await importer.mutateAsync({ id, kind: 'mcp' });
+    const imported = (await callIpc<McpServer[]>('mcp.list', {}))?.find((s) => s.name === server.name && s.source.kind === 'workspace');
+    if (imported) openMcpPage(imported);
+  };
+  const runImport = detectedId !== undefined ? (): void => void importAndOpen(detectedId).catch(onMutationError) : undefined;
 
   const own = server.source.kind === 'workspace';
+  const toggle = (): void => setEnabled.mutate({ urn: entityUrn('mcp', server.name), enabled: !server.enabled }, { onError: onMutationError });
   const lifecycle = toRowActions(
     customizationMenu({
       entity: { kind: 'mcp', name: server.name, scopes: ['personal'] },
@@ -77,44 +83,29 @@ export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowPro
       ...(runImport !== undefined ? { import: runImport } : {}),
       ...(own
         ? {
-            edit: () => setEditing(true),
-            toggle: () => setEnabled.mutate({ urn: entityUrn('mcp', server.name), enabled: !server.enabled }, { onError: onMutationError }),
-            delete: () => requestDelete({ key: item.urn, message: `"${server.name}" excluído`, commit: () => del.mutateAsync({ id: server.id }) }),
+            toggle,
+            delete: () => requestDelete({ key: mcpTabId(server.id), message: `"${server.name}" excluído`, commit: () => del.mutateAsync({ id: server.id }) }),
           }
         : {}),
     },
   );
   // A detected server is the channel's until imported: it signs in once it is the app's.
   const authPending = server.source.kind !== 'detected' && needsAuth(server);
-  const actions: RowContextMenuAction[] = rowMenu.state
-    ? [
-        ...(authPending ? [{ key: 'authenticate', label: 'Conectar', glyph: KeyRound, emphasis: true, onSelect: () => openMcpPage(server) }] : []),
-        ...lifecycle.map((a, i) => (authPending && i === 0 ? { ...a, separatorBefore: true } : a)),
-      ]
-    : [];
-  // Detected servers offer a menu only when importable.
-  const hasMenu = own || authPending || runImport !== undefined;
+  const actions = (): RowContextMenuAction[] => [
+    ...(authPending ? [{ key: 'authenticate', label: 'Conectar', glyph: KeyRound, emphasis: true, onSelect: () => openMcpPage(server) }] : []),
+    ...lifecycle.map((a, i) => (authPending && i === 0 ? { ...a, separatorBefore: true } : a)),
+  ];
 
   return (
     <>
-      <TreeGroupRow
-        testId={rowTestId(item)}
+      <CustomizationRow
+        item={item}
         depth={depth}
-        muted={rowMuted(item)}
-        mutedStyle={rowMutedStyle(item)}
-        primary={
-          fromApp ? (
-            <Tooltip title={APP_SERVER_HINT}>
-              <span>
-                <RowLabel item={item} />
-              </span>
-            </Tooltip>
-          ) : (
-            <RowLabel item={item} />
-          )
-        }
-        {...(fromApp ? {} : { onClick: () => openMcpPage(server) })}
-        {...(hasMenu ? { onContextMenu: (e: React.MouseEvent) => rowMenu.openMenu(e, server) } : {})}
+        label={<RowLabel item={item} />}
+        description={fromApp ? APP_SERVER_HINT : undefined}
+        menu={actions}
+        {...(fromApp ? {} : { onOpen: () => openMcpPage(server) })}
+        {...(own ? { onActivate: toggle } : {})}
         badge={
           <>
             {showScope && (
@@ -126,8 +117,6 @@ export function McpTreeRow({ item, showScope = false, depth = 1 }: McpTreeRowPro
           </>
         }
       />
-      {editing && <McpEditorDialog key={server.id} open mode="edit" initial={server} onClose={() => setEditing(false)} />}
-      <RowContextMenu state={rowMenu.state} onClose={rowMenu.closeMenu} actions={actions} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </>
   );

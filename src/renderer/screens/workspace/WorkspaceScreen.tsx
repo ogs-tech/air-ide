@@ -82,11 +82,12 @@ import {
   subscribeBrowserTabs,
 } from '../../lib/browser-tabs-store.js';
 import { seedFolderInstruction, seedWorkspaceInstruction } from '../../lib/instruction-seed.js';
-import { entityBody } from '../../lib/entity-body.js';
+import { detectedTabId, entityTabId, partTabId } from '../../lib/customization-identity.js';
+import { matchesKey, onDeletePending, onDeleted, usePendingDeletes } from '../../lib/pending-delete-store.js';
 import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace, useWorkspaces } from '../../hooks/use-workspaces.js';
 import { useProfiles } from '../../hooks/use-profiles.js';
 import { DEFAULT_PROFILE_ID, profileColor } from '../../../shared/account.js';
-import { useInvalidateCustomization } from '../../hooks/use-customization-list.js';
+import { useCustomizationList, useInvalidateCustomization } from '../../hooks/use-customization-list.js';
 import { registerOpenExternal, requestOpenExternal } from '../../lib/external-open-store.js';
 import { useExternalSessions } from '../../hooks/use-external-sessions.js';
 import { ExternalSessionPanel } from '../../components/workspace/ExternalSessionPanel.js';
@@ -109,8 +110,12 @@ import {
   useShowHiddenFiles,
 } from '../../hooks/use-file-browser.js';
 import { useHealthReport } from '../../hooks/use-health-report.js';
-import { useInvalidateInstructions } from '../../hooks/use-instructions.js';
-import { PartPage } from '../../components/workspace/PartPage.js';
+import { useInstructionsList, useInvalidateInstructions } from '../../hooks/use-instructions.js';
+import { useParts } from '../../hooks/use-parts.js';
+import { PartPage, type PartDraft } from '../../components/workspace/PartPage.js';
+import { useGuideFlow } from '../../hooks/use-guide-flow.js';
+import { DetectedFilePage } from '../../components/workspace/DetectedFilePage.js';
+import type { DetectedEntity } from '../../../shared/detected.js';
 import { onCustomizationOpenRequest, onPartOpenRequest, onPartRenamed, onPartsRemoved } from '../../lib/part-links/index.js';
 import { partFileName, type LinkEntry, type Part } from '../../../shared/parts.js';
 import { isPersonalInstruction } from '../../../shared/entity.js';
@@ -128,8 +133,11 @@ import { isNotePath } from '../../lib/note-path.js';
 import { registerExternalFileOpener, registerFileOpener } from '../../lib/file-opener.js';
 import { revealInEditor, type RevealTarget } from '../../lib/editor-navigation.js';
 import { noteRecentFile } from '../../lib/recent-files-store.js';
-import { Copy, FolderSearch, NotebookText, Plus, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
+import { Copy, FolderSearch, NotebookText, Plus, ScrollText, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
 import { isForeignSessionTab, restoreTabs, toPersisted, type EntityKind, type OpenTab, type RestoreContext } from './open-tabs.js';
+
+/** What a tab shows, as deletes name it: a renamed part's tab keeps its old id. */
+const tabIdentity = (tab: OpenTab): string => (tab.kind === 'part' ? partTabId(tab.part) : tab.id);
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -138,17 +146,24 @@ function errorMessage(err: unknown): string {
 /** Reads what still exists, to check a saved tab against. Anything unreachable (no terminals at Início) counts as gone. */
 async function loadRestoreContext(): Promise<RestoreContext> {
   const settled = async <T,>(call: Promise<T>, fallback: T): Promise<T> => call.catch(() => fallback);
+  const list = <T,>(method: string): Promise<T[]> =>
+    Promise.all((['project', 'personal'] as const).map((scope) => settled(callIpc<T[]>(method, { scope }), []))).then((both) => both.flat().filter(Boolean));
   const [skills, agents, instructions, parts, terminals, sessions] = await Promise.all([
-    settled(callIpc<Skill[]>('skill.list', { scope: 'personal' }), []),
-    settled(callIpc<Agent[]>('agent.list', { scope: 'personal' }), []),
+    list<Skill>('skill.list'),
+    list<Agent>('agent.list'),
     settled(callIpc<Instruction[]>('instruction.list', {}), []),
     settled(callIpc<Part[]>('part.list', {}), []),
     settled(callIpc<TerminalSnapshot[]>('terminal.list'), []),
     settled(callIpc<SessionSnapshot[]>('session.list'), []),
   ]);
-  const entities = [...skills, ...agents, ...instructions];
+  const entities = [...skills, ...agents, ...(instructions ?? [])];
   return {
-    entitiesByUrn: new Map(entities.map((e) => [e.urn, e])),
+    entitiesByIdentity: new Map(
+      entities.flatMap((e): [string, Skill | Agent | Instruction][] => [
+        [entityTabId(e), e],
+        ...(e.source.kind === 'plugin' ? [] : [[e.urn, e] as [string, Skill | Agent | Instruction]]),
+      ]),
+    ),
     partsById: new Map((Array.isArray(parts) ? parts : []).map((p) => [p.id, p])),
     terminalIds: new Set(terminals.map((t) => t.terminalId)),
     sessionIds: new Set(sessions.map((s) => s.sessionId)),
@@ -300,19 +315,19 @@ export function WorkspaceScreen(): React.ReactElement {
   useEffect(() => window.api.ide?.onOpenFile((event) => openForAgent(event)), []);
 
   const openEntityTab = (kind: EntityKind, entity: Skill | Agent, isCreate: boolean): void => {
-    const id = isCreate ? `entity-new:${kind}:${++newTabSeq.current}` : `entity:${entity.urn}`;
+    const id = isCreate ? `entity-new:${kind}:${++newTabSeq.current}` : entityTabId(entity);
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind, entity, isCreate }]));
     setActiveTabId(id);
   };
 
   const openInstructionTab = (entity: Instruction, isCreate: boolean): void => {
-    const id = isCreate ? `entity-new:instruction:${++newTabSeq.current}` : `entity:${entity.urn}`;
+    const id = isCreate ? `entity-new:instruction:${++newTabSeq.current}` : entityTabId(entity);
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'instruction', entity, isCreate }]));
     setActiveTabId(id);
   };
 
   /** A part opens beside the text that led to it, and only once. */
-  const openPartTab = (part: Part): void => {
+  const openPartTab = (part: Part, draft?: PartDraft): void => {
     const existing = openTabs.find((t) => t.kind === 'part' && t.part.id === part.id);
     if (existing !== undefined) {
       setActiveTabId(existing.id);
@@ -324,10 +339,12 @@ export function WorkspaceScreen(): React.ReactElement {
     setOpenTabs((prev) => {
       const at = prev.findIndex((t) => t.id === activeTabId) + 1;
       const index = at === 0 ? prev.length : at;
-      return [...prev.slice(0, index), { id, kind: 'part', part }, ...prev.slice(index)];
+      return [...prev.slice(0, index), { id, kind: 'part', part, ...(draft !== undefined ? { draft } : {}) }, ...prev.slice(index)];
     });
     setActiveTabId(id);
   };
+
+  const guide = useGuideFlow({ workspace: activeWorkspace ?? null, openPart: (part) => openPartTab(part), openDraft: openPartTab });
 
   const openPartLatest = useEffectEvent((part: Part) => openPartTab(part));
   useEffect(() => onPartOpenRequest((part) => openPartLatest(part)), []);
@@ -356,6 +373,40 @@ export function WorkspaceScreen(): React.ReactElement {
       }),
     [],
   );
+
+  // The same lists the Customizações tree reads: each open page follows its item there.
+  const inWorkspace = Boolean(activeWorkspace);
+  const listed = [
+    useCustomizationList('skill', 'skill.list').data,
+    useCustomizationList('skill', 'skill.list', 'project', inWorkspace).data,
+    useCustomizationList('agent', 'agent.list').data,
+    useCustomizationList('agent', 'agent.list', 'project', inWorkspace).data,
+    useInstructionsList().data,
+  ].flatMap((list) => (Array.isArray(list) ? (list as (Skill | Agent | Instruction)[]) : []));
+  const listedByIdentity = new Map(listed.map((e) => [entityTabId(e), e]));
+  const listedParts = useParts().data;
+
+  // What is waiting out its undo window hides its tab; once deleted, the tab closes, unsaved text and all.
+  const pendingDeletes = usePendingDeletes();
+  const isConcealed = (tab: OpenTab): boolean => [...pendingDeletes].some((key) => matchesKey(tabIdentity(tab), key));
+  useEffect(
+    () =>
+      onDeleted((keys) => {
+        const gone = (t: OpenTab): boolean => keys.some((key) => matchesKey(tabIdentity(t), key));
+        setOpenTabs((prev) => {
+          const next = prev.filter((t) => !gone(t));
+          setActiveTabId((cur) => (next.some((t) => t.id === cur) || !prev.some((t) => t.id === cur) ? cur : OVERVIEW_TAB_ID));
+          return next;
+        });
+      }),
+    [],
+  );
+  // A hidden tab cannot stay in front.
+  const leaveConcealed = useEffectEvent((keys: readonly string[]): void => {
+    const active = openTabs.find((t) => t.id === activeTabId);
+    if (active && keys.some((key) => matchesKey(tabIdentity(active), key))) setActiveTabId(OVERVIEW_TAB_ID);
+  });
+  useEffect(() => onDeletePending((keys) => leaveConcealed(keys)), []);
 
   // Tab identity is keyed by the concrete sessionId (not the anchor), so a
   // workspace/personal anchor with several coexisting sessions gets one tab
@@ -576,16 +627,6 @@ export function WorkspaceScreen(): React.ReactElement {
               source: { kind: 'file', path: relPath },
             },
           ],
-    );
-    setActiveTabId(id);
-  };
-
-  // Same idea as `openFilePreviewTab`, for a Skill/Agent/Instruction body —
-  // the entity's already-loaded body is rendered straight away, no fetch.
-  const openEntityPreviewTab = (urn: string, label: string, body: string): void => {
-    const id = `preview:entity:${urn}`;
-    setOpenTabs((prev) =>
-      prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'preview', label, source: { kind: 'entity', body } }],
     );
     setActiveTabId(id);
   };
@@ -927,10 +968,10 @@ export function WorkspaceScreen(): React.ReactElement {
   });
 
   // A tab keeps its identity across a save: an in-progress "new skill" tab
-  // becomes that skill's real `entity:<urn>` tab in place, the same way
+  // becomes that skill's real `entityTabId` tab in place, the same way
   // saving a file doesn't open a second tab for it.
   const handleTabSaved = (id: string, saved: Skill | Agent | Instruction): void => {
-    const savedId = `entity:${saved.urn}`;
+    const savedId = entityTabId(saved);
     setOpenTabs((prev) =>
       prev.map((t) => (t.id === id && t.kind !== 'file' && t.kind !== 'session' ? ({ ...t, id: savedId, entity: saved, isCreate: false, dirty: false } as OpenTab) : t)),
     );
@@ -938,9 +979,6 @@ export function WorkspaceScreen(): React.ReactElement {
   };
 
   const openInstructionEditor = (entity: Instruction, isCreate: boolean): void => openInstructionTab(entity, isCreate);
-
-  const previewEntity = (entity: Skill | Agent | Instruction): void =>
-    openEntityPreviewTab(entity.urn, entity.name, entityBody(entity));
 
   // Where a session started from "here" runs: the open workspace's root, or
   // the home dir at Início.
@@ -1019,7 +1057,8 @@ export function WorkspaceScreen(): React.ReactElement {
     void (async () => {
       try {
         const level = request.name === 'instructions' ? request.level : undefined;
-        const args = level ? (await callIpc<{ absolutePath: string }>('part.mainPath', { level })).absolutePath : undefined;
+        const file = request.name === 'instructions' ? request.file : undefined;
+        const args = file ?? (level ? (await callIpc<{ absolutePath: string }>('part.mainPath', { level })).absolutePath : undefined);
         const session = await callIpc<SessionSnapshotWithOutput>('session.spawn', {
           anchor: appSkillAnchor(request, open),
           harness: skillChannel,
@@ -1074,11 +1113,13 @@ export function WorkspaceScreen(): React.ReactElement {
     startNewActionSession({ kind: 'workspace', workspaceId: activeWorkspace.id, folders: [folder] }, rel === '' ? '.' : rel);
   };
 
-  const newActionForEntity = (kind: EntityKind, entity: Skill | Agent): void =>
-    newActionFromResolvedPath(anchorForEntityScope(entity), async () => {
-      const { absolutePath } = await callIpc<{ absolutePath: string }>(`${kind}.resolvePath`, { id: entity.name });
-      return absolutePath;
-    });
+  // A new session whose input already names the skill or agent, unsent: the user says what for. A plugin's skill
+  // is invoked under its plugin, without the marketplace.
+  const newActionForEntity = (kind: EntityKind, entity: Skill | Agent): void => {
+    const plugin = entity.source.kind === 'plugin' ? `${entity.source.pluginId.split('@')[0]}:` : '';
+    const draft = kind === 'skill' ? `/${plugin}${entity.name} ` : `Use o agente ${entity.name} para `;
+    startDraftSession(anchorForEntityScope(entity), 'claude', draft);
+  };
 
   const newActionForInstruction = (entity: Instruction): void =>
     newActionFromResolvedPath(anchorForEntityScope(entity), async () => {
@@ -1193,6 +1234,9 @@ export function WorkspaceScreen(): React.ReactElement {
     if (explorerCollapsed) toggleExplorerPanel();
     openConfigPage(page ?? lastConfigPageRef.current);
   };
+  // A renamed part's tab keeps its old id; its row is named by the part.
+  const activePartTab = openTabs.find((t) => t.id === activeTabId);
+  const activePart = activePartTab?.kind === 'part' ? activePartTab.part : undefined;
   const activeConfigPage = activeTabId.startsWith('config:') ? configPageOfTabId(activeTabId) : null;
   useEffect(() => {
     if (activeConfigPage !== null) lastConfigPageRef.current = activeConfigPage;
@@ -1203,6 +1247,13 @@ export function WorkspaceScreen(): React.ReactElement {
   });
 
   // One tab per MCP server: clicking its row again focuses the page already open.
+  // A channel's own instruction file opens beside the app's, read-only; importing replaces it with the instruction.
+  const openDetectedTab = (item: DetectedEntity): void => {
+    const id = detectedTabId(item.id);
+    setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'detected', item }]));
+    setActiveTabId(id);
+  };
+
   const openMcpTab = ({ id: serverId, name }: { id: string; name: string }): void => {
     const id = `mcp:${serverId}`;
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'mcp', serverId, label: name }]));
@@ -1458,6 +1509,27 @@ export function WorkspaceScreen(): React.ReactElement {
         render: () => <ConfigPage page={tab.page} />,
       };
     }
+    if (tab.kind === 'detected') {
+      const file = String(tab.item.preview['file'] ?? tab.item.path);
+      return {
+        id: tab.id,
+        kind: 'detected',
+        glyph: ScrollText,
+        label: file,
+        breadcrumb: tab.item.path,
+        dense: true,
+        onClose: () => closeTab(tab.id),
+        render: () => (
+          <DetectedFilePage
+            item={tab.item}
+            onImported={(entity) => {
+              removeTab(tab.id);
+              void invalidateInstructions().then(() => openInstructionTab(entity, false));
+            }}
+          />
+        ),
+      };
+    }
     if (tab.kind === 'mcp') {
       return {
         id: tab.id,
@@ -1587,10 +1659,14 @@ export function WorkspaceScreen(): React.ReactElement {
         render: (hidden) => (
           <PartPage
             part={tab.part}
+            draft={tab.draft}
+            current={listedParts?.find((p) => p.id === tab.part.id)}
             active={!hidden}
             onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
             registerSave={registerTabSave(tab.id)}
-            onSaved={(part) => setOpenTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'part' ? { ...t, part } : t)))}
+            onSaved={(part) =>
+              setOpenTabs((prev) => prev.map((t) => (t.id === tab.id && t.kind === 'part' ? { id: t.id, kind: 'part', part, ...(t.dirty !== undefined ? { dirty: t.dirty } : {}) } : t)))
+            }
           />
         ),
       };
@@ -1628,6 +1704,7 @@ export function WorkspaceScreen(): React.ReactElement {
         <EditorPanel
           subject="entity"
           initial={tab.entity}
+          current={tab.isCreate ? undefined : listedByIdentity.get(entityTabId(tab.entity))}
           isCreate={tab.isCreate}
           active={!hidden}
           workspaceId={activeWorkspace?.id ?? null}
@@ -1647,6 +1724,7 @@ export function WorkspaceScreen(): React.ReactElement {
       ),
     };
   });
+  for (const [i, tab] of orderedTabs.entries()) if (isConcealed(tab)) canvasTabs[i]!.concealed = true;
 
   // Workspaces, Starter Pack, Marketplaces and Diagnóstico are app-level
   // destinations, not scoped to any one workspace: at Início they are the
@@ -1958,12 +2036,14 @@ export function WorkspaceScreen(): React.ReactElement {
                 : {})}
               {...(entityLocalScope ? { localScope: entityLocalScope } : {})}
               {...(mcpMatchPath ? { mcpMatchPath } : {})}
+              activeRow={activePart ? partTabId(activePart) : activeTabId}
               onEditEntity={openEntityTab}
-              onPreviewEntity={previewEntity}
               onNewActionForEntity={newActionForEntity}
               onOpenInstruction={openInstructionEditor}
+              onOpenDetected={openDetectedTab}
               onNewActionForInstruction={newActionForInstruction}
               onOpenPart={openPartTab}
+              onGuide={guide.start}
               sessionsScope={sessionsScope}
               onOpenSession={openSessionAnywhere}
               onSessionRemoved={removeSessionTab}
@@ -1999,6 +2079,7 @@ export function WorkspaceScreen(): React.ReactElement {
           onError={(message) => setToast({ variant: 'error', message })}
         />
       )}
+      {guide.dialogs}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </Box>
   );

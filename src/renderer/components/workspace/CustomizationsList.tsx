@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Box,
-  Divider,
   IconButton,
   InputBase,
   List,
@@ -27,7 +26,9 @@ import { PluginTreeRow } from './PluginTreeRow.js';
 import { AppPluginTreeRow } from './AppPluginTreeRow.js';
 import { PersistedGroup } from './TreeGroup.js';
 import { TreeFilterChips } from './TreeFilterChips.js';
-import { ScopeSection } from './ScopeSection.js';
+import { itemIdentity, partTabId } from '../../lib/customization-identity.js';
+import { OriginGroupRows } from './OriginGroupRows.js';
+import { ActiveRowContext } from './CustomizationRow.js';
 import { useCustomizationTree } from '../../hooks/use-customization-tree.js';
 import { McpEditorDialog } from '../../screens/mcps/McpEditorDialog.js';
 import { HookEditorDialog } from '../../screens/hooks/HookEditorDialog.js';
@@ -38,7 +39,8 @@ import { pluginsQueryKey } from '../../hooks/use-plugins.js';
 import { blankCustomization } from '../../lib/blank-customization.js';
 import { useAppSkillChannel } from '../../hooks/use-run-channels.js';
 import { startAppSkill } from '../../lib/app-skill-starter.js';
-import type { TreeFilter, TreeGroup, TreeItem, TreeSection } from '../../lib/customization-tree.js';
+import type { TreeFilter, TreeGroup, TreeItem } from '../../lib/customization-tree.js';
+import type { DetectedEntity } from '../../../shared/detected.js';
 import type { Agent, Instruction, Skill } from '../../../shared/entity.js';
 import type { Part } from '../../../shared/parts.js';
 import { invalidateHealth } from '../../hooks/use-health-report.js';
@@ -58,20 +60,24 @@ interface LocalScope {
 type EntityKind = 'skill' | 'agent';
 
 export interface CustomizationsListProps {
-  /** True at Início (Global): a single editable section. False while a workspace is open — or still loading. */
+  /** True at Início (Global). False while a workspace is open — or still loading. */
   isHome: boolean;
   localScope?: LocalScope;
   mcpMatchPath?: string;
   onEditEntity: (kind: EntityKind, entity: Skill | Agent, isCreate: boolean) => void;
-  onPreviewEntity: (entity: Skill | Agent | Instruction) => void;
   onNewActionForEntity: (kind: EntityKind, entity: Skill | Agent) => void;
   onOpenInstruction: (entity: Instruction, isCreate: boolean) => void;
+  onOpenDetected: (item: DetectedEntity) => void;
   onNewActionForInstruction: (entity: Instruction) => void;
   onOpenPart: (part: Part) => void;
+  /** "Adicionar instruções" / "Abrir instruções" on a plugin, skill or agent row. */
+  onGuide?: (item: TreeItem) => void;
   /** Workspace only: a fresh, unsaved instruction for "+". */
   seedWorkspaceInstruction?: () => Instruction;
   /** Multi-folder workspace only: a fresh, unsaved instruction for one folder; `takenNames` are the instruction names already used. */
   seedFolderInstruction?: (folder: string, takenNames: ReadonlySet<string>) => Instruction;
+  /** The identity of the item on screen: its row is highlighted. */
+  activeRow?: string | null;
   /** Collapses the container to its header. Owned by the panel split, which sizes the container. */
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -80,13 +86,12 @@ export interface CustomizationsListProps {
 type NewTarget = EntityKind | 'instruction' | 'mcp' | 'hook' | 'plugin';
 
 /**
- * Every customization of the current scope: its instruction row(s) ("Instruções") first, then one group per type
- * (Skills, Agents, MCP, Hooks, Plugins) — a type with nothing in it is left out. Inside a workspace the workspace's
- * own groups come first, then a Global section (Início's items, editable here too, collapsed by default). Each row
- * shows one signal at most (`RowSignal`: a channel mark with a badge, or a quiet word) and acts only through its menu
- * (⋯ or right-click). Detected items stay in their groups, receded, and are not counted. The `N com erro` chip (plus a
- * channel row) filters by status and combines with the search. The tree comes from one pure model
- * (`buildCustomizationTree`), so every count equals the app's own items the list shows.
+ * Every customization of the current scope: the instruction row(s) first, then one group per type (Skills, Agents, MCP,
+ * Hooks), each split by origin (folder, Workspace, Global, Detectadas, De plugins) — a type or origin with nothing in
+ * it is left out. A plugin is a collapsed row under each type it ships. Each row shows one signal at most
+ * (`RowSignal`: a channel mark with a badge, or a quiet word) and acts only through its menu (⋯ or right-click). The
+ * `N com erro` chip (plus a channel row) filters by status and combines with the search. The tree comes from one pure
+ * model (`buildCustomizationTree`), so every count equals the app's own items the list shows.
  *
  * Search and chip are local state: the parent keys this component by scope, so they reset on a switch.
  */
@@ -95,13 +100,15 @@ export function CustomizationsList({
   localScope,
   mcpMatchPath,
   onEditEntity,
-  onPreviewEntity,
   onNewActionForEntity,
   onOpenInstruction,
+  onOpenDetected,
   onNewActionForInstruction,
   onOpenPart,
+  onGuide,
   seedWorkspaceInstruction,
   seedFolderInstruction,
+  activeRow = null,
   collapsed = false,
   onToggleCollapsed,
 }: CustomizationsListProps): React.ReactElement {
@@ -168,20 +175,19 @@ export function CustomizationsList({
 
   const entityHandlers: EntityRowHandlers = {
     onEdit: onEditEntity,
-    onPreview: onPreviewEntity,
     onNewAction: onNewActionForEntity,
+    ...(onGuide ? { onGuide } : {}),
   };
   const instructionNames = new Set((instructions ?? []).map((i) => i.name));
 
   const instructionRow = (item: TreeItem, depth: number): React.ReactNode => {
-    if (item.entity.kind !== 'instruction' || undo.pendingKeys.has(item.urn)) return null;
+    if (item.entity.kind !== 'instruction' || undo.pendingKeys.has(itemIdentity(item))) return null;
     const { value, placement, folder, detected, parts } = item.entity;
     const shared = {
       item,
       depth,
       instruction: value,
       detected,
-      onPreview: onPreviewEntity,
       ...(skillChannel
         ? {
             onAskAi: () =>
@@ -198,7 +204,7 @@ export function CustomizationsList({
     const withParts = (rowDepth: number, render: (toggle: PartsToggle | undefined) => React.ReactNode): React.ReactNode => (
       <PartGroup
         key={item.key}
-        parts={parts.filter((part) => !undo.pendingKeys.has(part.id))}
+        parts={parts.filter((part) => !undo.pendingKeys.has(partTabId(part)))}
         depth={rowDepth}
         storageKey={`tree-group:${scopeKey}:instruction-parts:${item.urn}`}
         forceOpen={filtered}
@@ -216,6 +222,7 @@ export function CustomizationsList({
           kind="personal"
           seed={() => blankCustomization('instruction') as Instruction}
           onOpen={onOpenInstruction}
+          onOpenDetected={onOpenDetected}
           onNewAction={onNewActionForInstruction}
         />
       ));
@@ -232,7 +239,7 @@ export function CustomizationsList({
       <InstructionTreeRow
         {...shared}
         {...(toggle ? { partsToggle: toggle } : {})}
-        {...(placement === 'folder' ? { depth: depth + 1, label: 'Instruções' } : {})}
+        {...(placement === 'folder' ? { depth: depth + 1, label: 'instructions.md' } : {})}
         kind={placement}
         testId={
           placement === 'folder'
@@ -243,6 +250,7 @@ export function CustomizationsList({
         }
         seed={() => value ?? seed!()}
         onOpen={onOpenInstruction}
+        onOpenDetected={onOpenDetected}
         onNewAction={onNewActionForInstruction}
       />
     ));
@@ -267,13 +275,20 @@ export function CustomizationsList({
   };
 
   const groupRows = (group: TreeGroup, depth: number): React.ReactNode => {
+    const items = group.origins.flatMap((o) => o.items);
     // Two MCP servers with the same name differ only by where they are configured — say so on those rows.
     const mcpNames = new Map<string, number>();
-    if (group.id === 'mcp')
-      for (const item of group.items) mcpNames.set(item.name, (mcpNames.get(item.name) ?? 0) + 1);
-    return group.items
-      .filter((item) => !undo.pendingKeys.has(item.urn))
-      .map((item) => itemRow(item, depth, (mcpNames.get(item.name) ?? 0) > 1, group.items.some(hasParts)));
+    if (group.id === 'mcp') for (const item of items) mcpNames.set(item.name, (mcpNames.get(item.name) ?? 0) + 1);
+    const align = items.some(hasParts);
+    return group.origins.map((origin) => {
+      const shown = origin.items.filter((item) => !undo.pendingKeys.has(itemIdentity(item)));
+      if (shown.length === 0) return null;
+      return (
+        <OriginGroupRows key={origin.id} testId={`tree-origin-${group.id}-${origin.id}`} label={origin.label} depth={depth}>
+          {shown.map((item) => itemRow(item, depth, (mcpNames.get(item.name) ?? 0) > 1, align))}
+        </OriginGroupRows>
+      );
+    });
   };
 
   const hasParts = (item: TreeItem): boolean =>
@@ -285,8 +300,8 @@ export function CustomizationsList({
         return instructionRow(item, depth);
       case 'skill':
       case 'agent': {
-        if (undo.pendingKeys.has(item.urn)) return null;
-        const parts = (item.entity.parts ?? []).filter((part) => !undo.pendingKeys.has(part.id));
+        if (undo.pendingKeys.has(itemIdentity(item))) return null;
+        const parts = (item.entity.parts ?? []).filter((part) => !undo.pendingKeys.has(partTabId(part)));
         return (
           <PartGroup
             key={item.key}
@@ -304,7 +319,7 @@ export function CustomizationsList({
         );
       }
       case 'detected':
-        return <DetectedTreeRow key={item.key} item={item} depth={depth} />;
+        return <DetectedTreeRow key={item.key} item={item} depth={depth} onImported={(e) => onEditEntity(e.kind as EntityKind, e, false)} />;
       case 'mcp':
         return <McpTreeRow key={item.key} item={item} showScope={showMcpScope} depth={depth} />;
       case 'hook':
@@ -317,6 +332,7 @@ export function CustomizationsList({
             depth={depth}
             forceOpen={filtered}
             renderChild={(child, d) => itemRow(child, d)}
+            {...(onGuide ? { onGuide } : {})}
           />
         );
       case 'app-plugin':
@@ -327,58 +343,25 @@ export function CustomizationsList({
   const scopeKey = localScope?.scopeId ?? 'home';
   const isEmpty = filtered && tree.matched === 0;
   const isBlank = !filtered && tree.blank;
-  // Inside a workspace, Global's items follow the workspace's own under their own header.
-  const sectioned = !isHome && localScope !== undefined;
-  const localSection = tree.sections.find((s) => s.id === 'local');
-  const globalSection = tree.sections.find((s) => s.id === 'global');
-  const showGlobal = sectioned && globalSection !== undefined && !isEmpty && !(filtered && globalSection.rows === 0);
-  const localVisible = localSection !== undefined && !(filtered && localSection.rows === 0);
-  /** A section's body: its instruction row(s) right under it, ungrouped, then one collapsible group per type. */
-  const sectionBody = (section: TreeSection, base: number): React.ReactNode =>
-    section.groups.map((group) => {
-      if (group.id === 'instruction') return groupRows(group, base);
-      // An empty type is noise; "+" is where a new one starts.
-      if (group.items.length === 0) return null;
-      const id = section.id === 'global' ? `global-${group.id}` : group.id;
-      return (
-        <PersistedGroup
-          key={group.id}
-          id={id}
-          label={group.label}
-          count={group.count}
-          problems={group.problems}
-          storageKey={`tree-group:${scopeKey}:${section.id}:${group.id}`}
-          forceOpen={filtered}
-          depth={base}
-          defaultOpen
-        >
-          {groupRows(group, base + 1)}
-        </PersistedGroup>
-      );
-    });
   const rows = (
     <List disablePadding>
-      {localSection && (
-        <Box {...(sectioned ? { 'data-testid': 'control-panel-section-local' } : {})} sx={localVisible ? {} : { display: 'none' }}>
-          {sectionBody(localSection, 0)}
-        </Box>
-      )}
-      {showGlobal && (
-        <>
-          {localVisible && localSection.rows > 0 && <Divider sx={{ mx: 1.5, mt: 1, mb: 0.5 }} />}
-          <ScopeSection
-            section="global"
-            label="Global"
-            caption="vale para todos os workspaces"
-            tooltip="Itens do Início. Uma alteração aqui vale para todos os workspaces."
-            count={globalSection.count}
-            storageKey={`scope-section:${scopeKey}:global`}
+      {tree.instructions.map((item) => instructionRow(item, 0))}
+      {tree.groups.map((group) =>
+        filtered && group.rows === 0 ? null : (
+          <PersistedGroup
+            key={group.id}
+            id={group.id}
+            label={group.label}
+            count={group.count}
+            problems={group.problems}
+            storageKey={`tree-group:${scopeKey}:${group.id}`}
             forceOpen={filtered}
-            defaultOpen={false}
+            depth={0}
+            defaultOpen
           >
-            {sectionBody(globalSection, 1)}
-          </ScopeSection>
-        </>
+            {groupRows(group, 1)}
+          </PersistedGroup>
+        ),
       )}
     </List>
   );
@@ -486,7 +469,7 @@ export function CustomizationsList({
         sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pb: 1, ...(collapsed ? { display: 'none' } : {}) }}
       >
         <UndoableDeleteContext.Provider value={undo.requestDelete}>
-          {rows}
+          <ActiveRowContext.Provider value={activeRow}>{rows}</ActiveRowContext.Provider>
         </UndoableDeleteContext.Provider>
 
         {isEmpty && (

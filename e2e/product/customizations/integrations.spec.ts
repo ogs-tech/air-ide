@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect } from '../../fixtures/app.js';
 import { launchCustomizationsApp, type CustomizationsApp } from '../../fixtures/customizations-app.js';
 
-// Hooks and MCP servers are top-level type groups (no "Integrações"). Global's sit under the Global section in a
+// Hooks and MCP servers are top-level type groups (no "Integrações"). Global's sit under their Global origin in a
 // workspace; at Início they are the user's own and "Servidor MCP" in the Novo menu creates one.
 
 let session: CustomizationsApp;
@@ -17,11 +17,12 @@ test.afterAll(async () => {
 });
 
 test.describe('Customizations › integrations', () => {
-  test('MCP and Hooks are top-level groups of the Global section', async () => {
+  test('MCP and Hooks are top-level groups, their Global items under the Global origin', async () => {
     const { page } = session;
-    await page.getByTestId('control-panel-section-global').click();
-    await expect(page.getByTestId('tree-group-global-mcp')).toHaveText(/MCP/);
-    await expect(page.getByTestId('tree-group-global-hook')).toHaveText(/Hooks/);
+    await expect(page.getByTestId('tree-group-mcp')).toHaveText(/MCP/);
+    await expect(page.getByTestId('tree-group-hook')).toHaveText(/Hooks/);
+    await expect(page.getByTestId('tree-origin-mcp-global')).toBeVisible();
+    await expect(page.getByTestId('tree-origin-hook-global')).toBeVisible();
     await expect(page.getByText('Integrações')).toHaveCount(0);
     await expect(page.getByTestId('tree-row-global::urn:hook:hook-fmt')).toBeVisible();
     await expect(page.locator('[data-testid^="tree-row-"]').filter({ hasText: 'notion' })).toBeVisible();
@@ -45,13 +46,13 @@ test.describe('Customizations › integrations', () => {
     await expect(notion).toBeVisible();
     await notion.click({ button: 'right' });
     await page.getByTestId('row-context-menu-toggle').click();
-    await expect(notion.getByTestId('row-tag-disabled')).toHaveText('Desativado');
+    await expect(notion).toHaveAttribute('aria-label', 'notion, desativado');
     // No "rascunhos" chip: the row says Desativado itself, and its menu now leads with Ativar.
     await expect(page.getByTestId('chip-draft')).toHaveCount(0);
     // Turn it back on so the following tests see the seed as it was.
     await notion.click({ button: 'right' });
     await page.getByTestId('row-context-menu-toggle').click();
-    await expect(notion.getByTestId('row-tag-disabled')).toHaveCount(0);
+    await expect(notion).not.toHaveAttribute('aria-label', /desativado/);
   });
 
   test('At Início, Novo › Servidor MCP creates a server and stores it in Global', async () => {

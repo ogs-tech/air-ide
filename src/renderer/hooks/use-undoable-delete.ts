@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ToastMessage } from '../components/Toast.js';
+import { announceDeleted, markDeletePending } from '../lib/pending-delete-store.js';
 
 /** How long "Desfazer" stays available before the delete really happens — same window as removing a session. */
 export const UNDO_DELETE_WINDOW_MS = 6000;
@@ -11,6 +12,8 @@ export interface UndoableDeleteRequest {
   message: string;
   /** The real delete, run when the window ends (or the list goes away). */
   commit: () => Promise<unknown>;
+  /** The Workbench tabs hidden meanwhile and closed once it runs (see `pending-delete-store`). Default: `key`. */
+  closes?: readonly string[] | undefined;
 }
 
 export interface UndoableDelete {
@@ -28,7 +31,7 @@ export interface UndoableDelete {
 export function useUndoableDelete(): UndoableDelete {
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; commit: () => Promise<unknown> }>());
+  const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; commit: () => Promise<unknown>; closes: readonly string[] }>());
 
   const unmark = useCallback((key: string): void => {
     setPendingKeys((prev) => {
@@ -39,13 +42,15 @@ export function useUndoableDelete(): UndoableDelete {
   }, []);
 
   const run = useCallback(
-    async (key: string, commit: () => Promise<unknown>): Promise<void> => {
+    async (key: string, commit: () => Promise<unknown>, closes: readonly string[]): Promise<void> => {
       pending.current.delete(key);
       try {
         await commit();
+        announceDeleted(closes);
       } catch (err) {
         setToast({ variant: 'error', message: `Não foi possível excluir: ${err instanceof Error ? err.message : String(err)}` });
       } finally {
+        markDeletePending(closes, false);
         unmark(key);
       }
     },
@@ -53,12 +58,13 @@ export function useUndoableDelete(): UndoableDelete {
   );
 
   const requestDelete = useCallback(
-    ({ key, message, commit }: UndoableDeleteRequest): void => {
+    ({ key, message, commit, closes = [key] }: UndoableDeleteRequest): void => {
       const previous = pending.current.get(key);
       if (previous !== undefined) clearTimeout(previous.timer);
       setPendingKeys((prev) => new Set(prev).add(key));
-      const timer = setTimeout(() => void run(key, commit), UNDO_DELETE_WINDOW_MS);
-      pending.current.set(key, { timer, commit });
+      markDeletePending(closes, true);
+      const timer = setTimeout(() => void run(key, commit, closes), UNDO_DELETE_WINDOW_MS);
+      pending.current.set(key, { timer, commit, closes });
       setToast({
         variant: 'success',
         message,
@@ -67,6 +73,7 @@ export function useUndoableDelete(): UndoableDelete {
           onClick: () => {
             clearTimeout(timer);
             pending.current.delete(key);
+            markDeletePending(closes, false);
             unmark(key);
             setToast(null);
           },
@@ -79,9 +86,12 @@ export function useUndoableDelete(): UndoableDelete {
   useEffect(() => {
     const entries = pending.current;
     return () => {
-      for (const { timer, commit } of entries.values()) {
+      for (const { timer, commit, closes } of entries.values()) {
         clearTimeout(timer);
-        void commit().catch(() => undefined);
+        void commit()
+          .then(() => announceDeleted(closes))
+          .catch(() => undefined)
+          .finally(() => markDeletePending(closes, false));
       }
       entries.clear();
     };

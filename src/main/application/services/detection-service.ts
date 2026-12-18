@@ -1,4 +1,5 @@
 import { dirname, basename, join, relative } from 'node:path';
+import { copyFolder, hasSymlink } from '../entity/folder-copy.js';
 import type { FileSystemPort } from '../ports/filesystem-port.js';
 import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.js';
 import type { EntityService, SaveEntityResult } from './entity-service.js';
@@ -112,37 +113,17 @@ export class DetectionService {
   /** The whole folder moves to the app: backed up and cleared, saved, then its other files put beside `SKILL.md`. */
   private async importSkill(entity: Entity, dir: string): Promise<SaveEntityResult> {
     const backup = this.backupPath(dir);
-    await this.copyFolder(dir, backup);
+    await copyFolder(this.deps.fs, dir, backup);
     await this.deps.fs.remove(dir);
     let result: SaveEntityResult;
     try {
       result = await this.deps.entities.save({ entity, isCreate: true });
     } catch (err) {
-      await this.copyFolder(backup, dir);
+      await copyFolder(this.deps.fs, backup, dir);
       throw err;
     }
-    await this.copyFolder(backup, dirname(await this.deps.entities.filePath(result.entity.urn)), 'SKILL.md');
+    await copyFolder(this.deps.fs, backup, dirname(await this.deps.entities.filePath(result.entity.urn)), 'SKILL.md');
     return result;
-  }
-
-  private async copyFolder(from: string, to: string, skip?: string): Promise<void> {
-    await this.deps.fs.mkdir(to, { recursive: true });
-    for (const name of await this.deps.fs.readdir(from)) {
-      if (name === skip) continue;
-      const source = join(from, name);
-      if ((await this.deps.fs.lstat(source)).kind === 'directory') await this.copyFolder(source, join(to, name));
-      else await this.deps.fs.copyFile(source, join(to, name));
-    }
-  }
-
-  /** A folder with a link inside cannot be copied faithfully. */
-  private async hasSymlink(dir: string): Promise<boolean> {
-    for (const name of await this.deps.fs.readdir(dir)) {
-      const path = join(dir, name);
-      const { kind } = await this.deps.fs.lstat(path);
-      if (kind === 'symlink' || (kind === 'directory' && (await this.hasSymlink(path)))) return true;
-    }
-    return false;
   }
 
   private locations(): Location[] {
@@ -233,7 +214,7 @@ export class DetectionService {
         this.make('instruction', name, harness, level, {
           description: relative(loc.base, path),
           path,
-          preview: { file: basename(path) },
+          preview: { file: basename(path), content: raw },
         }),
       );
     }
@@ -252,7 +233,7 @@ export class DetectionService {
       const raw = await this.tryRead(file);
       if (raw === undefined) continue;
       const parsed = this.tryParse('skill', name, raw);
-      const linked = await this.hasSymlink(dir);
+      const linked = await hasSymlink(this.deps.fs, dir);
       out.push(
         this.make('skill', name, h.id, loc, {
           description: parsed?.description ?? '',

@@ -33,7 +33,7 @@ own — there is no separate kind for it. Field rules (name format, length limit
    (see [Work with multi-folder workspaces](../../workspaces/how-to/work-with-multi-folder-workspaces.md)).
 
 4. Write the body below the closing `---`: the skill's instructions, or the agent's system prompt.
-   **Visualizar** shows the body rendered.
+   **Arquivo | Visualizar** above the text switches between the file and the body rendered.
 
 5. Click **Criar skill** (or **Criar agente**), or press **⌘S** (Ctrl+S). Later edits are saved with
    **Salvar**; the tab shows a dirty marker until then.
@@ -45,20 +45,32 @@ If any target needed overwriting, a **Sync report** dialog lists it with the pat
 
 ## Read the Customizações tree
 
-At Início the panel lists Global's items. Inside a workspace it lists the open workspace's own items (and what was
-detected in its folders) first, then a **Global** section — *Global — vale para todos os workspaces* — with Início's
-items, collapsed. Global's items are edited right here like the workspace's own; a change reaches every workspace.
+The panel lists everything that applies to the open scope, each item under where it comes from. A type
+(**Skills**, **Agents**, **MCP**, **Hooks**) has one sub-header per origin, in this order, and an origin with nothing
+in it has none:
 
-Each scope starts with its **Instruções** row, then one group per type: **Skills**, **Agents**, **MCP**,
-**Hooks**, then **Plugins**. A group with nothing in it is not shown — **+** is where a new one starts; a scope with
-nothing at all says *Nenhuma customização ainda*. Hooks have no workspace scope, so inside a workspace they all
-sit under **Global**. The group already names the type, so item rows carry no icon. A plugin is one row (name,
-version, its error tag and **Atualizar** when they apply) that expands to one collapsible sub-header per type it
-provides, read-only; those items are not repeated in the type groups. Turning the plugin off keeps them listed and
-marks them *Desativado*.
+- one per **folder** of a multi-folder workspace (named by its alias);
+- **Workspace**;
+- **Global** — personal items are listed inside a workspace too, and edited right there like the workspace's own;
+  a change reaches every workspace;
+- **Detectadas** — found in Claude's or Cursor's own files, read-only until imported;
+- **De plugins** — one collapsed row per plugin that ships that type, with the count of its items of that type.
+  Click it to list them. A plugin's items are listed only under it, and a plugin that ships none of the four types is
+  listed under **Skills** so it can still be managed.
 
-In a multi-folder workspace the folder is a tag on the row (`commit-msg · api`), not a level of the tree, and
-each folder has its own **Instruções · <folder>** row.
+At Início the origins are **Global** and **Detectadas**. Above the types, **Instruções** has one row per level, and
+the level is the origin: `workspace.md` (then `instructions.md` for each folder of a multi-folder workspace), and
+`global.md` always last. A level with nothing written is dimmed and clicking it opens a blank page; nothing is
+written before you save. A level that only has a file of a channel (`AGENTS.md`, `CLAUDE.md`, a Cursor rule) opens
+that file read-only, with **Importar**. At Início there is only `global.md`.
+
+A row is one line: the name, plus one signal when there is one; hover or focus shows the full name and description,
+**▷** (new session with the item — **✦** on an instruction, which edits it with AI) and **⋯**. The row of the tab on
+screen is highlighted. A disabled item reads in secondary text and sorts to the end of its origin. A search matches
+name, description and origin; a plugin with a match opens by itself and everything without one is hidden.
+
+A group with nothing in it is not shown — **+** is where a new one starts; a scope with nothing at all says *Nenhuma
+customização ainda*. Hooks have no workspace scope, so inside a workspace they all sit under **Global**.
 
 Every item is in one of three states. A row shows at most one signal, the most urgent; silence means installed.
 A signal that happens in a channel is that channel's mark (Claude, Cursor) with a badge in its corner; one that
@@ -81,8 +93,9 @@ Items found in Claude's or Cursor's own files and not yet managed by the app sta
 point at them; their menu leads with **Importar**. They are not counted. A plugin's menu leads with **Atualizar**
 when it can be pulled again — an update belongs to the plugin, not to a channel.
 
-The menu keeps one order everywhere: the action that resolves the signal, **Visualizar**, **Editar**,
-**Ativar/Desativar**, **Nova sessão**, and **Excluir** last. An action an item can't do is left out.
+The menu keeps one order everywhere: the action that resolves the signal, **Copiar para editar** (plugin skills),
+**Nova sessão**, **Adicionar instruções**, **Ativar/Desativar**, and **Excluir** last. An action an item can't do is
+left out.
 
 A group header counts its errors (● N) before its total. Under the search box, **N com erro** appears while
 something is in error. Click it to keep only those rows, click it again to see everything; while it is on, a second
@@ -95,7 +108,7 @@ chip.
 
 Every row's menu opens with a right-click or from the **⋯** the row shows on hover or keyboard focus.
 
-- Open a skill, agent or instruction's **Editar** (or the MCP or hook editor) to see **Sincronização**: for
+- Open a skill, agent or instruction (or the MCP or hook editor) to see **Sincronização**: for
   each channel, where the item lands and how (`Ligado por link simbólico`, `Arquivo gerado`,
   `Entrada em mcp.json`, or *lê o mesmo arquivo do Claude* for a channel that reads Claude's copy), or what is
   wrong there with **Abrir diagnóstico**. A channel that is off reads *Desativado*; LM Studio reads *Só roda
@@ -103,13 +116,24 @@ Every row's menu opens with a right-click or from the **⋯** the row shows on h
 
 ## Edit, preview, rename
 
-- **Edit:** click the row. The tab reopens on the current file.
-- **Visualizar:** right-click the row → **Visualizar** renders the body as Markdown, read-only.
-- **Editar:** right-click → **Editar** opens the same page.
+- **Open and edit:** click the row. The tab reopens on the current file; a plugin's skill or agent opens the same page,
+  read-only. If a plugin skill and your own share a name, each has its own tab.
+- **Copiar para editar:** right-click a plugin's skill → **Copiar para editar** creates a Global skill with all of its
+  files and opens it. The name is kept unless it is taken, then it becomes `<name>-copia`.
 - **Desativar / Ativar:** right-click → **Desativar** takes it out of every channel and keeps the file
   (frontmatter `enabled: false`); **Ativar** puts it back. The page's **Ativa** switch does the same on
   **Salvar**.
 - **Rename:** change `name:` and save. The old file and its links are removed and the new ones created.
+
+## Tell the AI how to use one
+
+**Adicionar instruções** in the **⋯** of a plugin, skill or agent row writes how the AI should use it. Choose where it
+applies — **Neste workspace** or **Global** (at Início there is no choice) — and a page opens for a new part named
+after the item. Saving writes that part and adds one line to the level's instruction: `Ao usar <name>, leia
+[<name>](<path>)`. The row then shows **instruções**, which opens the part, and the menu reads **Abrir instruções**.
+Deleting the part removes the line the app added, unless you edited it. The AI reads the part only when it decides to:
+a rule that must never fail belongs in the instruction itself. If the level only has a file of a channel the app has
+not imported, it asks to import it first, because creating the instruction would replace that file.
 
 ## Make a skill a slash-command
 

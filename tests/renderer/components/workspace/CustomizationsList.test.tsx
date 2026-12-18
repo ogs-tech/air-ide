@@ -42,9 +42,8 @@ const workspaceProps = (): CustomizationsListProps => ({
   isHome: false,
   localScope: { scope: 'workspace', scopeId: 'w1' },
   onEditEntity: vi.fn(),
-  onPreviewEntity: vi.fn(),
   onNewActionForEntity: vi.fn(),
-  onOpenInstruction: vi.fn(),
+  onOpenInstruction: vi.fn(), onOpenDetected: vi.fn(),
   onNewActionForInstruction: vi.fn(),
   onOpenPart: vi.fn(),
 });
@@ -52,59 +51,52 @@ const homeProps = (): CustomizationsListProps => ({ ...workspaceProps(), isHome:
 const follows = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 describe('CustomizationsList', () => {
-  it('in a workspace, lists its own groups first, then a collapsed Global section, each grouped by type', async () => {
-    const user = userEvent.setup();
+  it('groups each type by origin under its own sub-header, with no Global section', async () => {
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
-    const local = await screen.findByTestId(row('local', 'urn:skill:deploy'));
-    const workspaceSection = screen.getByTestId('control-panel-section-local');
-    const globalSection = screen.getByTestId('control-panel-section-global');
-    expect(globalSection).toHaveTextContent('Global — vale para todos os workspaces');
-    expect(follows(workspaceSection, screen.getByTestId('tree-group-skill')) && follows(screen.getByTestId('tree-group-skill'), local)).toBe(true);
-    // Global starts closed: the workspace's own items stay in view.
-    await waitFor(() => expect(screen.getByTestId(row('global', 'urn:skill:lint'))).not.toBeVisible());
-    await user.click(globalSection);
-    const global = screen.getByTestId(row('global', 'urn:skill:lint'));
-    expect(global).toBeVisible();
-    expect(follows(globalSection, screen.getByTestId('tree-group-global-skill')) && follows(screen.getByTestId('tree-group-global-skill'), global)).toBe(true);
-    // Hooks have no workspace scoping, so they are Global's; MCP/Hooks are their own groups (no "Integrações").
-    expect(screen.getByTestId('tree-group-global-hook')).toHaveTextContent('Hooks');
-    expect(screen.getByTestId(row('global', 'urn:hook:h1'))).toBeInTheDocument();
+    const own = await screen.findByTestId(row('local', 'urn:skill:deploy'));
+    const skills = screen.getByTestId('tree-group-skill');
+    const workspaceHeader = screen.getByTestId('tree-origin-skill-workspace');
+    const globalHeader = screen.getByTestId('tree-origin-skill-global');
+    expect(workspaceHeader).toHaveTextContent('Workspace');
+    expect(globalHeader).toHaveTextContent('Global');
+    expect(follows(skills, workspaceHeader) && follows(workspaceHeader, own) && follows(own, globalHeader)).toBe(true);
+    expect(follows(globalHeader, screen.getByTestId(row('global', 'urn:skill:lint')))).toBe(true);
+    expect(screen.getByTestId('tree-group-hook')).toHaveTextContent('Hooks');
+    expect(screen.getByTestId(row('global', 'urn:hook:h1'))).toBeVisible();
+    expect(screen.queryByTestId('control-panel-section-global')).not.toBeInTheDocument();
     expect(screen.queryByText('Integrações')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('row-tag-global')).not.toBeInTheDocument();
     expect(screen.getByTestId('control-panel-count')).toHaveTextContent('5');
   });
 
-  it('puts each section’s Instruções row right under it, not inside a group', async () => {
-    const user = userEvent.setup();
+  it('puts the instruction rows above the types, the global one last', async () => {
     renderWithShell(<CustomizationsList {...workspaceProps()} seedWorkspaceInstruction={() => ({ ...personalInstruction, name: 'acme', scopes: ['workspace'], scopeId: 'w1' }) as never} />);
     const own = await screen.findByTestId('workspace-instruction-row');
-    expect(own).toHaveTextContent(/^Instruções$/);
+    expect(own).toHaveTextContent(/^workspace\.md$/);
+    const inherited = await screen.findByTestId('personal-instruction-row');
+    expect(inherited).toHaveTextContent('global.md');
     expect(screen.queryByTestId('tree-group-instruction')).not.toBeInTheDocument();
-    expect(follows(own, await screen.findByTestId('tree-group-skill'))).toBe(true);
-    await user.click(await screen.findByTestId('control-panel-section-global'));
-    const inherited = screen.getByTestId('personal-instruction-row');
-    expect(inherited).toHaveTextContent('Instruções globais');
-    expect(follows(screen.getByTestId('control-panel-section-global'), inherited) && follows(inherited, screen.getByTestId('tree-group-global-skill'))).toBe(true);
+    expect(follows(own, inherited) && follows(inherited, await screen.findByTestId('tree-group-skill'))).toBe(true);
   });
 
-  it('hides the Global section when a search leaves nothing in it, and brings it back when cleared', async () => {
+  it('keeps only the origins a search matches, and brings the others back when cleared', async () => {
     const user = userEvent.setup();
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
-    await screen.findByTestId('control-panel-section-global');
+    await screen.findByTestId('tree-origin-skill-global');
     await user.type(screen.getByTestId('control-panel-search'), 'deploy');
-    await waitFor(() => expect(screen.queryByTestId('control-panel-section-global')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('tree-origin-skill-global')).not.toBeInTheDocument());
+    expect(screen.getByTestId('tree-origin-skill-workspace')).toBeInTheDocument();
     await user.click(screen.getByTestId('control-panel-search-clear'));
-    expect(await screen.findByTestId('control-panel-section-global')).toBeInTheDocument();
+    expect(await screen.findByTestId('tree-origin-skill-global')).toBeInTheDocument();
   });
 
-  it('at Início: no sections, the Instruções row, then the type groups in fixed order', async () => {
+  it('at Início: the Instruções row, then the type groups in fixed order, items under Global', async () => {
     respond({ 'mcp.list': [server('ctx')], 'plugin.list': [{ id: 'kit', scope: 'personal', origin: 'imported', enabled: true }] });
     renderWithShell(<CustomizationsList {...homeProps()} />);
     await screen.findByTestId(row('local', 'mcp:ctx-id'));
-    expect(screen.queryByTestId('control-panel-section-local')).not.toBeInTheDocument();
-    const ids = screen.getAllByTestId(/^tree-group-(instruction|skill|agent|mcp|hook|plugin)$/).map((el) => el.dataset['testid']);
-    expect(ids).toEqual(['tree-group-skill', 'tree-group-agent', 'tree-group-mcp', 'tree-group-hook', 'tree-group-plugin']);
-    expect(screen.getByTestId('personal-instruction-row')).toHaveTextContent('Instruções globais');
+    const ids = screen.getAllByTestId(/^tree-group-(instruction|skill|agent|mcp|hook)$/).map((el) => el.dataset['testid']);
+    expect(ids).toEqual(['tree-group-skill', 'tree-group-agent', 'tree-group-mcp', 'tree-group-hook']);
+    expect(screen.getByTestId('tree-origin-mcp-global')).toBeInTheDocument();
+    expect(screen.getByTestId(row('local', 'urn:plugin:kit') + ':skill')).toBeInTheDocument();
     expect(follows(screen.getByTestId('personal-instruction-row'), screen.getByTestId('tree-group-skill'))).toBe(true);
   });
 
@@ -112,20 +104,39 @@ describe('CustomizationsList', () => {
     const user = userEvent.setup();
     const props = workspaceProps();
     renderWithShell(<CustomizationsList {...props} />);
-    await user.click(await screen.findByTestId('control-panel-section-global'));
-    await user.click(screen.getByTestId(row('global', 'urn:skill:lint')));
+    await user.click(await screen.findByTestId(row('global', 'urn:skill:lint')));
     expect(props.onEditEntity).toHaveBeenCalledWith('skill', globalSkill, false);
     await user.click(screen.getByTestId(row('local', 'urn:skill:deploy')));
     expect(props.onEditEntity).toHaveBeenCalledWith('skill', localSkill, false);
   });
 
-  it('Início lists no Global tag', async () => {
-    renderWithShell(<CustomizationsList {...homeProps()} />);
-    expect(await screen.findByTestId(row('local', 'urn:skill:lint'))).toBeInTheDocument();
+  it('lists a workspace plugin skill beside an own one of the same name', async () => {
+    const theirs = { ...localSkill, source: { kind: 'plugin', pluginId: 'kit', provenance: 'workspace-managed' } };
+    respond({}, (method, params) => {
+      const scope = (params as { scope?: string } | undefined)?.scope;
+      if (method === 'skill.list') return scope === 'project' ? [theirs] : [localSkill];
+      if (method === 'plugin.list') return scope === 'project' ? [{ id: 'kit', scope: 'project', origin: 'imported', enabled: true }] : [];
+      return undefined;
+    });
+    const user = userEvent.setup();
+    renderWithShell(<CustomizationsList {...workspaceProps()} />);
+    await user.click(await screen.findByTestId(row('local', 'urn:plugin:kit') + ':skill'));
     expect(screen.getByTestId(row('local', 'urn:skill:deploy'))).toBeInTheDocument();
-    expect(screen.getByTestId('personal-instruction-row')).toBeInTheDocument();
-    expect(screen.queryByTestId('control-panel-section-global')).not.toBeInTheDocument();
-    expect(screen.getByTestId('control-panel-customizations')).not.toHaveTextContent('vale para todos os workspaces');
+    expect(screen.getByTestId(row('local', 'kit:urn:skill:deploy'))).toBeInTheDocument();
+  });
+
+  it('opens a plugin row by itself under a matching search', async () => {
+    const user = userEvent.setup();
+    respond({
+      'skill.list': [localSkill, { ...localSkill, urn: 'urn:skill:scaffold', name: 'scaffold', source: { kind: 'plugin', pluginId: 'kit' } }],
+      'plugin.list': [{ id: 'kit', scope: 'personal', origin: 'imported', enabled: true }],
+    });
+    renderWithShell(<CustomizationsList {...homeProps()} />);
+    await screen.findByTestId(row('local', 'urn:plugin:kit') + ':skill');
+    expect(screen.queryByTestId(row('local', 'kit:urn:skill:scaffold'))).not.toBeInTheDocument();
+    await user.type(screen.getByTestId('control-panel-search'), 'scaff');
+    expect(await screen.findByTestId(row('local', 'kit:urn:skill:scaffold'))).toBeInTheDocument();
+    expect(screen.getByTestId('control-panel-shown')).toHaveTextContent('1 de 5');
   });
 
   it('searches name and description, and counts "n de N itens"', async () => {
@@ -180,16 +191,16 @@ describe('CustomizationsList', () => {
     expect(screen.queryByTestId('control-panel-empty')).not.toBeInTheDocument();
   });
 
-  it('disabled hook row shows Desativado', async () => {
+  it('a disabled hook row is named desativado', async () => {
     respond({ 'hook.list': [{ ...hook, enabled: false }] });
     renderWithShell(<CustomizationsList {...homeProps()} />);
-    expect(await screen.findByTestId(row('local', 'urn:hook:h1'))).toHaveTextContent('Desativado');
+    expect(await screen.findByTestId(row('local', 'urn:hook:h1'))).toHaveAccessibleName(/, desativado$/);
   });
 
-  it('disabled MCP row shows Desativado', async () => {
+  it('a disabled MCP row is named desativado', async () => {
     respond({ 'mcp.list': [server('off', false)] });
     renderWithShell(<CustomizationsList {...homeProps()} />);
-    expect(await screen.findByTestId(row('local', 'mcp:off-id'))).toHaveTextContent('Desativado');
+    expect(await screen.findByTestId(row('local', 'mcp:off-id'))).toHaveAccessibleName('off, desativado');
   });
 
   it('shows each row its status from customization.status, counts errors once per item, and filters by channel', async () => {
@@ -232,15 +243,17 @@ describe('CustomizationsList', () => {
     expect(screen.getByTestId(row('local', 'urn:hook:h2'))).toBeInTheDocument();
   });
 
-  it('multi-folder rows show the folder tag', async () => {
+  it('lists a multi-folder item under its folder, with no tag on the row', async () => {
     const workspace = { id: 'w1', name: 'Acme', rootPath: '/r/api', extraFolders: ['/r/web'], createdAt: '' };
     respond({ 'workspace.getActive': workspace, 'skill.list': [{ ...localSkill, folder: '/r/web' }] });
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
-    const tagged = await screen.findByTestId(row('local', 'urn:skill:deploy', 'web'));
-    expect(within(tagged).getByTestId('row-folder')).toHaveTextContent('web');
+    const item = await screen.findByTestId(row('local', 'urn:skill:deploy', 'web'));
+    expect(screen.getByTestId('tree-origin-skill-folder:/r/web')).toHaveTextContent('web');
+    expect(item).toHaveTextContent(/^deploy/);
+    expect(screen.queryByTestId('row-folder')).not.toBeInTheDocument();
   });
 
-  it('lists a plugin once, with what it provides only under it, shown on click', async () => {
+  it('lists a plugin once per type it ships, with that type’s items shown on click', async () => {
     const user = userEvent.setup();
     const plugin = { kind: 'plugin' as const, pluginId: 'dev-kit@market' };
     respond({
@@ -250,15 +263,14 @@ describe('CustomizationsList', () => {
       'instruction.list': [],
     });
     renderWithShell(<CustomizationsList {...homeProps()} />);
-    const pluginRow = (await screen.findAllByTestId(row('local', 'urn:plugin:dev-kit@market')))[0]!;
-    expect(screen.getAllByTestId(row('local', 'urn:plugin:dev-kit@market'))).toHaveLength(1);
-    expect(screen.getByTestId('tree-group-plugin')).toHaveTextContent('Plugins');
+    const underSkills = await screen.findByTestId(row('local', 'urn:plugin:dev-kit@market') + ':skill');
+    const underHooks = screen.getByTestId(row('local', 'urn:plugin:dev-kit@market') + ':hook');
     expect(screen.queryByTestId(row('local', 'dev-kit@market:urn:skill:scaffold'))).not.toBeInTheDocument();
     expect(screen.queryByTestId(row('local', 'urn:hook:h2'))).not.toBeInTheDocument();
-    await user.click(pluginRow);
-    await user.click(screen.getByTestId('tree-plugin-kind-dev-kit@market-skill'));
-    await user.click(screen.getByTestId('tree-plugin-kind-dev-kit@market-hook'));
+    await user.click(underSkills);
     expect(await screen.findByTestId(row('local', 'dev-kit@market:urn:skill:scaffold'))).toBeInTheDocument();
+    expect(screen.queryByTestId(row('local', 'urn:hook:h2'))).not.toBeInTheDocument();
+    await user.click(underHooks);
     expect(screen.getByTestId(row('local', 'urn:hook:h2'))).toBeInTheDocument();
   });
 
@@ -284,12 +296,12 @@ describe('CustomizationsList', () => {
     expect(await screen.findByTestId('control-panel-blank')).toHaveTextContent('Use + para criar');
   });
 
-  it('remembers a collapsed group per scope and section', async () => {
+  it('remembers a collapsed group per scope', async () => {
     const user = userEvent.setup();
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
     await user.click(await screen.findByTestId('tree-group-skill'));
     await waitFor(() => expect(screen.queryByTestId(row('local', 'urn:skill:deploy'))).not.toBeInTheDocument());
-    expect(window.localStorage.getItem('tree-group:w1:local:skill')).not.toBeNull();
+    expect(window.localStorage.getItem('tree-group:w1:skill')).not.toBeNull();
   });
 
   it('"+" offers a Skill/Agent/Instruction/MCP/plugin menu', async () => {
@@ -320,8 +332,7 @@ describe('CustomizationsList', () => {
     const user = userEvent.setup();
     const props = workspaceProps();
     renderWithShell(<CustomizationsList {...props} />);
-    await user.click(await screen.findByTestId('control-panel-section-global'));
-    await user.click(screen.getByTestId('personal-instruction-row'));
+    await user.click(await screen.findByTestId('personal-instruction-row'));
     expect(props.onOpenInstruction).toHaveBeenCalledWith(personalInstruction, false);
   });
 });
@@ -382,8 +393,8 @@ describe('CustomizationsList — ✦ on instruction rows', () => {
     const workspace = { id: 'w1', name: 'proj', rootPath: '/r/web', extraFolders: ['/r/api'], createdAt: '' };
     respond({ 'workspace.getActive': workspace, 'session.availableHarnesses': ['claude'] });
     renderWithShell(<CustomizationsList {...workspaceProps()} seedWorkspaceInstruction={() => personalInstruction as never} seedFolderInstruction={() => personalInstruction as never} />);
-    await userEvent.setup().click(await screen.findByTestId('control-panel-section-global'));
-    await userEvent.setup().click(await screen.findByText('api'));
+    await screen.findByTestId('personal-instruction-row');
+    await screen.findByTestId('folder-instruction-row-api');
 
     ask('personal-instruction-row');
     ask('workspace-instruction-row');
@@ -407,8 +418,7 @@ describe('CustomizationsList — ✦ on instruction rows', () => {
 describe('CustomizationsList — Global rows in a workspace', () => {
   it('a Global skill offers the same menu as a local one', async () => {
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
-    await userEvent.setup().click(await screen.findByTestId('control-panel-section-global'));
-    const target = screen.getByTestId(row('global', 'urn:skill:lint'));
+    const target = await screen.findByTestId(row('global', 'urn:skill:lint'));
     target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent);
     expect(items).toContain('Excluir');
@@ -427,11 +437,10 @@ describe('CustomizationsList — workspace plugins', () => {
       return undefined;
     });
     renderWithShell(<CustomizationsList {...workspaceProps()} />);
-    const pluginRow = await screen.findByTestId(row('local', 'urn:plugin:demo-plugin'));
+    const pluginRow = await screen.findByTestId(row('local', 'urn:plugin:demo-plugin') + ':skill');
     expect(screen.queryByTestId(row('local', 'demo-plugin:urn:skill:greet'))).not.toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(pluginRow);
-    await user.click(screen.getByTestId('tree-plugin-kind-demo-plugin-skill'));
     expect(await screen.findByTestId(row('local', 'demo-plugin:urn:skill:greet'))).toBeInTheDocument();
   });
 });
@@ -478,7 +487,7 @@ describe('CustomizationsList instruction parts', () => {
     await user.click(chevron());
     await waitFor(() => expect(screen.queryByTestId('instruction-part-row-personal:tone')).not.toBeInTheDocument());
     expect(props.onOpenInstruction).not.toHaveBeenCalled();
-    await user.click(screen.getByText('Instruções globais'));
+    await user.click(screen.getByText('global.md'));
     expect(props.onOpenInstruction).toHaveBeenCalled();
   });
 

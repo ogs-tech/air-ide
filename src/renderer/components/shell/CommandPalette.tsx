@@ -226,9 +226,11 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
       ];
       const hits = searchCustomizations(entities.map((x) => x.entity), term, showAll ? 5 : 20);
       for (const hit of hits) {
-        const kind = entities.find((x) => x.entity.urn === hit.urn)?.kind ?? 'skill';
+        const kind = entities.find((x) => x.entity === hit)?.kind ?? 'skill';
+        // An own entity and a plugin's can share a urn; the key must not.
+        const { source } = hit as { source?: Skill['source'] };
         out.push({
-          key: `entity-${hit.urn}`,
+          key: `entity-${source?.kind === 'plugin' ? source.pluginId : ''}-${hit.urn}`,
           testId: `palette-entity-${hit.urn}`,
           group: 'Customizações',
           icon: <Icon glyph={kind === 'agent' ? Bot : Sparkles} size={16} />,

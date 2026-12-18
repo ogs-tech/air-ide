@@ -31,6 +31,11 @@ export function buildSkillHandlers(service: SkillService): IpcHandlers {
       return service.save({ skill, ...(isCreate !== undefined ? { isCreate } : {}) });
     },
 
+    'skill.copy': async (params) => {
+      const raw = asObject(params, 'skill.copy');
+      return service.copyFromPlugin({ pluginId: asString(raw['pluginId'], 'pluginId'), name: asString(raw['name'], 'name') });
+    },
+
     'skill.delete': async (params) => {
       const raw = asObject(params, 'skill.delete');
       return service.delete({
