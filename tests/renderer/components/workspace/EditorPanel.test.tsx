@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { acceptCompletion, startCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import { EditorPanel as BaseEditorPanel, type EditorPanelProps } from '../../../../src/renderer/components/workspace/EditorPanel.js';
@@ -405,6 +406,64 @@ describe('EditorPanel — file subject', () => {
       expect(call).toHaveBeenCalledWith('workspace.writeFile', { path: 'notes.md', content: 'x' }),
     );
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('shows the image under a link in a note, and not in a file outside the notes dirs', async () => {
+    call.mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return ok(null);
+      if (method === 'externalFile.read')
+        return ok({ previewable: true, kind: 'text', content: '![](_assets/x.png)', truncated: false });
+      if (method === 'notes.readAsset') return ok({ dataUrl: 'data:image/png;base64,AA==' });
+      return ok(undefined);
+    });
+    const { unmount } = renderWithQuery(
+      <EditorPanel subject="file" path="/home/u/.air-ide/notes/a.md" external onDirtyChange={vi.fn()} />,
+    );
+    expect(await screen.findByTestId('note-image')).toHaveAttribute('src', 'data:image/png;base64,AA==');
+    unmount();
+    renderWithQuery(<EditorPanel subject="file" path="/home/u/Documents/a.md" external onDirtyChange={vi.fn()} />);
+    await screen.findByTestId('body-editor');
+    expect(screen.queryByTestId('note-image')).toBeNull();
+  });
+
+  describe('"Desenhar aqui" in a note', () => {
+    const NOTE = '/home/u/.air-ide/notes/Reunião (1).md';
+    const setup = async (create: () => unknown) => {
+      call.mockImplementation(async (method: string) => {
+        if (method === 'workspace.getActive') return ok(null);
+        if (method === 'externalFile.read') return ok({ previewable: true, kind: 'text', content: '', truncated: false });
+        if (method === 'notes.list') return ok([]);
+        if (method === 'notes.create') return create();
+        return ok(undefined);
+      });
+      const onOpenDrawing = vi.fn();
+      const { container } = renderWithQuery(
+        <EditorPanel subject="file" path={NOTE} external onDirtyChange={vi.fn()} onOpenDrawing={onOpenDrawing} />,
+      );
+      await screen.findByTestId('body-editor');
+      const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!;
+      view.dispatch({ changes: { from: 0, insert: '/' }, selection: { anchor: 1 }, userEvent: 'input.type' });
+      startCompletion(view);
+      await waitFor(() => expect(container.ownerDocument.querySelector('.cm-tooltip-autocomplete')).toHaveTextContent('Desenhar aqui'));
+      // CodeMirror ignores an accept that comes right after the list opens (`interactionDelay`).
+      await new Promise((r) => setTimeout(r, 120));
+      acceptCompletion(view);
+      return { view, onOpenDrawing };
+    };
+
+    it('creates the drawing beside the note, links it and opens it', async () => {
+      const { view, onOpenDrawing } = await setup(() => ok(undefined));
+      await waitFor(() => expect(onOpenDrawing).toHaveBeenCalledWith('Reunião (1)-1.excalidraw.svg'));
+      expect(call).toHaveBeenCalledWith('notes.create', { path: 'Reunião (1)-1.excalidraw.svg', kind: 'drawing' });
+      expect(view.state.doc.toString()).toBe('![](Reunião%20%281%29-1.excalidraw.svg)');
+    });
+
+    it('shows the failure and inserts nothing when the drawing cannot be created', async () => {
+      const { view, onOpenDrawing } = await setup(() => fail('validation', 'Já existe um item com esse nome.'));
+      expect(await screen.findByText(/Já existe um item com esse nome/)).toBeInTheDocument();
+      expect(view.state.doc.toString()).toBe('');
+      expect(onOpenDrawing).not.toHaveBeenCalled();
+    });
   });
 
   it('never writes a truncated file — Ctrl/Cmd+S is a no-op while it stays read-only', async () => {

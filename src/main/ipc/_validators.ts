@@ -20,6 +20,14 @@ export function asRawString(value: unknown, field: string): string {
   return value;
 }
 
+/** A non-empty `Uint8Array` — what structured clone delivers for binary IPC payloads. */
+export function asBytes(value: unknown, field: string): Uint8Array {
+  if (!(value instanceof Uint8Array) || value.length === 0) {
+    throw new DomainError('validation', `Missing or invalid '${field}'`);
+  }
+  return value;
+}
+
 export function asObject(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new DomainError('validation', `Invalid '${label}' payload`);

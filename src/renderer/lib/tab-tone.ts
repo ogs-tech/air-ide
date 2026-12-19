@@ -6,6 +6,7 @@ export type TabKind =
   | 'overview'
   | 'session'
   | 'file'
+  | 'drawing'
   | 'git-diff'
   | 'review'
   | 'browser'
@@ -28,6 +29,7 @@ export function tabToneColor(theme: Theme, kind: TabKind, channel?: ChannelId): 
       if (channel === 'lmstudio') return palette.success.main;
       return CLAUDE_BRAND_COLOR;
     case 'file':
+    case 'drawing':
     case 'browser':
     case 'preview':
     case 'detected':

@@ -62,6 +62,10 @@ interface ExplorerPanelContentProps {
   onExplorerActions?: (actions: ExplorerActions) => void;
   /** A note was opened in the Notas view — `absolutePath` is already granted by main. */
   onOpenNote: (absolutePath: string) => void;
+  /** A drawing was opened (or just created) in the Notas view; `path` is relative to the notes root. */
+  onOpenDrawing: (path: string) => void;
+  /** A drawing or folder in Notas was renamed: its open tabs follow. */
+  onNoteRenamed: (from: string, to: string) => void;
   /** The Navegador view's body (rendered with `fill`). */
   browserSection?: React.ReactNode;
   /** The "Buscar no projeto" view's body (rendered with `fill`). */
@@ -127,7 +131,7 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
         ) : view === 'browser' ? (
           props.browserSection
         ) : view === 'notes' ? (
-          <NotesPanel onOpenNote={props.onOpenNote} />
+          <NotesPanel onOpenNote={props.onOpenNote} onOpenDrawing={props.onOpenDrawing} onRenamed={props.onNoteRenamed} />
         ) : (
           <WorkspacesList onOpenWorkspaces={props.onOpenWorkspaces} />
         )}
@@ -174,6 +178,8 @@ function WorkspaceExplorer({
   onExplorerActions,
   searchSection,
   onOpenNote,
+  onOpenDrawing,
+  onNoteRenamed,
   browserSection,
 }: WorkspaceExplorerProps): React.ReactElement {
   const routing = useMemo(() => folderRoutingFor(workspace), [workspace]);
@@ -324,7 +330,7 @@ function WorkspaceExplorer({
         ))}
       {view === 'terminals' && terminalsSection}
       {view === 'browser' && browserSection}
-      {view === 'notes' && <NotesPanel onOpenNote={onOpenNote} />}
+      {view === 'notes' && <NotesPanel onOpenNote={onOpenNote} onOpenDrawing={onOpenDrawing} onRenamed={onNoteRenamed} />}
       {view === 'config' && <ConfigTree activePage={activeConfigPage} onOpenPage={onOpenConfigPage} />}
       <DiscardConfirmDialog files={actions.pendingDiscard} onCancel={actions.cancelDiscard} onConfirm={actions.confirmDiscard} />
     </ExplorerFrame>

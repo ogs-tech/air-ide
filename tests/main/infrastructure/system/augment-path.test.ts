@@ -18,6 +18,15 @@ describe('augmentPath', () => {
     expect(augmentPath(undefined, 'darwin')).toBe('/opt/homebrew/bin:/usr/local/bin');
   });
 
+  it("adds the user's ~/.local/bin (native claude install) when a home is given", () => {
+    expect(augmentPath('/usr/bin', 'darwin', '/Users/me')).toBe(
+      '/usr/bin:/Users/me/.local/bin:/opt/homebrew/bin:/usr/local/bin',
+    );
+    expect(augmentPath('/Users/me/.local/bin:/usr/bin', 'darwin', '/Users/me')).toBe(
+      '/Users/me/.local/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin',
+    );
+  });
+
   it('leaves other platforms untouched', () => {
     expect(augmentPath('/usr/bin', 'linux')).toBe('/usr/bin');
     expect(augmentPath(undefined, 'win32')).toBeUndefined();

@@ -1,7 +1,7 @@
 /**
  * What is waiting for its undo window to end, shared between the list that asked and the Workbench that shows it:
  * the tab of a pending item is hidden, and closed once the delete really happens. Keys are tab ids, or prefixes of
- * them ending in ':'.
+ * them ending in ':' (or '/', for a folder's drawings).
  */
 import { useSyncExternalStore } from 'react';
 
@@ -47,7 +47,19 @@ export function usePendingDeletes(): ReadonlySet<string> {
 
 export function matchesKey(id: string, key: string): boolean {
   if (id === key) return true;
+  // A key ending in '/' names a folder: everything under it.
+  if (key.endsWith('/')) return id.startsWith(key);
   if (!key.endsWith(':') || !id.startsWith(key)) return false;
   // A level's part prefix stops at its instruction's own parts: a folder's or a skill's have a further ':'.
   return !key.startsWith('part:') || !id.slice(key.length).includes(':');
+}
+
+/** Whether the tab or file `id` waits for its undo window to end — for code outside React. */
+export function isDeletePending(id: string): boolean {
+  return [...pending].some((key) => matchesKey(id, key));
+}
+
+/** Told whenever something starts or stops waiting; returns the way to stop listening. */
+export function subscribePendingDeletes(listener: () => void): () => void {
+  return subscribe(listener);
 }

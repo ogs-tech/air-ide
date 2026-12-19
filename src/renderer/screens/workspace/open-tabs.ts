@@ -16,6 +16,8 @@ export type OpenTab =
   // disk but the tab (and any unsaved text) stays. `external`: `relPath` is an absolute path
   // outside the workspace roots, granted by a drop or "Abrir arquivo…"; never restored.
   | { id: string; kind: 'file'; relPath: string; dirty?: boolean; pinned?: boolean; removed?: boolean; external?: boolean }
+  // A note's drawing (`path` is relative to the notes root and follows renames; the id never changes, or the canvas would remount). Not persisted, like notes.
+  | { id: string; kind: 'drawing'; path: string; dirty?: boolean }
   | { id: string; kind: EntityKind; entity: Skill | Agent; isCreate: boolean; dirty?: boolean }
   | { id: string; kind: 'instruction'; entity: Instruction; isCreate: boolean; dirty?: boolean }
   // A renamed part keeps the tab's id, so `part.id` is what says which part it shows.
@@ -83,6 +85,7 @@ export function toPersisted(tabs: readonly OpenTab[]): PersistedTab[] {
         return [{ id: tab.id, kind: 'config', page: tab.page }];
       case 'browser':
         return []; // recovered from the main process by `reconcileBrowserTabs`
+      case 'drawing':
       case 'mcp':
       case 'detected':
       case 'external-session':

@@ -1,4 +1,6 @@
 import { promises as fs } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { basename, dirname, join } from 'node:path';
 import type { FileOperationsPort, FsDirEntry, FsEntryKind } from '../../application/ports/file-operations-port.js';
 
 const BINARY_SNIFF_BYTES = 8000;
@@ -55,6 +57,27 @@ export class NodeFileOperationsAdapter implements FileOperationsPort {
       return buffer.toString('utf8');
     } finally {
       await handle.close();
+    }
+  }
+
+  async readBytes(absPath: string): Promise<Uint8Array> {
+    return new Uint8Array(await fs.readFile(absPath));
+  }
+
+  async writeAtomic(absPath: string, data: Uint8Array | string): Promise<void> {
+    const temp = join(dirname(absPath), `.${basename(absPath)}.${randomBytes(4).toString('hex')}.tmp`);
+    try {
+      const handle = await fs.open(temp, 'w');
+      try {
+        await handle.writeFile(data);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await fs.rename(temp, absPath);
+    } catch (err) {
+      await fs.rm(temp, { force: true });
+      throw err;
     }
   }
 }

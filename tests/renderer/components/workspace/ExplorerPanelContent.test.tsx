@@ -65,6 +65,8 @@ function renderPanel(isHome = false, view: 'files' | 'git' | 'terminals' = 'file
       activeConfigPage={null}
       onOpenConfigPage={vi.fn()}
       onOpenNote={vi.fn()}
+      onOpenDrawing={vi.fn()}
+      onNoteRenamed={vi.fn()}
       onOpenWorkspaces={vi.fn()}
       onSelectFile={onSelectFile}
       onOpenAsWorkspace={vi.fn()}
@@ -579,6 +581,8 @@ describe('Multi-folder workspace', () => {
       activeConfigPage={null}
       onOpenConfigPage={vi.fn()}
       onOpenNote={vi.fn()}
+      onOpenDrawing={vi.fn()}
+      onNoteRenamed={vi.fn()}
         onOpenWorkspaces={vi.fn()}
         onSelectFile={vi.fn()}
         onOpenAsWorkspace={vi.fn()}

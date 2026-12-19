@@ -9,6 +9,9 @@ function fakeService() {
     rename: vi.fn(async () => ({ path: 'b.md' })),
     trash: vi.fn(async () => ({ failed: [] })),
     open: vi.fn(async () => ({ absolutePath: '/n/a.md' })),
+    saveDrawing: vi.fn(async () => undefined),
+    saveAsset: vi.fn(async () => ({ src: '_assets/x.png' })),
+    readAsset: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AA==' })),
   };
 }
 const asService = (s: ReturnType<typeof fakeService>) => s as unknown as NotesService;
@@ -29,6 +32,38 @@ describe('notes handlers', () => {
     expect(svc.trash).toHaveBeenCalledWith(['a.md']);
     expect(await h['notes.open']!({ path: 'a.md' })).toEqual({ absolutePath: '/n/a.md' });
     expect(svc.open).toHaveBeenCalledWith('a.md');
+    const bytes = new Uint8Array([1, 2]);
+    expect(await h['notes.saveAsset']!({ notePath: 'a.md', mime: 'image/png', bytes })).toEqual({ src: '_assets/x.png' });
+    expect(svc.saveAsset).toHaveBeenCalledWith('a.md', 'image/png', bytes);
+    expect(await h['notes.readAsset']!({ notePath: 'a.md', src: 'x.png' })).toEqual({ dataUrl: 'data:image/png;base64,AA==' });
+    expect(svc.readAsset).toHaveBeenCalledWith('a.md', 'x.png');
+  });
+
+  it('accepts the drawing kind and delegates saveDrawing', async () => {
+    const svc = fakeService();
+    const h = buildNotesHandlers(() => asService(svc));
+    await h['notes.create']!({ path: 'a.excalidraw.svg', kind: 'drawing' });
+    expect(svc.create).toHaveBeenCalledWith('a.excalidraw.svg', 'drawing');
+    const png = new Uint8Array([1]);
+    await h['notes.saveDrawing']!({ path: 'a.excalidraw.svg', svg: '<svg/>', png });
+    expect(svc.saveDrawing).toHaveBeenCalledWith('a.excalidraw.svg', '<svg/>', png);
+  });
+
+  it('rejects saveDrawing with an empty svg or a non-bytes png', async () => {
+    const svc = fakeService();
+    const h = buildNotesHandlers(() => asService(svc));
+    await expect(h['notes.saveDrawing']!({ path: 'a.excalidraw.svg', svg: '', png: new Uint8Array(1) })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(h['notes.saveDrawing']!({ path: 'a.excalidraw.svg', svg: '<svg/>', png: 'x' })).rejects.toMatchObject({ kind: 'validation' });
+    expect(svc.saveDrawing).not.toHaveBeenCalled();
+  });
+
+  it('rejects saveAsset with bad bytes or a missing notePath', async () => {
+    const svc = fakeService();
+    const h = buildNotesHandlers(() => asService(svc));
+    await expect(h['notes.saveAsset']!({ notePath: 'a.md', mime: 'image/png', bytes: 'abc' })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(h['notes.saveAsset']!({ notePath: 'a.md', mime: 'image/png', bytes: new Uint8Array(0) })).rejects.toMatchObject({ kind: 'validation' });
+    await expect(h['notes.saveAsset']!({ mime: 'image/png', bytes: new Uint8Array(1) })).rejects.toMatchObject({ kind: 'validation' });
+    expect(svc.saveAsset).not.toHaveBeenCalled();
   });
 
   it('rejects a missing or non-string path and an unknown kind', async () => {

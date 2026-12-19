@@ -26,6 +26,7 @@ import { FsEntityRepository } from './infrastructure/entity/fs-entity-repository
 import type { WorkspaceActivation } from './ipc/workspace-handlers.js';
 import { DomainError } from './domain/errors.js';
 import { createTaskQueue } from './application/task-queue.js';
+import { runActivation } from './application/run-activation.js';
 import { FsSettingsRepository } from './infrastructure/settings/fs-settings-repository.js';
 import { FsWorkspaceBootstrap } from './infrastructure/workspace/fs-workspace-bootstrap.js';
 import { FsWorkspaceRegistry } from './infrastructure/workspace/fs-workspace-registry.js';
@@ -129,7 +130,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const isDev = process.env['NODE_ENV'] === 'development';
 // Before anything spawns `git` or `claude` — see augment-path.ts.
-const augmentedPath = augmentPath(process.env['PATH'], process.platform);
+const augmentedPath = augmentPath(process.env['PATH'], process.platform, homedir());
 if (augmentedPath !== undefined) process.env['PATH'] = augmentedPath;
 /**
  * Localhost-only CDP endpoint for every session's embedded browser tool.
@@ -143,7 +144,9 @@ if (augmentedPath !== undefined) process.env['PATH'] = augmentedPath;
  * tool is active, not just that session's own view.
  */
 const EMBEDDED_BROWSER_CDP_PORT = Number(process.env[brandEnv('CDP_PORT')]) || 9333; // the env override lets an e2e run beside a dev instance
-app.commandLine.appendSwitch('remote-debugging-port', String(EMBEDDED_BROWSER_CDP_PORT));
+// Ask for the lock before binding the CDP port: a second instance only quits, so it must not try (and fail) to bind it.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (gotSingleInstanceLock) app.commandLine.appendSwitch('remote-debugging-port', String(EMBEDDED_BROWSER_CDP_PORT));
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -459,7 +462,13 @@ async function wireIpc(): Promise<void> {
   // What the agent plugin's hook and MCP server are run with: this binary, as Node, on the scripts built beside it.
   const bridgeEnv = { [BRIDGE_NODE_ENV]: process.execPath, [BRIDGE_BIN_ENV]: __dirname };
   const sessionRuntimes = {
-    claude: new NodePtySessionAdapter('claude', () => ({ ...process.env, ...linkRouter.shimEnv(), ...bridgeEnv })),
+    // PATH already carries ~/.local/bin (augmentPath at boot); the extra dir only keeps `isAvailable` honest.
+    claude: new NodePtySessionAdapter(
+      'claude',
+      () => ({ ...process.env, ...linkRouter.shimEnv(), ...bridgeEnv }),
+      undefined,
+      [join(home, '.local', 'bin')],
+    ),
     // `cursor-agent` installs to ~/.local/bin, which a GUI-launched app's PATH usually lacks.
     cursor: new NodePtySessionAdapter(
       'cursor-agent',
@@ -860,28 +869,54 @@ async function wireIpc(): Promise<void> {
    */
   function activate<T extends Workspace | null>(select: () => Promise<T>): Promise<T> {
     return switchQueue(async () => {
-      const target = await select();
-      // Workspace/Início sessions keep running across the switch; entity
-      // sessions belong to the editor that opened them, so they end with it.
-      sessionService.killEntitySessions();
-      workspaceScoped.terminalService.killAll();
-      await workspaceScoped.entityWatchService.stop();
-      activeWorkspace = target;
-      const scope = await scopeFor(target);
-      workspaceScoped = buildWorkspaceScopedServices(scope, sharedDeps);
-      void workspaceScoped.gitIgnoreService.apply();
-      fileBrowserService = fileBrowserFor(target);
-      notesService = notesServiceFor(target);
-      await rebuildFileServices();
-      sessionService.rebind({
-        entityService: workspaceScoped.entityService,
-        workspacePath: scope?.dataDir ?? globalEntities.dataDir,
-        activeWorkspace: target,
+      const previous = activeWorkspace;
+      let selected: Workspace | null = previous;
+      return runActivation({
+        select: async () => {
+          selected = await select();
+          return selected as T;
+        },
+        // Everything that can throw is built into locals first: a failure here
+        // leaves the outgoing graph (and its sessions/terminals) untouched.
+        prepare: async (target) => {
+          const scope = await scopeFor(target);
+          return {
+            scope,
+            services: buildWorkspaceScopedServices(scope, sharedDeps),
+            browser: fileBrowserFor(target),
+            notes: notesServiceFor(target),
+          };
+        },
+        // `select` already persisted the new pointer; put it back. A rebuild of
+        // the same workspace (folder edit) never moved it.
+        restore: async () => {
+          if (previous?.id === selected?.id) return;
+          if (previous === null) await workspaceService.goHome();
+          else await workspaceService.switchTo(previous.id);
+        },
+        onRestoreError: (error) => console.error('[activation] could not restore the active workspace', error),
+        commit: async (target, { scope, services, browser, notes }) => {
+          // Workspace/Início sessions keep running across the switch; entity
+          // sessions belong to the editor that opened them, so they end with it.
+          sessionService.killEntitySessions();
+          workspaceScoped.terminalService.killAll();
+          await workspaceScoped.entityWatchService.stop();
+          activeWorkspace = target;
+          workspaceScoped = services;
+          void workspaceScoped.gitIgnoreService.apply();
+          fileBrowserService = browser;
+          notesService = notes;
+          await rebuildFileServices();
+          sessionService.rebind({
+            entityService: workspaceScoped.entityService,
+            workspacePath: scope?.dataDir ?? globalEntities.dataDir,
+            activeWorkspace: target,
+          });
+          attachTerminalBridges(workspaceScoped);
+          attachEntityWatch(workspaceScoped);
+          dispatch = createDispatcher(buildHandlers(buildDeps()));
+        },
       });
-      attachTerminalBridges(workspaceScoped);
-      attachEntityWatch(workspaceScoped);
-      dispatch = createDispatcher(buildHandlers(buildDeps()));
-      return target;
     });
   }
 
@@ -1049,7 +1084,6 @@ function reportFatalBootError(error: unknown): void {
   app.quit();
 }
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {

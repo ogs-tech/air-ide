@@ -16,3 +16,6 @@ playwright-report/
 
 # Personal Claude Code preferences
 CLAUDE.local.md
+
+# Excalidraw fonts, copied from node_modules by scripts/postinstall.mjs
+src/renderer/public/excalidraw/

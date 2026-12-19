@@ -204,14 +204,18 @@ is gone; see "Migration" below.)
 `workspace.goHome`, and `workspace.delete` of the open workspace (which goes home first) — goes through the
 `WorkspaceActivation` built in `src/main/index.ts` (interface in `src/main/ipc/workspace-handlers.ts`). Its
 `activate(select)` runs the registry selection **first**, so a rejected `workspace.open` (not a folder, the
-home dir) leaves the open workspace and its sessions alone; only then does it kill the outgoing graph's
-sessions and terminals, stop the entity watcher (embedded-browser tabs are not touched: their login belongs to the profile, not the scope) and rebuild the graph
+home dir) leaves the open workspace and its sessions alone. The flow is `runActivation`
+(`src/main/application/run-activation.ts`): `select`, then **prepare** — build the target's graph
 with `buildWorkspaceScopedServices(active, shared)` (`src/main/application/workspace-scoped-services.ts`),
-where `active` is `{ workspace, dataDir }` or `null` at Início. Activations are serialized through a task
+where `active` is `{ workspace, dataDir }` or `null` at Início, plus its file browser and notes service, all into
+locals — and only then **commit**: end the entity-anchored sessions and the terminals, stop the entity watcher
+(embedded-browser tabs are not touched: their login belongs to the profile, not the scope), swap the graph in and
+`SessionService.rebind()`. A failure in prepare puts the persisted active pointer back and leaves the old graph
+serving; workspace and Início sessions are never ended by a switch. Activations are serialized through a task
 queue, so overlapping requests can't interleave. The rebuilt graph holds the `ScopedEntityRepository`
 (Global's `FsEntityRepository`, built once at boot and shared by every graph, plus the open workspace's),
 `SymlinkManager`, `FileMaterializer`, `AdapterManager`, `EntityService`, `SkillService`, `AgentService`,
-`InstructionService`, `SessionService`, `SessionHistoryService`, `HealthService`,
+`InstructionService`, `SessionHistoryService`, `HealthService`,
 `EntityWatchService`, `LaunchConfigService`/`TerminalService`,
 `OpenEditorsService` and `GitService`. It is rebuilt on going home too: at Início it still serves Global's entities, sessions, health
 and adapters, while git and `terminal.*` fail `validation`, `launchConfig.list` returns `null`, and the file browser
@@ -286,7 +290,9 @@ activation, alongside the Entity-backed graph, but rooted at the raw `rootPath` 
 `<rootPath>/.air-ide` — it browses the author's real files, not the app's own data. There is none at
 Início (Global has no file tree), so the file-browser and `openWith.*` handlers fail `validation` there.
 
-File operations, search and watching sit beside it: `FileOperationsPort` (raw `node:fs` ops, `NodeFileOperationsAdapter`) and `TrashPort` (`ElectronTrash`, `shell.trashItem`) back `FileOperationsService` (create/rename/duplicate/trash/transfer/undo/listFiles) and `ProjectSearchService`; both reach disk only through `FileBrowserService.locate()` so alias routing and the containment guard are shared. `TreeWatcherPort` (`ChokidarTreeWatcher`) feeds `TreeWatchService`, which pushes `workspace:tree-changed`. These three are rebuilt on every activation (`rebuildFileServices` in `src/main/index.ts`); `ExternalFileService` (grant list for files outside the workspace) is built once. See the IPC contract for the methods.
+File operations, search and watching sit beside it: `FileOperationsPort` (raw `node:fs` ops incl. `readBytes` and the atomic `writeAtomic`, `NodeFileOperationsAdapter`) and `TrashPort` (`ElectronTrash`, `shell.trashItem`) back `FileOperationsService` (create/rename/duplicate/trash/transfer/undo/listFiles) and `ProjectSearchService`; both reach disk only through `FileBrowserService.locate()` so alias routing and the containment guard are shared. `TreeWatcherPort` (`ChokidarTreeWatcher`) feeds `TreeWatchService`, which pushes `workspace:tree-changed`. These three are rebuilt on every activation (`rebuildFileServices` in `src/main/index.ts`); `ExternalFileService` (grant list for files outside the workspace) is built once. See the IPC contract for the methods.
+
+`NotesService` (over the same port) also stores binary note assets: pasted/dropped images in a hidden root `_assets/` (`saveAsset`/`readAsset`, 10 MB cap) and drawings as `<name>.excalidraw.svg` + a `.excalidraw.png` sidecar (`create(..., 'drawing')`, `saveDrawing`; PNG is written first, rename and trash move both). The renderer loads Excalidraw lazily, only from `DrawingCanvas.tsx`, so it stays out of the entry chunk.
 
 `readFile` returns a `FilePreview` tagged by `kind`: plain text is read as UTF-8 (capped at 256KB, marked
 `truncated`) and stays editable through `writeFile`; a `.xlsx` file is instead parsed with `exceljs` into a
@@ -440,7 +446,7 @@ path.
 A workspace holds 1..N folders (`Workspace.rootPath` = the primary, `extraFolders` = the rest; one folder belongs to at most one workspace). A single-folder workspace is exactly what it always was — nothing migrates.
 
 - **Entities.** `Entity.folder` (set only in a multi-folder workspace, derived from where the file is stored, never persisted) says which folder a `workspace`-scoped entity lives in; absent means the workspace's **shared set**. `ScopedEntityRepository` then holds one store per folder (`<folder>/.air-ide/`) plus the shared store at `~/.air-ide/workspaces/<id>/data`; writes route by `entity.folder` (a save that lost its folder returns to where the entity already lives), reads see the union, and names stay unique across every store (urns have no folder in them). `resolveScopePath` materializes a folder entity into its folder, and the shared set into `~/.air-ide/workspaces/<id>/` (its `.claude/`) — never inside the user's folders. Because of that, a one-folder session (cwd in that folder) does not load the shared set; a session with two or more folders runs from a helper directory that links to its folders and owns a real `.claude/` assembled from the shared set **and** each ticked folder's `.claude/` (`skills/`, `agents/`, `commands/` linked entry by entry; the shared set wins a name clash, then folder order; links of folders no longer ticked are dropped on the next start), so each folder's own skills load too. Claude Code does **not** load a folder's `.claude/CLAUDE.md` through a symlinked directory (verified against `claude` 2.1.348), so `SessionService` also passes each ticked folder as `--add-dir <folder>` and sets `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (`CliProfile.addDirEnv`): every ticked folder's instruction loads at session start, its files are readable without a prompt, and skills and agents are not listed twice. A conversation adopted from history recovers its folders from the helper directory's links (`sessionFoldersOf`). The shared set reaches Claude through the helper's own `.claude/` only. Cursor is the other case: its skill discovery **ignores symlinked skill directories** (a real copy loads, a link to it does not — verified against `cursor-agent` 2026.10.22), so the helper directory cannot carry a `.cursor/`; with the same `--add-dir` per folder (`CliProfile.supportsAddDir`, `SessionSpawnOptions.addDirs`), Cursor loads that folder's own `.cursor/skills`. The shared set's links are not visible to Cursor in a multi-folder session.
-- **Per-folder services.** `GitService`, `LaunchConfigService` and `TerminalService` resolve their root through `resolveFolder(workspace, folder?)` (`src/main/application/resolve-folder.ts`); `FileBrowserService` becomes a virtual root over the folders. Adding or removing a folder rebuilds the service graph like a workspace switch (live sessions and terminals end); renaming does not.
+- **Per-folder services.** `GitService`, `LaunchConfigService` and `TerminalService` resolve their root through `resolveFolder(workspace, folder?)` (`src/main/application/resolve-folder.ts`); `FileBrowserService` becomes a virtual root over the folders. Adding or removing a folder rebuilds the service graph like a workspace switch and ends that workspace's own sessions (`killScope`) and its terminals; other scopes' sessions keep running. Renaming does not.
 - **Gap.** Hooks, MCP and Plugins (project tier) still follow the primary folder only.
 
 ## Renderer structure

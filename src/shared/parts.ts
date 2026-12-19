@@ -139,7 +139,7 @@ export function partLink(name: string, target: string): string {
 }
 
 /** Fenced blocks and inline code spans, where a link is only an example. */
-function codeRanges(markdown: string): Array<[number, number]> {
+export function codeRanges(markdown: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   let fence: { marker: string; from: number } | null = null;
   let paragraph = 0;

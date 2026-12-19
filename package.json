@@ -19,7 +19,9 @@
     "docs:screenshots": "npm run build && playwright test -c scripts/docs-screenshots/playwright.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "install:shortcut": "bash scripts/install-shortcut.sh",
+    "uninstall:shortcut": "bash scripts/install-shortcut.sh --remove"
   },
   "devDependencies": {
     "@electron/rebuild": "^3.7.2",
@@ -34,6 +36,7 @@
     "@vitejs/plugin-react": "5.2.0",
     "@vitest/coverage-v8": "4.1.5",
     "electron": "41.3.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "5.0.0",
     "eslint": "9.39.4",
     "eslint-config-prettier": "10.1.8",
@@ -59,6 +62,7 @@
     "@codemirror/view": "^6.43.9",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@excalidraw/excalidraw": "0.18.1",
     "@fontsource/jetbrains-mono": "^5.2.8",
     "@fontsource/space-grotesk": "^5.2.10",
     "@mui/material": "^9.0.0",

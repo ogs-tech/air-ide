@@ -176,11 +176,14 @@ Files outside the workspace the user brought in explicitly. `ExternalFileService
 | `externalFile.grantDropped` | `{ paths: string[] }` | `string[]` (the accepted, normalized paths) |
 | `externalFile.read` | `{ path: string }` | `FilePreview` |
 | `externalFile.write` | `{ path: string; content: string }` | `void` |
-| `notes.list` | `{ dir?: string }` (root-relative; default root) | `NoteEntry[]` (folders first, then `.md`/`.txt`; the scope's notes root is created lazily) |
-| `notes.create` | `{ path: string; kind: 'file' \| 'dir' }` | `void` (parents created; `validation` if it exists or escapes the root) |
-| `notes.rename` | `{ path: string; newName: string }` | `{ path: string }` |
-| `notes.trash` | `{ paths: string[] }` | `TrashResult` |
+| `notes.list` | `{ dir?: string }` (root-relative; default root) | `NoteEntry[]` (folders first, then `.md`/`.txt` and `.excalidraw.svg` drawings — their PNG sidecar is not listed; the scope's notes root is created lazily; the root's `_assets` folder is hidden) |
+| `notes.create` | `{ path: string; kind: 'file' \| 'dir' \| 'drawing' }` | `void` (parents created; `validation` if it exists or escapes the root; a `'drawing'` path must end in `.excalidraw.svg` and is written as a blank SVG with its scene plus a PNG next to it) |
+| `notes.rename` | `{ path: string; newName: string }` | `{ path: string }` (a drawing's PNG sidecar moves with it; `newName` must keep `.excalidraw.svg`) |
+| `notes.trash` | `{ paths: string[] }` | `TrashResult` (a drawing's PNG sidecar is trashed with it, unless the SVG failed) |
 | `notes.open` | `{ path: string }` | `{ absolutePath: string }` (also grants it to `externalFile.read/write`) |
+| `notes.saveDrawing` | `{ path: string; svg: string; png: Uint8Array }` | `void` — writes the PNG, then the SVG (temp file + rename); `not_found` when the drawing no longer exists, so a late autosave cannot recreate it |
+| `notes.saveAsset` | `{ notePath: string; mime: string; bytes: Uint8Array }` | `{ src: string }` — saved as `_assets/<yyyymmdd-hhmmss>-<n>.<ext>` at the notes root, `src` relative to the note; `validation` for a non-image mime (PNG, JPG, GIF, WebP) or more than 10 MB |
+| `notes.readAsset` | `{ notePath: string; src: string }` | `{ dataUrl: string }` — `src` resolved from the note, must stay inside the notes root (`validation`, symlinks included); `not_found` when missing |
 
 `pick` opens the native multi-file dialog and grants what was chosen. `grantDropped` grants paths the preload read from a real OS drop (`webUtils.getPathForFile`) — **this trusts the renderer's drop event**: a compromised renderer could claim any path, so only existing regular files and directories are accepted. `read`/`write` reuse the `NodeFileBrowserAdapter` logic (same 5MB/256KB caps, `write` never creates) and fail `validation` (`details.reason: 'not-granted'`) for a path not on the list.
 

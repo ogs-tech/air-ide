@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SessionsTreeGroup } from '../../../../src/renderer/components/workspace/SessionsTreeGroup.js';
+import { SessionsTreeGroup, liveInScope } from '../../../../src/renderer/components/workspace/SessionsTreeGroup.js';
 import {
   getBrowserTabsSnapshot,
   openSessionTab,
@@ -10,6 +10,7 @@ import {
 import { sessionsQueryKey } from '../../../../src/renderer/hooks/use-sessions.js';
 import { mockApi, ok, fail, renderWithShell, type CallSpy } from '../../test-utils.js';
 import { intersectionObservers } from '../../setup.js';
+import type { SessionSnapshot } from '../../../../src/shared/session.js';
 import type {
   SessionHistoryEntry,
   SessionHistoryPage,
@@ -714,5 +715,30 @@ describe('SessionsTreeGroup', () => {
       );
       expect(screen.getByTestId('sessions-filter-working')).toHaveAccessibleName('Trabalhando: 1');
     });
+  });
+});
+
+describe('liveInScope', () => {
+  const snap = (sessionId: string, scopeId: string | null, status: 'running' | 'exited'): SessionSnapshot =>
+    ({ sessionId, scopeId, status }) as SessionSnapshot;
+  const all = [
+    snap('run-a', 'a', 'running'),
+    snap('end-a', 'a', 'exited'),
+    snap('end-b', 'b', 'exited'),
+    snap('run-home', null, 'running'),
+    snap('end-home', null, 'exited'),
+  ];
+  const ids = (list: readonly SessionSnapshot[]) => list.map((s) => s.sessionId);
+
+  it('lists every running session plus the ended ones of the workspace', () => {
+    expect(ids(liveInScope(all, { kind: 'workspace', workspaceId: 'a' }))).toEqual(['run-a', 'end-a', 'run-home']);
+  });
+
+  it('at Início keeps only Início ended sessions, not those of every workspace', () => {
+    expect(ids(liveInScope(all, { kind: 'personal' }))).toEqual(['run-a', 'run-home', 'end-home']);
+  });
+
+  it('lists everything for the all scope', () => {
+    expect(liveInScope(all, { kind: 'all' })).toHaveLength(5);
   });
 });

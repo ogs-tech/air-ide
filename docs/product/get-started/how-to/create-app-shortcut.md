@@ -17,9 +17,12 @@ rename the project folder.
 In a terminal, from the repository root:
 
 ```bash
-printf '#!/bin/bash\nexec bash "%s/scripts/dev-app.sh"\n' "$PWD" > ~/Desktop/"AIR IDE.command"
-chmod +x ~/Desktop/"AIR IDE.command"
+npm run install:shortcut
 ```
+
+This writes **AIR IDE.command** on the Desktop. Run it again to refresh the path after moving the
+project, or `npm run uninstall:shortcut` to remove it. It never overwrites a file of the same name
+that it did not create.
 
 Double-click **AIR IDE.command** on the Desktop. Terminal opens with the logs and the app window
 follows. `scripts/dev-app.sh` loads Homebrew, nvm or fnm, so it finds `npm` even from Finder.

@@ -54,3 +54,6 @@ export interface WorkbenchTab {
 
 /** Tab id of a file outside the workspace roots (a note, a dropped file); project files use `file:<relPath>`, so the two never collide. */
 export const externalFileTabId = (absPath: string): string => `ext:${absPath}`;
+
+/** What the undoable delete calls a drawing's tab, whatever its id: the tab follows the file, not the name it opened with. */
+export const drawingKey = (path: string): string => `drawing:${path}`;

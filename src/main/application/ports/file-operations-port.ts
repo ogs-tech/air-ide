@@ -27,4 +27,8 @@ export interface FileOperationsPort {
   removeEmptyDir(absPath: string): Promise<void>;
   /** The file's text, or `null` when it is binary (NUL sniff) or larger than `maxBytes`. */
   readText(absPath: string, maxBytes: number): Promise<string | null>;
+  /** The file's raw bytes; rejects with ENOENT when missing. */
+  readBytes(absPath: string): Promise<Uint8Array>;
+  /** Dot-prefixed temp file in the same directory, fsync, rename: a crash never leaves half a file. */
+  writeAtomic(absPath: string, data: Uint8Array | string): Promise<void>;
 }

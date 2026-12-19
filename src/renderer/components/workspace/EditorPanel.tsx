@@ -25,6 +25,9 @@ import type {
   SpreadsheetSheet,
 } from '../../../shared/file-browser.js';
 import { useFilePreview, useWriteFile } from '../../hooks/use-file-browser.js';
+import { useNoteEditor } from '../../hooks/use-note-editor.js';
+import { notePathOf } from '../../lib/note-path.js';
+import { noteImageSx } from '../../lib/note-editor/styles.js';
 import { useUiPreferences } from '../../hooks/use-ui-settings.js';
 import { languageForPath } from '../../lib/code-language.js';
 import { fonts } from '../../tokens.js';
@@ -71,6 +74,8 @@ export type EditorPanelProps =
       onDirtyChange: (dirty: boolean) => void;
       /** See `useRegisterSave`. */
       registerSave?: (save: (() => Promise<boolean>) | null) => void;
+      /** A note's "Desenhar aqui" created a drawing: its tab opens (`path` is relative to the notes root). */
+      onOpenDrawing?: (path: string) => void;
     }
   | {
       subject: 'preview';
@@ -94,6 +99,7 @@ function FileSubject({
   active = true,
   onDirtyChange,
   registerSave,
+  onOpenDrawing,
 }: FileSubjectProps): React.ReactElement {
   const {
     data: preview,
@@ -109,6 +115,11 @@ function FileSubject({
   const [baseline, setBaseline] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const noteExtensions = useNoteEditor({
+    notePath: external ? notePathOf(path) : null,
+    onError: (message) => setToast({ variant: 'error', message }),
+    onOpenDrawing,
+  });
 
   useRefreshOnActivate(active, () => {
     void refetch();
@@ -174,7 +185,7 @@ function FileSubject({
         <Alert severity="warning" data-testid="file-removed-notice" sx={{ mb: 1.5 }}>
           Este arquivo foi removido do disco. O texto continua aqui — salve para recriá-lo ou feche a aba.
         </Alert>
-        <MarkdownBody mode="edit" body={draft} onChangeBody={setDraft} language={languageForPath(path)} path={path} active={active} wordWrap={wordWrap} />
+        <MarkdownBody mode="edit" body={draft} onChangeBody={setDraft} language={languageForPath(path)} path={path} active={active} wordWrap={wordWrap} extensions={noteExtensions} />
       </>
     );
   } else if (isError) {
@@ -224,6 +235,7 @@ function FileSubject({
           path={path}
           active={active}
           wordWrap={wordWrap}
+          extensions={noteExtensions}
         />
       </>
     );
@@ -234,7 +246,7 @@ function FileSubject({
       data-testid="editor-panel"
       sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto' }}
     >
-      <Box sx={{ px: 2, py: 2, flex: 1 }}>{body}</Box>
+      <Box sx={(theme) => ({ px: 2, py: 2, flex: 1, ...noteImageSx(theme) })}>{body}</Box>
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </Box>
   );

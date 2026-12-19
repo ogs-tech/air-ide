@@ -16,6 +16,7 @@ export function switcherGroupOf(kind: TabKind): (typeof GROUP_ORDER)[number] {
     case 'session':
       return 'Sessões';
     case 'file':
+    case 'drawing':
       return 'Arquivos';
     case 'git-diff':
       return 'Git';

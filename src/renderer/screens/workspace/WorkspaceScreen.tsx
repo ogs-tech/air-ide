@@ -43,7 +43,8 @@ import { ControlPanelContent } from '../../components/workspace/ControlPanelCont
 import { SessionHistoryTab } from '../history/SessionHistoryTab.js';
 import type { HistoryScope } from '../../../shared/session-history.js';
 import { WorkbenchCanvas } from '../../components/workspace/WorkbenchCanvas.js';
-import { externalFileTabId, type WorkbenchTab } from '../../components/workspace/workbench-tab.js';
+import { DrawingTab } from '../../components/workspace/drawing/DrawingTab.js';
+import { drawingKey, externalFileTabId, type WorkbenchTab } from '../../components/workspace/workbench-tab.js';
 import { EditorPanel } from '../../components/workspace/EditorPanel.js';
 import { SessionPanel } from '../../components/SessionPanel.js';
 import { TerminalsSection } from '../../components/workspace/TerminalsSection.js';
@@ -133,11 +134,12 @@ import { isNotePath } from '../../lib/note-path.js';
 import { registerExternalFileOpener, registerFileOpener } from '../../lib/file-opener.js';
 import { revealInEditor, type RevealTarget } from '../../lib/editor-navigation.js';
 import { noteRecentFile } from '../../lib/recent-files-store.js';
-import { Copy, FolderSearch, NotebookText, Plus, ScrollText, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
+import { Copy, FolderSearch, NotebookText, PenTool, Plus, ScrollText, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
 import { isForeignSessionTab, restoreTabs, toPersisted, type EntityKind, type OpenTab, type RestoreContext } from './open-tabs.js';
 
 /** What a tab shows, as deletes name it: a renamed part's tab keeps its old id. */
-const tabIdentity = (tab: OpenTab): string => (tab.kind === 'part' ? partTabId(tab.part) : tab.id);
+const tabIdentity = (tab: OpenTab): string =>
+  tab.kind === 'part' ? partTabId(tab.part) : tab.kind === 'drawing' ? drawingKey(tab.path) : tab.id;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -182,7 +184,7 @@ const OVERVIEW_TAB_ID = 'overview';
 /** Tabs that can hold unsaved work, and so need a discard guard before closing. */
 function isDirty(tab: OpenTab): boolean {
   return (
-    (tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part') &&
+    (tab.kind === 'file' || tab.kind === 'drawing' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part') &&
     tab.dirty === true
   );
 }
@@ -190,6 +192,7 @@ function isDirty(tab: OpenTab): boolean {
 /** What the unsaved-changes dialog calls a tab: the file name, or the entity's name. */
 function dirtyTabName(tab: OpenTab): string {
   if (tab.kind === 'file') return tab.relPath.split('/').pop() || tab.relPath;
+  if (tab.kind === 'drawing') return tab.path.split('/').pop() || tab.path;
   if (tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction') return tab.entity.name || 'Sem nome';
   if (tab.kind === 'part') return `${partFileName(tab.part.name)}.md`;
   return 'Sem nome';
@@ -197,7 +200,7 @@ function dirtyTabName(tab: OpenTab): string {
 
 /** Tabs that hold a draft the user can save. */
 function isEditableTab(tab: OpenTab): boolean {
-  return tab.kind === 'file' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part';
+  return tab.kind === 'file' || tab.kind === 'drawing' || tab.kind === 'skill' || tab.kind === 'agent' || tab.kind === 'instruction' || tab.kind === 'part';
 }
 
 function entityTabGlyph(tab: Extract<OpenTab, { kind: EntityKind | 'instruction' }>): LucideIcon {
@@ -292,6 +295,21 @@ export function WorkspaceScreen(): React.ReactElement {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'file', relPath: absPath, external: true }]));
     setActiveTabId(id);
   };
+
+  /** A note's drawing, by its path in the notes root; the same drawing never opens twice. */
+  const openDrawingTab = (path: string): void => {
+    const existing = openTabs.find((t) => t.kind === 'drawing' && t.path === path);
+    // The id outlives a rename: a new one would remount the canvas and lose what is on it.
+    const id = existing?.id ?? `drawing:#${++newTabSeq.current}`;
+    if (existing === undefined) setOpenTabs((prev) => [...prev, { id, kind: 'drawing', path }]);
+    setActiveTabId(id);
+  };
+
+  /** Drawings under a renamed drawing or folder follow it: same tab, same canvas, new path. */
+  const retargetDrawings = (from: string, to: string): void =>
+    setOpenTabs((prev) =>
+      prev.map((t) => (t.kind === 'drawing' && underPath(t.path, from) ? { ...t, path: `${to}${t.path.slice(from.length)}` } : t)),
+    );
 
   // Always calls the latest closure, so the registered openers never go stale.
   const openFileLatest = useEffectEvent((relPath: string, reveal?: RevealTarget) => openFileTab(relPath, reveal));
@@ -751,7 +769,12 @@ export function WorkspaceScreen(): React.ReactElement {
   // Asks what to do with the unsaved work in `tabs`. True = safe to drop them
   // (saved, or the user chose Não salvar); false = the user cancelled, or a save failed.
   const settleDirtyTabs = async (tabs: readonly OpenTab[]): Promise<boolean> => {
-    const dirty = tabs.filter(isDirty);
+    // A drawing saves itself: only the ones that could not be saved reach the dialog.
+    const unsavedDrawings = new Set<string>();
+    for (const tab of tabs.filter((t) => t.kind === 'drawing' && isDirty(t))) {
+      if (!(await saveFnsRef.current.get(tab.id)?.())) unsavedDrawings.add(tab.id);
+    }
+    const dirty = tabs.filter((t) => isDirty(t) && (t.kind !== 'drawing' || unsavedDrawings.has(t.id)));
     if (dirty.length === 0) return true;
     const decision = await askUnsaved(dirty.map(dirtyTabName));
     if (decision === 'cancel') return false;
@@ -1411,8 +1434,29 @@ export function WorkspaceScreen(): React.ReactElement {
               active={!hidden}
               onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
               registerSave={registerTabSave(tab.id)}
+              onOpenDrawing={openDrawingTab}
             />
           </>
+        ),
+      };
+    }
+    if (tab.kind === 'drawing') {
+      const name = tab.path.split('/').pop() || tab.path;
+      return {
+        id: tab.id,
+        kind: 'drawing',
+        glyph: PenTool,
+        label: name,
+        breadcrumb: tab.path,
+        dense: true,
+        dirty: tab.dirty ?? false,
+        onClose: () => closeTab(tab.id),
+        render: () => (
+          <DrawingTab
+            path={tab.path}
+            onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
+            registerSave={registerTabSave(tab.id)}
+          />
         ),
       };
     }
@@ -1994,6 +2038,8 @@ export function WorkspaceScreen(): React.ReactElement {
               }
               onOpenAsWorkspace={(absolutePath) => void handleOpenAsWorkspace(absolutePath)}
               onOpenNote={openExternalFileTab}
+              onOpenDrawing={openDrawingTab}
+              onNoteRenamed={retargetDrawings}
               onPreviewFile={openFilePreviewTab}
               onNewAction={newActionForFile}
               openEditorsSection={openEditorsSection}

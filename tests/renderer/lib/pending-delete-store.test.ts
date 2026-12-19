@@ -10,6 +10,13 @@ describe('matchesKey', () => {
     expect(matchesKey('entity:plugin:kit2:urn:skill:x', 'entity:plugin:kit:')).toBe(false);
   });
 
+  it("takes a key that ends with '/' as a folder: every drawing under it, and only that folder", () => {
+    expect(matchesKey('drawing:daily/a.excalidraw.svg', 'drawing:daily/')).toBe(true);
+    expect(matchesKey('drawing:daily/x/a.excalidraw.svg', 'drawing:daily/')).toBe(true);
+    expect(matchesKey('drawing:daily/a.excalidraw.svg', 'drawing:dai/')).toBe(false);
+    expect(matchesKey('drawing:daily2/a.excalidraw.svg', 'drawing:daily/')).toBe(false);
+  });
+
   it("takes a level's part prefix as that level's instruction parts only", () => {
     expect(matchesKey('part:workspace:tests', 'part:workspace:')).toBe(true);
     expect(matchesKey('part:workspace:ui:tests', 'part:workspace:')).toBe(false);

@@ -574,8 +574,11 @@ export function liveInScope(
 ): readonly SessionSnapshot[] {
   // Running sessions outlive a switch of scope, so every one of them is listed
   // wherever you are — that is how a session in another workspace asking for
-  // you stays visible. An ended one is only history, and belongs to its own scope.
-  return live.filter((s) => s.status === 'running' || scope.kind !== 'workspace' || s.scopeId === scope.workspaceId);
+  // you stays visible. An ended one is only history, and belongs to its own scope
+  // — at Início that is `scopeId === null`, not "every scope".
+  if (scope.kind === 'all') return live;
+  const own = currentScopeId(scope);
+  return live.filter((s) => s.status === 'running' || (s.scopeId ?? null) === own);
 }
 
 /** The scope a list is looking at: a workspace's id, or `null` at Início. */

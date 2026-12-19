@@ -1,0 +1,19 @@
+# Local macOS shell (unsigned). `npm run install:local` builds the Electron .app once and links its
+# Resources/app to this repo, so the installed app runs the repo's `out/` (rebuild = update).
+appId: tech.ogs.air-ide
+productName: AIR IDE
+directories:
+  output: dist
+# Only the entry is copied (electron-builder requires it); install-local.sh then links Resources/app to the repo.
+files:
+  - package.json
+  - out/main/index.js
+asar: false
+npmRebuild: false
+mac:
+  icon: resources/icon.icns
+  category: public.app-category.developer-tools
+  target:
+    - target: dir
+      arch: arm64
+  identity: null

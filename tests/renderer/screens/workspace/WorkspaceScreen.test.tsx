@@ -15,6 +15,7 @@ import { openManualTab, openSessionTab, resetBrowserTabsForTests } from '../../.
 import { toggleWorkspacePanel, type WorkspacePanelSide } from '../../../../src/renderer/lib/workspace-shell-store.js';
 import { setShowHiddenFiles } from '../../../../src/renderer/lib/show-hidden-files-store.js';
 import { mockApi } from '../../test-utils.js';
+import { useEffect, useRef } from 'react';
 import { startAppSkill } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
@@ -43,6 +44,31 @@ vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     fit = vi.fn();
     proposeDimensions = vi.fn(() => ({ cols: 80, rows: 24 }));
+  },
+}));
+
+// The drawing editor is Excalidraw; here only what the Workbench does around it matters.
+const drawingMock = vi.hoisted(() => ({ result: true, saves: [] as string[], instances: 0 }));
+vi.mock('../../../../src/renderer/components/workspace/drawing/DrawingTab.js', () => ({
+  DrawingTab: ({ path, onDirtyChange, registerSave }: { path: string; onDirtyChange: (dirty: boolean) => void; registerSave?: (save: (() => Promise<boolean>) | null) => void }) => {
+    const instance = useRef(++drawingMock.instances);
+    const latest = useRef({ path, onDirtyChange });
+    useEffect(() => {
+      latest.current = { path, onDirtyChange };
+    });
+    useEffect(() => {
+      registerSave?.(async () => {
+        drawingMock.saves.push(latest.current.path);
+        if (drawingMock.result) latest.current.onDirtyChange(false);
+        return drawingMock.result;
+      });
+      return () => registerSave?.(null);
+    }, [registerSave]);
+    return (
+      <div data-testid="drawing-mock" data-path={path} data-instance={instance.current}>
+        <button data-testid="drawing-mock-dirty" onClick={() => onDirtyChange(true)} />
+      </div>
+    );
   },
 }));
 
@@ -2454,6 +2480,106 @@ describe('WorkspaceScreen instructions for a customization', () => {
       await user.click(await screen.findByRole('button', { name: 'Importar e continuar' }));
       await waitFor(() => expect(calls('detected.import')).toHaveLength(1));
       expect(await screen.findByTestId('workbench-tab-part:personal:tdd')).toBeInTheDocument();
+    });
+  });
+  describe('drawing tabs', () => {
+    const tree: Record<string, Array<{ name: string; kind: 'file' | 'dir' }>> = {
+      '': [{ name: 'daily', kind: 'dir' }],
+      daily: [{ name: 'a.excalidraw.svg', kind: 'file' }],
+    };
+    const respondNotes = () =>
+      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, params: unknown) => {
+        const p = (params ?? {}) as Record<string, string>;
+        if (method === 'workspace.getActive') return projectWorkspace;
+        if (method === 'notes.list') return tree[p['dir'] ?? ''] ?? [];
+        if (method === 'notes.rename') return { path: p['newName'] };
+        if (method === 'notes.trash') return { failed: [] };
+        return undefined;
+      });
+    const drawingTab = () => screen.queryByTestId(/^workbench-tab-drawing:/);
+    const openDrawing = async (user: ReturnType<typeof userEvent.setup>) => {
+      respondNotes();
+      renderScreen();
+      await user.click(await screen.findByTestId('explorer-view-notes'));
+      await user.click(await screen.findByTestId('note-row-daily'));
+      await user.click(await screen.findByTestId('note-row-daily/a.excalidraw.svg'));
+      await screen.findByTestId('drawing-mock');
+    };
+    beforeEach(() => {
+      drawingMock.result = true;
+      drawingMock.saves = [];
+      drawingMock.instances = 0;
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('opens the same drawing once', async () => {
+      const user = userEvent.setup();
+      await openDrawing(user);
+      await user.click(screen.getByTestId('note-row-daily/a.excalidraw.svg'));
+      expect(screen.getAllByTestId('drawing-mock')).toHaveLength(1);
+    });
+
+    it('follows a renamed folder: same mounted instance, new path', async () => {
+      const user = userEvent.setup();
+      await openDrawing(user);
+      const before = screen.getByTestId('drawing-mock').dataset['instance'];
+      await user.hover(screen.getByTestId('note-row-daily'));
+      await user.click(screen.getByRole('button', { name: 'Renomear daily' }));
+      const input = screen.getByRole('textbox', { name: 'Nome' });
+      await user.clear(input);
+      // skipClick: the resizable panels' pointer handling hijacks focus without layout.
+      await user.type(input, 'diario{Enter}', { skipClick: true });
+      await waitFor(() => expect(screen.getByTestId('drawing-mock')).toHaveAttribute('data-path', 'diario/a.excalidraw.svg'));
+      expect(screen.getByTestId('drawing-mock').dataset['instance']).toBe(before);
+    });
+
+    it('saves a dirty drawing silently when its tab closes', async () => {
+      const user = userEvent.setup();
+      await openDrawing(user);
+      await user.click(screen.getByTestId('drawing-mock-dirty'));
+      await user.click(screen.getByLabelText(/^Fechar a\.excalidraw\.svg/));
+      await waitFor(() => expect(drawingTab()).not.toBeInTheDocument());
+      expect(drawingMock.saves).toEqual(['daily/a.excalidraw.svg']);
+      expect(screen.queryByTestId('unsaved-dialog')).not.toBeInTheDocument();
+    });
+
+    it('asks, naming the file, only when that save fails', async () => {
+      const user = userEvent.setup();
+      await openDrawing(user);
+      drawingMock.result = false;
+      await user.click(screen.getByTestId('drawing-mock-dirty'));
+      await user.click(screen.getByLabelText(/^Fechar a\.excalidraw\.svg/));
+      expect(await screen.findByTestId('unsaved-dialog')).toHaveTextContent('a.excalidraw.svg');
+      await user.click(screen.getByTestId('unsaved-cancel-btn'));
+      expect(drawingTab()).toBeInTheDocument();
+    });
+
+    it('saves a dirty drawing before a scope switch goes ahead', async () => {
+      const user = userEvent.setup();
+      await openDrawing(user);
+      await user.click(screen.getByTestId('drawing-mock-dirty'));
+      await expect(confirmDiscardUnsavedTabs()).resolves.toBe(true);
+      expect(drawingMock.saves).toEqual(['daily/a.excalidraw.svg']);
+      expect(screen.queryByTestId('unsaved-dialog')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the drawing', 'note-row-daily/a.excalidraw.svg', 'Excluir a.excalidraw.svg'],
+      ['its folder', 'note-row-daily', 'Excluir daily'],
+    ])('hides the tab while deleting %s can be undone, and closes it once the window ends', async (_what, row, label) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await openDrawing(user);
+      await user.hover(screen.getByTestId(row));
+      await user.click(screen.getByRole('button', { name: label }));
+      await waitFor(() => expect(drawingTab()).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Desfazer' }));
+      await waitFor(() => expect(drawingTab()).toBeInTheDocument());
+      await user.hover(screen.getByTestId(row));
+      await user.click(screen.getByRole('button', { name: label }));
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      await waitFor(() => expect(screen.queryByTestId('drawing-mock')).not.toBeInTheDocument());
+      expect(drawingTab()).not.toBeInTheDocument();
     });
   });
 });
