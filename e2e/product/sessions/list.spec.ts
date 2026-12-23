@@ -7,9 +7,10 @@ import {
   seedWorkspaceRegistry,
   type AppSession,
 } from '../../fixtures/app.js';
+import { rowAction } from '../../fixtures/session-row.js';
 
 // Journey: the same sessions mechanism, driven through the screen instead of IPC — the + button, the row's
-// Encerrar / Apagar (with its undo window), minimizing a tab and bringing it back, and answering a permission
+// Encerrar / Apagar (with its undo window), closing a tab (which ends the session, with undo), and answering a permission
 // prompt from the list. The CLI is the interactive stub (fixtures/cli-stubs.ts), so the PTY and signal chain are real.
 
 interface SnapshotDto {
@@ -42,10 +43,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await session?.close();
 });
-
-/** Row actions only show while the row is hovered (or focused). */
-const hoverRow = (id: string): Promise<void> =>
-  session.page.getByTestId(`tree-session-${id}`).hover();
 
 /** Starts a session with the panel's + button and returns the one it created. */
 const startFromUi = async (): Promise<SnapshotDto> => {
@@ -95,13 +92,13 @@ test.describe('Sessions › session list', () => {
     const { page } = session;
     const created = await startFromUi();
 
-    await hoverRow(created.sessionId);
-    await page.getByTestId(`tree-session-stop-${created.sessionId}`).click();
+    await rowAction(page, created.sessionId, 'stop');
     await expect.poll(async () => (await find(created.sessionId))?.status).toBe('exited');
 
-    await expect(page.getByTestId(`tree-session-stop-${created.sessionId}`)).toHaveCount(0);
-    await hoverRow(created.sessionId);
-    await expect(page.getByTestId(`tree-session-remove-${created.sessionId}`)).toBeVisible();
+    await page.getByTestId(`tree-session-${created.sessionId}`).hover();
+    await page.getByTestId(`row-actions-tree-session-${created.sessionId}-btn`).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Apagar']);
+    await page.keyboard.press('Escape');
   });
 
   test('Apagar hides the row at once, Desfazer brings it back, otherwise it is really removed', async () => {
@@ -110,10 +107,7 @@ test.describe('Sessions › session list', () => {
     await test.step('undo within the window keeps the session', async () => {
       const created = await startFromUi();
       await call('session.kill', { sessionId: created.sessionId });
-      await hoverRow(created.sessionId);
-      await expect(page.getByTestId(`tree-session-remove-${created.sessionId}`)).toBeVisible();
-
-      await page.getByTestId(`tree-session-remove-${created.sessionId}`).click();
+      await rowAction(page, created.sessionId, 'remove');
       await expect(page.getByTestId(`tree-session-${created.sessionId}`)).toHaveCount(0);
       await page.getByRole('button', { name: 'Desfazer' }).click();
 
@@ -124,27 +118,30 @@ test.describe('Sessions › session list', () => {
     await test.step('without undo it is forgotten once the window closes', async () => {
       const created = await startFromUi();
       await call('session.kill', { sessionId: created.sessionId });
-      await hoverRow(created.sessionId);
-      await page.getByTestId(`tree-session-remove-${created.sessionId}`).click();
+      await rowAction(page, created.sessionId, 'remove');
       await expect(page.getByTestId(`tree-session-${created.sessionId}`)).toHaveCount(0);
 
       await expect.poll(async () => find(created.sessionId), { timeout: 10_000 }).toBeUndefined();
     });
   });
 
-  test("Closing a running session's tab only minimizes it: the session keeps running and its row reopens it", async () => {
+  test("Closing a running session's tab ends it, and Desfazer keeps the same process", async () => {
     const { page } = session;
     const created = await startFromUi();
     const tab = page.getByTestId(`workbench-tab-session:${created.sessionId}`);
+    const close = page.getByTestId(`workbench-tab-close-session:${created.sessionId}`);
     await expect(tab).toBeVisible();
 
-    await page.getByTestId(`workbench-tab-close-session:${created.sessionId}`).click();
+    await close.click();
     await expect(tab).toHaveCount(0);
+    await page.getByRole('button', { name: 'Desfazer' }).click();
+    await expect(tab).toBeVisible();
     expect((await find(created.sessionId))?.status).toBe('running');
 
-    await page.getByTestId(`tree-session-${created.sessionId}`).click();
-    await expect(tab).toBeVisible();
-    await expect(page.locator('[data-testid="session-panel"]:visible')).toHaveCount(1);
+    await close.click();
+    await expect
+      .poll(async () => (await find(created.sessionId))?.status, { timeout: 12_000 })
+      .toBe('exited');
   });
 
   test('With inline answers on, the list shows the permission request and Permitir unblocks the session', async () => {

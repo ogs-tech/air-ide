@@ -1,0 +1,55 @@
+<style>
+.sc{--paper:#16223A;--rail:#1B2944;--tx:#F2EEE5;--mu:#9AA0A8;--dv:rgba(255,255,255,.08);--am:#E5B547;--ve:#3FB97A;--az:#5B79E0;font-family:"Space Grotesk",-apple-system,sans-serif}
+.sc .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:16px 0}
+@media(max-width:900px){.sc .grid{grid-template-columns:1fr}}
+.sc .cap{font-weight:600;font-size:15px;margin-bottom:4px}
+.sc .why{font-size:13px;opacity:.75;margin:0 0 10px;min-height:4.4em;line-height:1.45}
+.sc .panel{background:var(--paper);color:var(--tx);border:1px solid var(--dv);border-radius:14px;padding:10px 6px}
+.sc .pick{cursor:pointer}.sc .pick.selected .panel{outline:2px solid var(--az);outline-offset:2px}
+.sc .pt{display:flex;justify-content:space-between;font-size:13px;font-weight:600;padding:2px 8px 8px}
+.sc .sec{font-size:11px;color:var(--mu);padding:10px 10px 4px;margin-top:6px;border-top:1px solid var(--dv)}
+.sc .row{border-left:3px solid transparent;border-radius:6px;padding:6px 9px;display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;min-height:22px}
+.sc .row:hover{background:rgba(255,255,255,.06)}
+.sc .ask{border-left-color:var(--am);background:rgba(229,181,71,.07)}.sc .work{border-left-color:var(--ve)}.sc .off{opacity:.72}
+.sc .g{font-size:14px;line-height:22px;text-align:center;color:var(--mu)}.sc .ask .g{color:var(--am)}.sc .work .g{color:var(--ve)}
+.sc .l{display:flex;align-items:center;gap:8px;min-height:22px}
+.sc .t{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc .t i{font-style:normal;font-size:11px;color:var(--mu);margin-left:6px}
+.sc .d{font-size:10px;color:var(--mu);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc .m{font:10px "JetBrains Mono",ui-monospace,monospace;color:var(--mu);flex:none}
+.sc .c{font:11px "JetBrains Mono",ui-monospace,monospace;flex:none}
+.sc .pill{font-size:10px;background:rgba(229,181,71,.15);color:var(--am);border-radius:9px;padding:1px 7px;flex:none}
+.sc .bar{width:28px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--mu) 45%,var(--dv) 45%);flex:none}
+.sc .a{display:none;width:22px;height:22px;box-sizing:border-box;place-items:center;border:1px solid var(--dv);border-radius:6px;background:var(--rail);color:var(--tx);flex:none}
+.sc .row:hover .a{display:inline-grid}.sc .row:hover .h{display:none}
+.sc svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<svg width="0" height="0" style="position:absolute"><symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol><symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></symbol></svg>
+<div class="sc">
+<h2>Card da sessão</h2>
+<p class="subtitle">Passe o mouse nas linhas: o ícone de ação toma o lugar do tempo. Quadrado encerra, lixeira apaga. Clique em A ou B para escolher.</p>
+<div class="grid">
+<div><div class="cap">Hoje</div><p class="why">Duas linhas sempre, com custo, modelo, contexto e tempo disputando espaço.</p><div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+<div class="row ask"><div class="g">!</div><div><div class="l"><span class="t">Migrar tabela de pedidos</span><span class="c">$0.84</span></div><div class="l"><span class="pill">Permissão: Bash</span><span class="d">Opus 5.6</span><span class="bar"></span><span class="m h">4min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div></div>
+<div class="row work"><div class="g">✻</div><div><div class="l"><span class="t">Refatorar cobrança</span><span class="c">$1.20</span></div><div class="l"><span class="d">Edit CartService.ts</span><span class="bar"></span><span class="m">45%</span><span class="m h">2min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div></div>
+<div class="row"><div class="g">◌</div><div><div class="l"><span class="t">Revisar textos da home</span><span class="c">$0.31</span></div><div class="l"><span class="d">site · Sonnet 5.6</span><span class="bar"></span><span class="m">45%</span><span class="m h">há 6min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div></div>
+<div class="sec">Fechadas em acme-api</div>
+<div class="row off"><div class="g">⊘</div><div><div class="l"><span class="t">Corrigir bug do login</span><span class="c">$0.47</span></div><div class="l"><span class="d">Opus 5.6</span><span class="m h">ontem · 12min</span><span class="a" title="Apagar"><svg><use href="#trash"/></svg></span></div></div></div>
+</div></div>
+
+<div class="pick" data-choice="card-a-one-line" onclick="toggleSelect(this)"><div class="cap">A. Uma linha (recomendada)</div><p class="why">Estado, título e uma informação à direita: o motivo em Pergunta, o tempo no resto. A altura nunca muda.</p><div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+<div class="row ask"><div class="g">!</div><div class="l"><span class="t">Migrar tabela de pedidos</span><span class="pill h">Permissão</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div>
+<div class="row work"><div class="g">✻</div><div class="l"><span class="t">Refatorar cobrança</span><span class="m h">2min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div>
+<div class="row"><div class="g">◌</div><div class="l"><span class="t">Revisar textos da home<i>site</i></span><span class="m h">6min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div>
+<div class="sec">Fechadas em acme-api</div>
+<div class="row off"><div class="g">⊘</div><div class="l"><span class="t">Corrigir bug do login</span><span class="m h">ontem</span><span class="a" title="Apagar"><svg><use href="#trash"/></svg></span></div></div>
+</div></div>
+
+<div class="pick" data-choice="card-b-detail" onclick="toggleSelect(this)"><div class="cap">B. Segunda linha só quando ativa</div><p class="why">Pergunta e Trabalhando dizem o que está acontecendo. Ocioso e Fechado ficam em uma linha. A altura muda com o estado.</p><div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+<div class="row ask"><div class="g">!</div><div><div class="l"><span class="t">Migrar tabela de pedidos</span><span class="m h">4min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div><span class="pill">Permissão: Bash</span></div></div>
+<div class="row work"><div class="g">✻</div><div><div class="l"><span class="t">Refatorar cobrança</span><span class="m h">2min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div><div class="d">Edit CartService.ts</div></div></div>
+<div class="row"><div class="g">◌</div><div class="l"><span class="t">Revisar textos da home<i>site</i></span><span class="m h">6min</span><span class="a" title="Encerrar"><svg><use href="#stop"/></svg></span></div></div>
+<div class="sec">Fechadas em acme-api</div>
+<div class="row off"><div class="g">⊘</div><div class="l"><span class="t">Corrigir bug do login</span><span class="m h">ontem</span><span class="a" title="Apagar"><svg><use href="#trash"/></svg></span></div></div>
+</div></div>
+</div></div>

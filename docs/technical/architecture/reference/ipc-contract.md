@@ -164,7 +164,7 @@ All types are in [`src/shared/file-ops.ts`](../../../../src/shared/file-ops.ts);
 
 #### Tree watcher push
 
-`workspace:tree-changed` (`WORKSPACE_TREE_CHANGED_CHANNEL`, payload `WorkspaceTreeChangedEvent = { dirs: string[] }`) is sent by `TreeWatchService` (chokidar, `ChokidarTreeWatcher`: add/unlink/addDir/unlinkDir only, `DEFAULT_IGNORED_DIRS` ignored, depth ≤ 8, no symlink following, debounced 300 ms) with the workspace-relative directories whose listing changed (`''` = root; alias-prefixed with several folders). Rebuilt on every workspace activation; the app's own operations trigger it too. Preload: `window.api.workspace.onTreeChanged(listener) → unsubscribe`.
+`workspace:tree-changed` (`WORKSPACE_TREE_CHANGED_CHANNEL`, payload `WorkspaceTreeChangedEvent = { dirs: string[] }`) is sent by `TreeWatchService` (`FsTreeWatcher`: one native recursive `fs.watch` per root, entries appearing or disappearing only, `DEFAULT_IGNORED_DIRS` ignored, debounced 300 ms; no descriptor per file) with the workspace-relative directories whose listing changed (`''` = root; alias-prefixed with several folders). Rebuilt on every workspace activation; the app's own operations trigger it too. Preload: `window.api.workspace.onTreeChanged(listener) → unsubscribe`.
 
 ### `externalFile`
 

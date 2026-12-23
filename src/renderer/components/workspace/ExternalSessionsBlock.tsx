@@ -1,12 +1,9 @@
 import { useState } from 'react';
-import { Alert, Button, Stack, Tooltip, Typography } from '@mui/material';
-import { callIpc, IpcCallError } from '../../lib/ipc.js';
+import { Alert, Button, Stack, Typography } from '@mui/material';
+import { IpcCallError } from '../../lib/ipc.js';
 import { useSetExternalConsent } from '../../hooks/use-external-sessions.js';
-import { compareRows, UNTITLED_LABEL, type SessionRowState } from '../../lib/session-attention.js';
+import type { SessionRowState } from '../../lib/session-attention.js';
 import type { ExternalSession } from '../../../shared/external-session.js';
-import type { SessionSnapshot, SessionSnapshotWithOutput } from '../../../shared/session.js';
-import { SessionRow } from './SessionRow.js';
-import { requestOpenExternal } from '../../lib/external-open-store.js';
 
 export function externalStateOf(session: ExternalSession): SessionRowState {
   return session.closed ? 'exited' : (session.activity ?? 'idle');
@@ -54,80 +51,5 @@ export function ExternalConsentBanner(): React.ReactElement {
         </Typography>
       )}
     </Alert>
-  );
-}
-
-interface ExternalSessionRowsProps {
-  sessions: readonly ExternalSession[];
-  filter: SessionRowState | null;
-  now: number;
-  onAssumed: (session: SessionSnapshot) => void;
-  onError: (message: string) => void;
-}
-
-/** External sessions as rows of the same list: same indicator, labelled "externa · <terminal>", dashed when only estimated. */
-export function ExternalSessionRows({ sessions, filter, now, onAssumed, onError }: ExternalSessionRowsProps): React.ReactElement | null {
-  const rows = sessions
-    .map((session) => ({ session, state: externalStateOf(session) }))
-    .filter((row) => filter === null || row.state === filter)
-    .sort((a, b) =>
-      compareRows(
-        { state: a.state, sortAt: a.session.lastEventAt, waitingSince: a.state === 'needs-input' ? (a.session.activitySince ?? null) : null },
-        { state: b.state, sortAt: b.session.lastEventAt, waitingSince: b.state === 'needs-input' ? (b.session.activitySince ?? null) : null },
-      ),
-    );
-  if (rows.length === 0) return null;
-
-  const assume = async (session: ExternalSession): Promise<void> => {
-    try {
-      onAssumed(await callIpc<SessionSnapshotWithOutput>('externalSession.assume', { id: session.id }));
-    } catch (err) {
-      onError(err instanceof IpcCallError ? err.message : String(err));
-    }
-  };
-
-  return (
-    <>
-      {rows.map(({ session, state }) => {
-        const canAssume = canAssumeExternal(session);
-        const subtitle = [
-          `externa${session.terminal ? ` · ${session.terminal}` : ''}`,
-          session.label,
-          session.closed ? 'motivo desconhecido' : session.precision === 'estimated' ? 'estimado' : null,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        return (
-          <SessionRow
-            key={`external:${session.id}`}
-            testId={`tree-external-session-${session.id}`}
-            label={session.title ?? UNTITLED_LABEL}
-            harness={session.harness}
-            state={state}
-            {...(session.attention ? { attention: session.attention } : {})}
-            waitingSince={state === 'needs-input' ? (session.activitySince ?? null) : null}
-            idleSince={state === 'idle' ? (session.activitySince ?? null) : null}
-            workingSince={state === 'working' ? (session.activitySince ?? null) : null}
-            activityDetail={session.activityDetail}
-            subtitle={subtitle}
-            estimated={session.precision === 'estimated'}
-            now={now}
-            history={null}
-            onOpen={() => requestOpenExternal(session.id)}
-            actions={
-              <>
-                <Tooltip title={canAssume ? 'Retomar esta conversa no app' : 'Disponível quando a sessão externa estiver ociosa ou fechada'}>
-                  <span>
-                    <Button size="small" disabled={!canAssume} sx={{ minWidth: 0, px: 0.75, fontSize: '0.625rem' }} onClick={(e) => { e.stopPropagation(); void assume(session); }} data-testid={`external-assume-${session.id}`}>
-                      Assumir aqui
-                    </Button>
-                  </span>
-                </Tooltip>
-              </>
-            }
-          />
-        );
-      })}
-    </>
   );
 }

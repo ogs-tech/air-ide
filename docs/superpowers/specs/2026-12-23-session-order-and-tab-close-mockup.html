@@ -1,0 +1,78 @@
+<style>
+.so{--canvas:#0F1828;--paper:#16223A;--strip:#0B1320;--rail:#1B2944;--tx:#F2EEE5;--mu:#9AA0A8;--dv:rgba(255,255,255,.08);--am:#E5B547;--ve:#3FB97A;--az:#5B79E0;font-family:"Space Grotesk",-apple-system,sans-serif}
+.so .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:16px 0 28px}
+@media(max-width:900px){.so .grid{grid-template-columns:1fr}}
+.so .cap{font-weight:600;font-size:15px;margin-bottom:4px}
+.so .why{font-size:13px;opacity:.75;margin:0 0 10px;min-height:3.9em;line-height:1.45}
+.so .panel{background:var(--paper);color:var(--tx);border:1px solid var(--dv);border-radius:14px;padding:10px 6px 10px}
+.so .pick{cursor:pointer}.so .pick.selected .panel{outline:2px solid var(--az);outline-offset:2px}
+.so .pt{display:flex;justify-content:space-between;font-size:13px;font-weight:600;padding:2px 8px 8px}
+.so .sec{font-size:11px;color:var(--mu);padding:12px 10px 4px;margin-top:6px;border-top:1px solid var(--dv)}
+.so .row{border-left:3px solid transparent;border-radius:6px;padding:6px 9px;display:grid;grid-template-columns:18px 1fr;gap:8px}
+.so .row.ask{border-left-color:var(--am);background:rgba(229,181,71,.07)}
+.so .row.work{border-left-color:var(--ve)}
+.so .row.off{opacity:.72}
+.so .g{font-size:14px;line-height:19px;text-align:center;color:var(--mu)}
+.so .ask .g{color:var(--am)}.so .work .g{color:var(--ve)}
+.so .l1{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.so .l1 span:first-child,.so .l2 span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.so .l1 span:last-child,.so .l2 span:last-child{font-family:"JetBrains Mono",ui-monospace,monospace;flex:none}
+.so .l1 span:last-child{font-size:11px}
+.so .l2{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--mu);margin-top:3px}
+.so .pill{background:rgba(229,181,71,.15);color:var(--am);border-radius:9px;padding:1px 7px}
+.so .bad{outline:1px dashed #E2675A;outline-offset:-1px}
+.so .note{font-size:12px;color:#E2675A;padding:8px 10px 0}
+.so .flow{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+@media(max-width:900px){.so .flow{grid-template-columns:1fr}}
+.so .win{background:var(--paper);color:var(--tx);border:1px solid var(--dv);border-radius:14px;overflow:hidden}
+.so .strip{background:var(--strip);display:flex;font-size:12px}
+.so .tab{padding:9px 12px;color:var(--mu);display:flex;gap:8px;align-items:center}
+.so .tab.on{background:var(--paper);color:var(--tx)}
+.so .x{border:1px solid var(--dv);border-radius:5px;padding:0 5px;background:var(--rail)}
+.so .body{height:110px;padding:14px;font:11px/1.6 "JetBrains Mono",ui-monospace,monospace;color:var(--mu);position:relative}
+.so .toast{position:absolute;left:14px;bottom:14px;background:var(--rail);color:var(--tx);border:1px solid var(--dv);border-radius:8px;padding:8px 12px;font:12px "Space Grotesk",sans-serif}
+.so .toast b{color:#8CA2F0;margin-left:14px}
+</style>
+<div class="so">
+<h2>Ordem da lista de sessões</h2>
+<p class="subtitle">Você está em acme-api. Vivas aparecem de qualquer workspace; fechadas, só as de acme-api. Clique em A ou B.</p>
+<div class="grid">
+ <div><div class="cap">Hoje</div><p class="why">Externas ficam no topo, em qualquer estado, e as fechadas de outras pastas também aparecem.</p>
+ <div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+  <div class="row off bad"><div class="g">⊘</div><div><div class="l1"><span>Ajustar pipeline de deploy</span><span></span></div><div class="l2"><span>externa · iTerm2 · infra</span><span></span></div></div></div>
+  <div class="row ask"><div class="g">!</div><div><div class="l1"><span>Migrar tabela de pedidos</span><span>$0.84</span></div><div class="l2"><span class="pill">Permissão: Bash</span><span>4min</span></div></div></div>
+  <div class="row work"><div class="g">✻</div><div><div class="l1"><span>Refatorar cobrança</span><span>$1.20</span></div><div class="l2"><span>Edit CartService.ts</span><span>2min</span></div></div></div>
+  <div class="row"><div class="g">◌</div><div><div class="l1"><span>Revisar textos da home</span><span>$0.31</span></div><div class="l2"><span>site · Sonnet 5.6</span><span>há 6min</span></div></div></div>
+  <div class="row off"><div class="g">⊘</div><div><div class="l1"><span>Corrigir bug do login</span><span>$0.47</span></div><div class="l2"><span>Opus 5.6</span><span>ontem</span></div></div></div>
+  <div class="note">Tracejado: externa fechada, de outra pasta, acima de quem espera por você.</div>
+ </div></div>
+
+ <div class="pick" data-choice="a-flat" onclick="toggleSelect(this)"><div class="cap">A. Lista única</div><p class="why">Externas entram na mesma ordem. Nenhum elemento novo; o estado é lido pelo ícone.</p>
+ <div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+  <div class="row ask"><div class="g">!</div><div><div class="l1"><span>Migrar tabela de pedidos</span><span>$0.84</span></div><div class="l2"><span class="pill">Permissão: Bash</span><span>4min</span></div></div></div>
+  <div class="row work"><div class="g">✻</div><div><div class="l1"><span>Refatorar cobrança</span><span>$1.20</span></div><div class="l2"><span>Edit CartService.ts</span><span>2min</span></div></div></div>
+  <div class="row work"><div class="g">✻</div><div><div class="l1"><span>Atualizar dependências</span><span></span></div><div class="l2"><span>externa · iTerm2 · infra</span><span>5min</span></div></div></div>
+  <div class="row"><div class="g">◌</div><div><div class="l1"><span>Revisar textos da home</span><span>$0.31</span></div><div class="l2"><span>site · Sonnet 5.6</span><span>há 6min</span></div></div></div>
+  <div class="row off"><div class="g">⊘</div><div><div class="l1"><span>Corrigir bug do login</span><span>$0.47</span></div><div class="l2"><span>Opus 5.6</span><span>ontem</span></div></div></div>
+  <div class="row off"><div class="g">⊘</div><div><div class="l1"><span>Criar testes do carrinho</span><span>$0.92</span></div><div class="l2"><span>Opus 5.6</span><span>seg</span></div></div></div>
+ </div></div>
+
+ <div class="pick" data-choice="b-split" onclick="toggleSelect(this)"><div class="cap">B. Fechadas separadas (recomendada)</div><p class="why">Mesma ordem, com uma divisão que nomeia o workspace. Explica por que só a parte de baixo muda ao trocar.</p>
+ <div class="panel"><div class="pt"><span>Sessões</span><span>+</span></div>
+  <div class="row ask"><div class="g">!</div><div><div class="l1"><span>Migrar tabela de pedidos</span><span>$0.84</span></div><div class="l2"><span class="pill">Permissão: Bash</span><span>4min</span></div></div></div>
+  <div class="row work"><div class="g">✻</div><div><div class="l1"><span>Refatorar cobrança</span><span>$1.20</span></div><div class="l2"><span>Edit CartService.ts</span><span>2min</span></div></div></div>
+  <div class="row work"><div class="g">✻</div><div><div class="l1"><span>Atualizar dependências</span><span></span></div><div class="l2"><span>externa · iTerm2 · infra</span><span>5min</span></div></div></div>
+  <div class="row"><div class="g">◌</div><div><div class="l1"><span>Revisar textos da home</span><span>$0.31</span></div><div class="l2"><span>site · Sonnet 5.6</span><span>há 6min</span></div></div></div>
+  <div class="sec">Fechadas em acme-api</div>
+  <div class="row off"><div class="g">⊘</div><div><div class="l1"><span>Corrigir bug do login</span><span>$0.47</span></div><div class="l2"><span>Opus 5.6</span><span>ontem</span></div></div></div>
+  <div class="row off"><div class="g">⊘</div><div><div class="l1"><span>Criar testes do carrinho</span><span>$0.92</span></div><div class="l2"><span>Opus 5.6</span><span>seg</span></div></div></div>
+ </div></div>
+</div>
+
+<h2>Fechar a aba encerra a sessão</h2>
+<p class="subtitle">Proposta: sem diálogo de confirmação. O processo só termina quando o prazo de desfazer acaba.</p>
+<div class="flow">
+ <div><div class="cap">1. Você fecha a aba</div><div class="win"><div class="strip"><div class="tab on">✻ Refatorar cobrança <span class="x">×</span></div><div class="tab">CartService.ts</div></div><div class="body">Editando CartService.ts…</div></div></div>
+ <div><div class="cap">2. A aba some, com 6 s para desfazer</div><div class="win"><div class="strip"><div class="tab on">CartService.ts</div></div><div class="body">export class CartService {<div class="toast">Sessão encerrada <b>Desfazer</b></div></div></div></div>
+</div>
+</div>

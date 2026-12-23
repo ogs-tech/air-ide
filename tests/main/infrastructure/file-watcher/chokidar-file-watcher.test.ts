@@ -84,4 +84,18 @@ describe('ChokidarFileWatcher', () => {
       await new Promise<void>((resolve) => socketServer.close(() => resolve()));
     }
   });
+
+  it('never reports a change under an ignored folder, while a same-named folder elsewhere still counts', async () => {
+    await mkdir(join(dir, 'plugins'), { recursive: true });
+    await mkdir(join(dir, 'skills', 'plugins'), { recursive: true });
+    const onChange = vi.fn();
+    handle = new ChokidarFileWatcher({ stabilityThresholdMs: 30 }).watch([dir], onChange, [join(dir, 'plugins')]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    await writeFile(join(dir, 'plugins', 'skipped.md'), 'x\n', 'utf8');
+    await writeFile(join(dir, 'skills', 'plugins', 'SKILL.md'), 'x\n', 'utf8');
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith(join(dir, 'skills', 'plugins', 'SKILL.md')), { timeout: 3000 });
+    expect(onChange).not.toHaveBeenCalledWith(join(dir, 'plugins', 'skipped.md'));
+  });
 });

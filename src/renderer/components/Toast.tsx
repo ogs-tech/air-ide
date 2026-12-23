@@ -14,6 +14,8 @@ export interface ToastMessage {
    * detalhes". Nothing leaves the app unless the user clicks the copy button.
    */
   details?: string;
+  /** No auto-hide and no click-away: whoever raised it clears it. */
+  sticky?: boolean;
 }
 
 interface ToastProps {
@@ -27,12 +29,12 @@ export function Toast({
   onDismiss,
   durationMs = 4000,
 }: ToastProps): React.ReactElement | null {
-  const persistent = toast?.details !== undefined;
+  const persistent = toast?.details !== undefined || toast?.sticky === true;
   return (
     <Snackbar
       open={toast !== null}
       autoHideDuration={persistent ? null : durationMs}
-      // A persistent error only closes on its own X: clicking elsewhere must not hide it.
+      // A persistent toast only closes on its own X: clicking elsewhere must not hide it.
       onClose={(_event, reason) => {
         if (persistent && reason === 'clickaway') return;
         onDismiss();

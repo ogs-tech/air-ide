@@ -17,7 +17,7 @@ export interface WorkbenchTab {
   /** Pinned: shown as its icon alone, on the left behind a divider; the label becomes the tooltip. */
   pinned?: boolean;
   onClose?: () => void;
-  /** Verb shown on the close control's tooltip/aria-label — e.g. "Minimizar" for a session tab whose process is still running, vs. "Fechar" once it isn't. Defaults to "Fechar". */
+  /** Verb shown on the close control's tooltip/aria-label — e.g. "Fechar aba" for a terminal, whose process keeps running. Defaults to "Fechar". */
   closeLabel?: string;
   /**
    * Color of the 6px dot before this tab's label, shown whether or not the

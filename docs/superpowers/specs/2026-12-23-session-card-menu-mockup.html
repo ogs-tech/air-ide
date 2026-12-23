@@ -1,0 +1,32 @@
+<style>
+.sm{--paper:#16223A;--rail:#1B2944;--tx:#F2EEE5;--mu:#9AA0A8;--dv:rgba(255,255,255,.1);--am:#E5B547;--ve:#3FB97A;--az:#5B79E0;--er:#E2675A;font-family:"Space Grotesk",-apple-system,sans-serif}
+.sm .grid{display:grid;grid-template-columns:minmax(0,420px);gap:24px;margin:16px 0}
+@media(max-width:800px){.sm .grid{grid-template-columns:1fr}}
+.sm .cap{font-weight:600;font-size:15px;margin-bottom:4px}
+.sm .why{font-size:13px;opacity:.75;margin:0 0 10px;min-height:3em;line-height:1.45}
+.sm .panel{background:var(--paper);color:var(--tx);border:1px solid var(--dv);border-radius:14px;padding:12px 8px}
+.sm .pick{cursor:pointer}.sm .pick.selected .panel{outline:2px solid var(--az);outline-offset:2px}
+.sm .st{font-size:11px;color:var(--mu);padding:10px 10px 4px}
+.sm .row{border-left:3px solid transparent;border-radius:6px;padding:6px 9px;display:flex;align-items:center;gap:8px;min-height:22px;background:rgba(255,255,255,.06)}
+.sm .ask{border-left-color:var(--am)}.sm .work{border-left-color:var(--ve)}
+.sm .g{width:18px;text-align:center;color:var(--mu)}.sm .ask .g{color:var(--am)}.sm .work .g{color:var(--ve)}
+.sm .t{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm .t i{font-style:normal;font-size:11px;color:var(--mu);margin-left:6px}
+.sm .pill{font-size:10px;background:rgba(229,181,71,.15);color:var(--am);border-radius:9px;padding:1px 7px}
+.sm .dots{width:22px;height:22px;box-sizing:border-box;display:grid;place-items:center;border:1px solid var(--dv);border-radius:6px;background:var(--rail);font-size:14px;line-height:1}
+.sm .menu{width:210px;margin:4px 8px 6px auto;background:var(--rail);border:1px solid var(--dv);border-radius:10px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.sm .mi{font-size:13px;padding:6px 9px;border-radius:6px}.sm .mi:hover{background:rgba(255,255,255,.07)}
+.sm .mi.del{color:var(--er)}
+.sm .info{font-size:11px;line-height:1.6;color:var(--mu);padding:6px 9px 7px;border-bottom:1px solid var(--dv);margin-bottom:4px}
+</style>
+<div class="sm">
+<h2>Ação no ⋯ do card</h2>
+<p class="subtitle">O hover mostra só o ⋯, em todas as linhas. Aqui os menus aparecem abertos, um por tipo de sessão. Só ficam as ações que um clique na linha não faz.</p>
+<div class="grid">
+<div class="final"><div class="cap">Menu aprovado</div><p class="why">O que saiu do card fica no topo do menu, sem depender de um tooltip escondido.</p><div class="panel">
+<div class="st">Viva</div><div class="row work"><span class="g">✻</span><span class="t">Refatorar cobrança</span><span class="dots">⋯</span></div><div class="menu"><div class="info">Edit CartService.ts<br>Opus 5.6 · $1.20 · contexto 45%</div><div class="mi">Encerrar</div></div>
+<div class="st">Com revisão pendente</div><div class="row ask"><span class="g">!</span><span class="t">Migrar tabela de pedidos</span><span class="pill">Revisão</span><span class="dots">⋯</span></div><div class="menu"><div class="info">Espera por você há 4min<br>Opus 5.6 · $0.84 · contexto 62%</div><div class="mi">Encerrar</div></div>
+<div class="st">Fechada</div><div class="row"><span class="g">⊘</span><span class="t">Corrigir bug do login</span><span class="dots">⋯</span></div><div class="menu"><div class="info">Ontem · durou 12min<br>Opus 5.6 · $0.47</div><div class="mi del">Apagar</div></div>
+<div class="st">Externa ociosa</div><div class="row"><span class="g">◌</span><span class="t">Atualizar dependências<i>externa</i></span><span class="dots">⋯</span></div><div class="menu"><div class="info">iTerm2 · infra<br>Parada há 5min</div><div class="mi">Assumir aqui</div></div>
+</div></div>
+</div></div>

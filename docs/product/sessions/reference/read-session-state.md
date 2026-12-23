@@ -8,18 +8,20 @@ description: The four session states (Pergunta, Trabalhando, Ocioso, Fechado), t
 The list, the tabs, the status bar, the session's status line and the badge on workspace, skill, agent and instruction rows use the same four states. A row with several sessions shows the most urgent one (Pergunta, then Trabalhando, Ocioso, Fechado). The shape carries the
 meaning; colour only reinforces it.
 
-In session tabs and in the Sessões list the state is a badge on the corner of the channel's own mark (Claude, Cursor, LM Studio), so each session carries one icon: the channel says who runs it, the badge says how it is. A row's second line reads "model · what it is doing"; "Iniciando…" stands in for the model only while a turn is running and its first transcript is not on disk yet (an idle session with no transcript shows no model at all), and no cost is drawn until there is one.
+In session tabs and in the Sessões list the state is a badge on the corner of the channel's own mark (Claude, Cursor, LM Studio), so each session carries one icon: the channel says who runs it, the badge says how it is. A row is one line: that mark, the title, the other scope's name or **externa** when it applies, and one item on the right — the reason pill in Pergunta (**Permissão**, **Pergunta**, **Revisão**, clickable to open the diff) or the time otherwise. The row's height does not change with its state.
 
 | State | Mark | Meaning |
 |---|---|---|
 | **Pergunta** | `!` yellow, pulses (a soft ring on its tab when that tab is not the active one) | Blocked on you: a permission prompt, a question, or a [proposed edit](../how-to/review-agent-edits.md) awaiting review (**Revisão: arquivo**). Never shown for a session that merely finished its turn. |
 | **Trabalhando** | `✻` green, spins | A turn is running. The detail shows the current tool and elapsed time. |
-| **Ocioso** | dashed ring, grey | Alive and waiting at the prompt, or no signal yet. A session just started shows "iniciando…" beside it for up to 5 seconds. |
+| **Ocioso** | dashed ring, grey | Alive and waiting at the prompt, or no signal yet. |
 | **Fechado** | ring with a slash, grey | The process is gone. Its tab is dimmed. |
 
-The four chips above the list filter by state and show their counts. The row also shows how much of the
-context window is used (amber over 70%, red over 90%) and the cost so far. Cursor's context is an
-estimate, marked `~`.
+The four chips above the list filter by state and show their counts. The rest is at the top of the row's **⋯**
+menu: the current tool or how long it has waited, the model, the cost, how much of the context window is used,
+where an external session runs, and the rate-limit note. "Iniciando…" appears there only while a turn is
+running and nothing about it is on disk yet; no cost is shown until there is one, or when the model has no
+published price.
 
 If the app cannot tell for sure it degrades to **Ocioso** (or an estimated **Trabalhando**), never to
 **Pergunta**. Cursor has no hook for its approval prompt, so there the app reads the terminal output; a

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { Entity, EntityChangedEvent } from '../../../shared/entity.js';
 import { entityUrn } from '../../../shared/entity.js';
 import type { EntityRepository } from '../ports/entity-repository.js';
@@ -6,6 +7,9 @@ import type { AdapterManager } from './adapter-manager.js';
 import { mapFilePathToEntity } from '../entity/entity-watch-path.js';
 
 export type { EntityChangedEvent };
+
+/** Data-dir folders with no entity source in them; watching them only costs file descriptors. */
+const UNWATCHED_DIRS = ['marketplaces-cache', 'plugins', '_backups'] as const;
 
 /**
  * Keeps adapter destinations (Claude symlinks, Cursor's materialized copies)
@@ -34,9 +38,13 @@ export class EntityWatchService {
     // glob support (chokidar v4 dropped it), so filtering down to the four
     // canonical entity source files happens in handleChange below, reusing
     // the same mapFilePathToEntity every other change is checked against.
-    this.handle = this.watcher.watch([...this.dataDirs], (path) => {
-      void this.handleChange(path);
-    });
+    this.handle = this.watcher.watch(
+      [...this.dataDirs],
+      (path) => {
+        void this.handleChange(path);
+      },
+      this.dataDirs.flatMap((dataDir) => UNWATCHED_DIRS.map((name) => join(dataDir, name))),
+    );
   }
 
   async stop(): Promise<void> {

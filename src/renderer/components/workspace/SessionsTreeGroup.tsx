@@ -1,17 +1,19 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Stack, Tooltip, Typography, type Theme } from '@mui/material';
+import { Box, Stack, Tooltip, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
-import { Square, Trash2 } from 'lucide-react';
-import { Icon } from '../ds/Icon.js';
+import { LogIn, Square, Trash2 } from 'lucide-react';
 import { ContainerFooter, FooterLink } from '../ds/ContainerChrome.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { InlinePermission } from './InlinePermission.js';
 import { useSettings } from '../../hooks/use-settings.js';
 import { resolveSessionSettings } from '../../../shared/settings.js';
-import { ExternalConsentBanner, ExternalSessionRows, externalStateOf } from './ExternalSessionsBlock.js';
+import { canAssumeExternal, ExternalConsentBanner } from './ExternalSessionsBlock.js';
+import { requestOpenExternal } from '../../lib/external-open-store.js';
 import { useExternalSessions } from '../../hooks/use-external-sessions.js';
 import { openReview } from '../../lib/review-opener.js';
 import { SessionRow } from './SessionRow.js';
+import type { RowContextMenuAction } from './RowContextMenu.js';
+import { isStartingUp, rowDetails, rowTime } from '../../lib/session-row-text.js';
 import { StateGlyph } from '../SessionStateMark.js';
 import { useSessions, sessionsQueryKey } from '../../hooks/use-sessions.js';
 import { useWorkspaces } from '../../hooks/use-workspaces.js';
@@ -23,26 +25,33 @@ import {
 import { defaultHistoryFilters } from '../../lib/history-period.js';
 import { callIpc, IpcCallError } from '../../lib/ipc.js';
 import {
-  compareRows,
-  countByFilter,
   FILTER_LABELS,
-  liveSortAt,
   matchesFilter,
-  rowStateOf,
   SESSION_FILTERS,
   type SessionFilter,
-  type SessionRowState,
 } from '../../lib/session-attention.js';
+import { usePendingDeletes } from '../../lib/pending-delete-store.js';
+import {
+  applyClosing,
+  buildSessionRows,
+  closedDividerIndex,
+  closedDividerLabel,
+  countRows,
+  liveInScope,
+  scopeNameOf,
+  type SessionListRow,
+} from '../../lib/session-rows.js';
 import { closeSessionTab } from '../../lib/browser-tabs-store.js';
 import { formatCostUsd } from '../../lib/format-session-history.js';
-import type { HistoryScope, SessionHistoryEntry } from '../../../shared/session-history.js';
+import type { HistoryScope } from '../../../shared/session-history.js';
 import type { SessionSnapshot, SessionSnapshotWithOutput } from '../../../shared/session.js';
-import type { Workspace } from '../../../shared/workspace.js';
 
 interface SessionsTreeGroupProps {
   /** Which conversations this panel covers — the open workspace's, or Global's (`personal`) at Início. */
   scope: HistoryScope;
-  /** Opens/focuses this session's own Workbench tab — the same "un-minimize" gesture whether the session is running or exited. */
+  /** What the footer totals and "Ver as N sessões" cover, when wider than the list (Início). */
+  footerScope?: HistoryScope;
+  /** Opens/focuses this session's own Workbench tab, whether the session is running or exited. */
   onOpen: (session: SessionSnapshot) => void;
   /** Called after a session is apagada, so the caller can close its Workbench tab too, if one is open. */
   onRemoved?: (sessionId: string) => void;
@@ -51,25 +60,6 @@ interface SessionsTreeGroupProps {
   /** Opens the `Histórico` tab, where the same data gets a dashboard and filters. */
   onSeeAll?: () => void;
 }
-
-/**
- * A 22px bordered button on a raised surface: bare icons at the row's
- * secondary ink nearly vanish on the dark theme, and the actions are the one
- * thing on the row the user came to hover for.
- */
-const actionButtonSx = (color: 'text.primary' | 'error.main') => (theme: Theme) => ({
-  display: 'inline-grid',
-  placeItems: 'center',
-  width: 22,
-  height: 22,
-  cursor: 'pointer',
-  borderRadius: '6px',
-  border: `1px solid ${theme.palette.divider}`,
-  bgcolor: theme.palette.action.selected,
-  color,
-  '&:hover': { bgcolor: theme.palette.action.hover, borderColor: theme.palette.text.secondary },
-  '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 1 },
-});
 
 /** How long "Desfazer" stays available before the session is really removed. */
 const UNDO_WINDOW_MS = 6000;
@@ -81,39 +71,14 @@ const FILTER_COLORS: Record<SessionFilter, string> = {
   exited: 'text.secondary',
 };
 
-/** One row of the list, however many sources it was assembled from. */
-interface MergedRow {
-  key: string;
-  label: string;
-  status: 'running' | 'exited';
-  /** Present when this conversation is in this workspace's memory and can be stopped/removed. */
-  live: SessionSnapshot | null;
-  /** Present once the CLI has written a transcript for it. */
-  history: SessionHistoryEntry | null;
-  sortAt: number;
-  /** Attention state shown by the row's indicator, bar and chip counts. */
-  state: SessionRowState;
-  /** When a `needs-input` session started waiting. */
-  waitingSince: number | null;
-  /** When an `idle` session stopped, for "há 3min". */
-  idleSince: number | null;
-  workingSince: number | null;
-}
-
 /**
  * Every `claude` conversation in scope, live and past alike, as one list.
  *
- * Two sources, one list: `session.list` knows what is running in this
- * process's memory, `sessionHistory.list` knows what the CLI has on disk. A
- * running session is in both and must appear once — they are merged on
- * `conversationId`, with memory winning on status and label, and the
- * transcript contributing model, cost and duration.
- *
- * Ordered by time rather than by name. Alphabetical order survives three live
- * sessions and collapses at sixty-nine.
+ * The merge and the order live in `lib/session-rows.ts`.
  */
 export function SessionsTreeGroup({
   scope,
+  footerScope = scope,
   onOpen,
   onRemoved,
   focusedSessionId = null,
@@ -128,6 +93,9 @@ export function SessionsTreeGroup({
   const filters = useMemo(() => defaultHistoryFilters(new Date()), []);
   const history = useSessionHistory(scope, filters);
   const stats = useSessionHistoryStats(scope, filters);
+  const footerStats = useSessionHistoryStats(footerScope, filters);
+  // Running sessions of every scope are listed, so their CLI titles come from every conversation.
+  const titleHistory = useSessionHistory({ kind: 'all' }, filters);
   const queryClient = useQueryClient();
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -136,14 +104,15 @@ export function SessionsTreeGroup({
     [history.data],
   );
 
-  // An external row is titled like an app one: the CLI's own title (live from the transcript, else the history), else Untitled.
-  const externalList = useMemo(() => {
-    const titles = new Map(historyEntries.flatMap((e) => (e.title ? [[e.conversationId, e.title] as const] : [])));
-    return (external?.sessions ?? []).map((s) => {
-      const title = s.title ?? titles.get(s.id);
-      return title ? { ...s, title } : s;
-    });
-  }, [external, historyEntries]);
+  const titles = useMemo(
+    () =>
+      new Map(
+        (titleHistory.data?.pages ?? [])
+          .flatMap((page) => page?.entries ?? [])
+          .flatMap((e) => (e.title ? [[e.conversationId, e.title] as const] : [])),
+      ),
+    [titleHistory.data],
+  );
 
   // Sessions the user just apagou: hidden at once (and out of the chip counts),
   // actually removed only when the undo window closes.
@@ -151,15 +120,24 @@ export function SessionsTreeGroup({
   const pendingTimers = useRef(
     new Map<string, { timer: ReturnType<typeof setTimeout>; session: SessionSnapshot }>(),
   );
+  // Sessions whose tab was just closed: the Workbench owns that undo window.
+  const closing = usePendingDeletes();
   const liveScoped = useMemo(
-    () => liveInScope(liveSessions ?? [], scope).filter((s) => !pendingRemoval.has(s.sessionId)),
-    [liveSessions, scope, pendingRemoval],
+    () =>
+      liveInScope(applyClosing(liveSessions ?? [], closing), scope).filter((s) => !pendingRemoval.has(s.sessionId)),
+    [liveSessions, closing, scope, pendingRemoval],
   );
-  // An external session already has its own row; its transcript must not add a second one.
-  const rows = useMemo(() => {
-    const external = new Set(externalList.map((e) => e.id));
-    return mergeRows(liveScoped, historyEntries.filter((e) => !external.has(e.conversationId)));
-  }, [liveScoped, historyEntries, externalList]);
+  const rows = useMemo(
+    () =>
+      buildSessionRows({
+        live: liveScoped,
+        external: external?.sessions ?? [],
+        history: historyEntries,
+        pending: closing,
+        titles,
+      }),
+    [liveScoped, external, historyEntries, closing, titles],
+  );
   const [filter, setFilter] = useState<SessionFilter | null>(null);
 
   // The CLI writes its title when a turn ends, so reload the history whenever a live session settles to idle.
@@ -177,21 +155,34 @@ export function SessionsTreeGroup({
   // A live row with no transcript entry yet shows "Untitled · Iniciando…". Its title/model only arrive with the
   // history, and a session that never goes working→idle (a long first turn, a CLI without hooks) would not trigger
   // the reload above, so keep looking while any row is unmatched.
-  const hasUnmatchedLive = rows.some((r) => r.live?.status === 'running' && !r.history);
+  const hasUnmatchedLive = rows.some(
+    (r) => r.live?.status === 'running' && !r.history && !titles.has(r.live.conversationId),
+  );
   useEffect(() => {
     if (!hasUnmatchedLive) return undefined;
     const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: ['session-history'] }), 4000);
     return () => clearInterval(timer);
   }, [hasUnmatchedLive, queryClient]);
-  const counts = useMemo(() => {
-    const loaded = countByFilter([...rows.map((r) => r.state), ...externalList.map(externalStateOf)]);
-    // History arrives page by page, so the loaded rows undercount. Every
-    // session not loaded yet is a past one, i.e. encerrada — add the gap so the
-    // chip stays put while the list scrolls in.
-    const claimed = rows.filter((r) => r.live && r.history).length;
-    const total = liveScoped.length + (stats.data?.sessionCount ?? 0) - claimed;
-    return { ...loaded, exited: loaded.exited + Math.max(0, total - rows.length) };
-  }, [rows, liveScoped, externalList, stats.data?.sessionCount]);
+  // An external session that ends leaves its row to the transcript: reload so it shows up.
+  const runningExternal = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const next = (external?.sessions ?? []).filter((e) => !e.closed).map((e) => e.id);
+    const ended = runningExternal.current.some((id) => !next.includes(id));
+    runningExternal.current = next;
+    if (!ended) return;
+    void queryClient.invalidateQueries({ queryKey: ['session-history'] });
+    void queryClient.invalidateQueries({ queryKey: ['session-history-stats'] });
+  }, [external, queryClient]);
+  const counts = useMemo(
+    () =>
+      countRows({
+        rows,
+        history: historyEntries,
+        liveCount: liveScoped.length,
+        historyTotal: stats.data?.sessionCount ?? 0,
+      }),
+    [rows, historyEntries, liveScoped, stats.data?.sessionCount],
+  );
   const visibleRows = useMemo(
     () => rows.filter((r) => matchesFilter(r.state, filter)),
     [rows, filter],
@@ -199,7 +190,7 @@ export function SessionsTreeGroup({
   // Ticks only while a live row shows a duration ("precisa de você · 4min", "há 3min"), so
   // those stay honest without a global timer.
   const [now, setNow] = useState(() => Date.now());
-  const hasDurations = rows.some((r) => r.live && r.state !== 'exited') || externalList.some((e) => !e.closed);
+  const hasDurations = rows.some((r) => (r.live || r.external) && r.state !== 'exited');
   useEffect(() => {
     if (!hasDurations) return;
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -226,9 +217,25 @@ export function SessionsTreeGroup({
     });
   };
 
-  const handleOpen = async (row: MergedRow): Promise<void> => {
+  const handleAssume = async (id: string): Promise<void> => {
     try {
-      if (row.live && row.live.status === 'running') {
+      const snapshot = await callIpc<SessionSnapshotWithOutput>('externalSession.assume', { id });
+      setFilter(null);
+      void invalidate();
+      onOpen(snapshot);
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const handleOpen = async (row: SessionListRow): Promise<void> => {
+    if (row.external) {
+      requestOpenExternal(row.external.id);
+      return;
+    }
+    try {
+      // Opening a closing session is the same as Desfazer: the Workbench brings it back.
+      if (row.live && (row.closing || row.live.status === 'running')) {
         onOpen(row.live);
         return;
       }
@@ -344,7 +351,7 @@ export function SessionsTreeGroup({
     );
   }
 
-  if (rows.length === 0 && externalList.length === 0 && !history.isLoading) {
+  if (rows.length === 0 && !history.isLoading) {
     return (
       <>
         <Typography
@@ -360,6 +367,28 @@ export function SessionsTreeGroup({
       </>
     );
   }
+
+  const dividerAt = closedDividerIndex(visibleRows);
+
+  // Only what a click on the row does not already do.
+  const actionsOf = ({ live, external, closing: isClosing }: SessionListRow): RowContextMenuAction[] => {
+    if (isClosing) return [];
+    if (external) {
+      return [
+        {
+          key: 'assume',
+          label: 'Assumir aqui',
+          glyph: LogIn,
+          disabled: !canAssumeExternal(external),
+          onSelect: () => void handleAssume(external.id),
+        },
+      ];
+    }
+    if (!live) return [];
+    return live.status === 'running'
+      ? [{ key: 'stop', label: 'Encerrar', glyph: Square, onSelect: () => void handleStop(live) }]
+      : [{ key: 'remove', label: 'Apagar', glyph: Trash2, danger: true, onSelect: () => handleRemove(live) }];
+  };
 
   return (
     // The rows scroll in their own box; the footer below is a fixed sibling,
@@ -422,92 +451,35 @@ export function SessionsTreeGroup({
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {external?.consent === 'unset' && <ExternalConsentBanner />}
         <Stack spacing={0.25} sx={{ px: 0.75, pb: 0.5 }}>
-          <ExternalSessionRows
-            sessions={externalList}
-            filter={filter}
-            now={now}
-            onAssumed={(snapshot) => {
-              setFilter(null);
-              void invalidate();
-              onOpen(snapshot);
-            }}
-            onError={(message) => setToast({ variant: 'error', message })}
-          />
-          {visibleRows.map((row) => (
+          {visibleRows.map((row, index) => (
             <Fragment key={row.key}>
+            {index === dividerAt && (
+              <Typography
+                component="div"
+                data-testid="sessions-closed-divider"
+                sx={{ fontSize: '0.6875rem', color: 'text.secondary', borderTop: 1, borderColor: 'divider', px: 1, pt: 0.75, pb: 0.25 }}
+              >
+                {closedDividerLabel(scope, workspaces)}
+              </Typography>
+            )}
             <SessionRow
-              testId={`tree-session-${row.key}`}
+              testId={row.testId}
               label={row.label}
-              harness={row.live?.harness ?? row.history?.harness ?? 'claude'}
-              scopeName={scopeNameOf(row.live, scope, workspaces)}
+              harness={row.harness}
               state={row.state}
-              attention={row.live?.attention}
+              note={row.external ? 'externa' : scopeNameOf(row.live, scope, workspaces)}
+              estimated={row.external?.precision === 'estimated'}
+              startingUp={isStartingUp(row)}
+              attention={row.live?.attention ?? row.external?.attention}
               pendingReviews={row.live?.pendingReviews?.length ?? 0}
               onOpenReview={row.live?.pendingReviews?.length ? () => openReview(row.live!.sessionId) : undefined}
-              waitingSince={row.waitingSince}
-              idleSince={row.idleSince}
-              workingSince={row.workingSince}
-              activityDetail={row.live?.activityDetail}
-              metrics={row.live?.metrics}
-              now={now}
-              history={row.history}
+              time={rowTime(row, now)}
+              details={rowDetails(row, now)}
+              actions={actionsOf(row)}
               selected={row.live !== null && row.live.sessionId === focusedSessionId}
               onOpen={() => void handleOpen(row)}
-              actions={
-                row.live ? (
-                  // One action per state: a running session can only be stopped, an
-                  // ended one can only be deleted.
-                  row.live.status === 'running' ? (
-                    <Tooltip title="Encerrar">
-                      <Box
-                        component="span"
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Encerrar ${row.label}`}
-                        data-testid={`tree-session-stop-${row.key}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleStop(row.live!);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key !== 'Enter' && e.key !== ' ') return;
-                          if (e.key === ' ') e.preventDefault();
-                          e.stopPropagation();
-                          void handleStop(row.live!);
-                        }}
-                        sx={actionButtonSx('text.primary')}
-                      >
-                        <Icon glyph={Square} size={13} />
-                      </Box>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip title="Apagar">
-                      <Box
-                        component="span"
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Apagar ${row.label}`}
-                        data-testid={`tree-session-remove-${row.key}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemove(row.live!);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key !== 'Enter' && e.key !== ' ') return;
-                          if (e.key === ' ') e.preventDefault();
-                          e.stopPropagation();
-                          handleRemove(row.live!);
-                        }}
-                        sx={actionButtonSx('error.main')}
-                      >
-                        <Icon glyph={Trash2} size={13} />
-                      </Box>
-                    </Tooltip>
-                  )
-                ) : null
-              }
             />
-            {inlineAnswerEnabled && row.live?.permissionRequest && row.live.harness === 'claude' && (
+            {inlineAnswerEnabled && !row.closing && row.live?.permissionRequest && row.live.harness === 'claude' && (
               <InlinePermission session={row.live} onOpenSession={() => void handleOpen(row)} />
             )}
             </Fragment>
@@ -523,7 +495,7 @@ export function SessionsTreeGroup({
               <Box
                 key={`skeleton-${i}`}
                 data-testid="session-row-skeleton"
-                sx={{ height: 40, px: 1.25, py: 0.75 }}
+                sx={{ height: 34 }}
               />
             ))}
 
@@ -543,116 +515,22 @@ export function SessionsTreeGroup({
               fontVariantNumeric: 'tabular-nums',
             })}
           >
-            {stats.data ? formatCostUsd(stats.data.totalCostUsd) : '—'}
+            {footerStats.data ? formatCostUsd(footerStats.data.totalCostUsd) : '—'}
           </Box>{' '}
           estimado
-          {stats.data && stats.data.unpricedCount > 0
-            ? `, ${stats.data.unpricedCount} sem preço`
+          {footerStats.data && footerStats.data.unpricedCount > 0
+            ? `, ${footerStats.data.unpricedCount} sem preço`
             : ''}
         </Typography>
-        {onSeeAll && stats.data && (
+        {onSeeAll && footerStats.data && (
           <FooterLink testId="sessions-see-all" onClick={onSeeAll}>
-            {stats.data.sessionCount === 1
+            {footerStats.data.sessionCount === 1
               ? 'Ver a sessão'
-              : `Ver as ${stats.data.sessionCount} sessões`}
+              : `Ver as ${footerStats.data.sessionCount} sessões`}
           </FooterLink>
         )}
       </ContainerFooter>
       <Toast toast={toast} durationMs={UNDO_WINDOW_MS} onDismiss={() => setToast(null)} />
     </Box>
   );
-}
-
-/**
- * Folds the in-memory sessions and the on-disk transcripts into one ordered
- * list, keyed on `conversationId` so a running session — which is in both —
- * appears once.
- */
-export function liveInScope(
-  live: readonly SessionSnapshot[],
-  scope: HistoryScope,
-): readonly SessionSnapshot[] {
-  // Running sessions outlive a switch of scope, so every one of them is listed
-  // wherever you are — that is how a session in another workspace asking for
-  // you stays visible. An ended one is only history, and belongs to its own scope
-  // — at Início that is `scopeId === null`, not "every scope".
-  if (scope.kind === 'all') return live;
-  const own = currentScopeId(scope);
-  return live.filter((s) => s.status === 'running' || (s.scopeId ?? null) === own);
-}
-
-/** The scope a list is looking at: a workspace's id, or `null` at Início. */
-export function currentScopeId(scope: HistoryScope): string | null {
-  return scope.kind === 'workspace' ? scope.workspaceId : null;
-}
-
-/**
- * Entity-anchored sessions keep the anchor's name (it says what they were opened
- * for). Workspace/Início ones only have a generic "<name> N" label, so the CLI's
- * own title replaces it as soon as the transcript has one.
- */
-
-function liveLabelOf(session: SessionSnapshot, entry: SessionHistoryEntry | null): string {
-  const generic = session.anchor.kind === 'workspace' || session.anchor.kind === 'personal';
-  return generic ? (entry?.title ?? session.label) : session.label;
-}
-
-function mergeRows(
-  live: readonly SessionSnapshot[],
-  history: readonly SessionHistoryEntry[],
-): MergedRow[] {
-  const byConversation = new Map<string, SessionHistoryEntry>();
-  for (const entry of history) byConversation.set(entry.conversationId, entry);
-
-  const rows: MergedRow[] = [];
-  const claimed = new Set<string>();
-
-  for (const session of live) {
-    const entry = byConversation.get(session.conversationId) ?? null;
-    if (entry) claimed.add(session.conversationId);
-    const state = rowStateOf(session);
-    rows.push({
-      key: session.sessionId,
-      state,
-      waitingSince: session.activity === 'needs-input' ? (session.activitySince ?? null) : null,
-      idleSince: state === 'idle' ? (session.activitySince ?? null) : null,
-      workingSince: state === 'working' ? (session.activitySince ?? null) : null,
-      label: liveLabelOf(session, entry),
-      status: session.status,
-      live: session,
-      history: entry,
-      // With no timestamp at all (no transcript yet) it was spawned seconds
-      // ago, so it sorts to the top rather than to the bottom.
-      sortAt: liveSortAt(session, entry ? Date.parse(entry.endedAt) : null),
-    });
-  }
-
-  for (const entry of history) {
-    if (claimed.has(entry.conversationId)) continue;
-    rows.push({
-      key: entry.conversationId,
-      label: entry.title ?? entry.conversationId.slice(0, 8),
-      status: 'exited',
-      live: null,
-      history: entry,
-      state: rowStateOf(null),
-      waitingSince: null,
-      idleSince: null,
-      workingSince: null,
-      sortAt: Date.parse(entry.endedAt),
-    });
-  }
-
-  return rows.sort(compareRows);
-}
-
-/** The scope a row belongs to when it is not the one being looked at, for the row's second line. */
-function scopeNameOf(
-  live: SessionSnapshot | null,
-  scope: HistoryScope,
-  workspaces: readonly Workspace[] | undefined,
-): string | undefined {
-  if (!live || live.scopeId === currentScopeId(scope)) return undefined;
-  if (live.scopeId === null) return 'Início';
-  return workspaces?.find((w) => w.id === live.scopeId)?.name ?? 'Workspace';
 }

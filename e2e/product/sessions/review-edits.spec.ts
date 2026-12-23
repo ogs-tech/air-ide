@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFile } from '../../fixtures/app.js';
+import { rowAction } from '../../fixtures/session-row.js';
 import { useSessionsApp } from '../../fixtures/sessions-app.js';
 
 // Journey: the agent proposes an edit, the diff opens in the Workbench, the developer answers it.
@@ -94,14 +95,12 @@ test.describe('Sessions › reviewing an edit', () => {
     const id = await openSession('Encerrar durante a revisão');
     const review = await propose(id, 'stop.txt');
     const row = page().getByTestId(`tree-session-${id}`);
-    await row.hover();
-    await page().getByTestId(`tree-session-stop-${id}`).click();
+    await rowAction(page(), id, 'stop');
     await expect.poll(async () => (await find(id))?.status).toBe('exited');
     await expect(reviewTab(review)).toHaveCount(0);
 
     await page().getByTestId('sessions-filter-exited').click();
-    await row.hover();
-    await page().getByTestId(`tree-session-remove-${id}`).click();
+    await rowAction(page(), id, 'remove');
     await expect(row).toHaveCount(0);
     await expect(reviewTab(review)).toHaveCount(0);
     expect(read('stop.txt')).toBe('total = one\n');

@@ -34,11 +34,15 @@ const repo = (over: Partial<ConstructorParameters<typeof EntityWatchService>[1]>
 });
 
 describe('EntityWatchService', () => {
-  it('start() watches dataDir itself (filtering happens in the change handler, not the watch call)', () => {
+  it('start() watches dataDir itself, skipping the folders that never hold entity sources', () => {
     const { watcher } = fakeWatcher();
     const service = new EntityWatchService([dataDir], repo({ get: vi.fn() }), { syncEntity: vi.fn() }, watcher);
     service.start();
-    expect(watcher.watch).toHaveBeenCalledWith([dataDir], expect.any(Function));
+    expect(watcher.watch).toHaveBeenCalledWith([dataDir], expect.any(Function), [
+      join(dataDir, 'marketplaces-cache'),
+      join(dataDir, 'plugins'),
+      join(dataDir, '_backups'),
+    ]);
   });
 
   it('on a recognized path, re-syncs the entity and notifies listeners', async () => {

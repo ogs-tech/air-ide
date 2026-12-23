@@ -13,6 +13,8 @@ import type { SessionOpenTarget } from '../../../shared/session.js';
 interface ControlPanelContentProps extends CustomizationsListProps {
   /** This scope's own sessions — `personal` at Início, the workspace otherwise. */
   sessionsScope: HistoryScope;
+  /** What the Sessões footer totals, when wider than the list (Início). */
+  footerScope?: HistoryScope;
   onOpenSession: (session: SessionOpenTarget) => void;
   onSessionRemoved: (sessionId: string) => void;
   /** The session whose Workbench tab is in front, so its row can say "this one". */
@@ -33,6 +35,7 @@ interface ControlPanelContentProps extends CustomizationsListProps {
  */
 export function ControlPanelContent({
   sessionsScope,
+  footerScope,
   onOpenSession,
   onSessionRemoved,
   focusedSessionId = null,
@@ -91,7 +94,7 @@ export function ControlPanelContent({
               // SessionsTreeGroup owns its own internal scroll box, so its footer
               // stays pinned below the rows.
               <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <SessionsTreeGroup scope={sessionsScope} onOpen={onOpenSession} onRemoved={onSessionRemoved} focusedSessionId={focusedSessionId} onSeeAll={onSeeAllSessions} />
+                <SessionsTreeGroup scope={sessionsScope} {...(footerScope ? { footerScope } : {})} onOpen={onOpenSession} onRemoved={onSessionRemoved} focusedSessionId={focusedSessionId} onSeeAll={onSeeAllSessions} />
               </Box>
             )}
           </Box>

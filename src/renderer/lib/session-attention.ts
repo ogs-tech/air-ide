@@ -98,6 +98,12 @@ export function attentionLabel(attention: SessionAttention | undefined): string 
   return attention?.detail ? `Permissão: ${attention.detail}` : 'Permissão';
 }
 
+/** The card's pill: what kind of answer is wanted; which tool stays in the tab's tooltip. */
+export function attentionKindLabel(attention: SessionAttention | undefined): 'Permissão' | 'Pergunta' | 'Revisão' {
+  if (attention?.kind === 'question') return 'Pergunta';
+  return attention?.kind === 'review' ? 'Revisão' : 'Permissão';
+}
+
 /** What a session's state is about, for a tooltip: the pending permission/question, or the current tool. */
 export function sessionStateDetail(live: SessionSnapshot): string | undefined {
   const state = rowStateOf(live);

@@ -36,7 +36,7 @@ import { ElectronDialogAdapter } from './infrastructure/dialog/electron-dialog-a
 import { NodeFsAdapter } from './infrastructure/filesystem/node-fs-adapter.js';
 import { NodeFileOperationsAdapter } from './infrastructure/filesystem/node-file-operations-adapter.js';
 import { ElectronTrash } from './infrastructure/shell/electron-trash.js';
-import { ChokidarTreeWatcher } from './infrastructure/file-watcher/chokidar-tree-watcher.js';
+import { FsTreeWatcher } from './infrastructure/file-watcher/fs-tree-watcher.js';
 import { FileOperationsService } from './application/services/file-operations-service.js';
 import { ProjectSearchService } from './application/services/project-search-service.js';
 import { ExternalFileService } from './application/services/external-file-service.js';
@@ -577,7 +577,7 @@ async function wireIpc(): Promise<void> {
   // external-file grant list is app-wide and survives every switch.
   const fileOperationsPort = new NodeFileOperationsAdapter();
   const trashPort = new ElectronTrash();
-  const treeWatcherPort = new ChokidarTreeWatcher();
+  const treeWatcherPort = new FsTreeWatcher();
   const externalFileService = new ExternalFileService(dialogPort, fileBrowserPort, fileOperationsPort);
   // Notas: private notes of the active scope (Início = general, workspace = its own),
   // always available — unlike the file tree — and rebuilt on every activation.

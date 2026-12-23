@@ -1,16 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SessionsTreeGroup, liveInScope } from '../../../../src/renderer/components/workspace/SessionsTreeGroup.js';
+import { SessionsTreeGroup } from '../../../../src/renderer/components/workspace/SessionsTreeGroup.js';
 import {
   getBrowserTabsSnapshot,
   openSessionTab,
   resetBrowserTabsForTests,
 } from '../../../../src/renderer/lib/browser-tabs-store.js';
 import { sessionsQueryKey } from '../../../../src/renderer/hooks/use-sessions.js';
+import { markDeletePending } from '../../../../src/renderer/lib/pending-delete-store.js';
+import { externalSessionsQueryKey } from '../../../../src/renderer/hooks/use-external-sessions.js';
 import { mockApi, ok, fail, renderWithShell, type CallSpy } from '../../test-utils.js';
 import { intersectionObservers } from '../../setup.js';
-import type { SessionSnapshot } from '../../../../src/shared/session.js';
+import type { ExternalSession } from '../../../../src/shared/external-session.js';
 import type {
   SessionHistoryEntry,
   SessionHistoryPage,
@@ -105,6 +107,17 @@ const showExited = async (): Promise<void> => {
   await userEvent.click(await screen.findByTestId('sessions-filter-exited'));
 };
 
+/** Opens a row's ⋯ menu; its details and actions are then on screen. */
+const openRowMenu = async (testId: string): Promise<void> => {
+  await userEvent.click(await screen.findByTestId(`row-actions-${testId}-btn`));
+  await screen.findByRole('menu');
+};
+
+const rowAction = async (testId: string, action: 'stop' | 'remove' | 'assume'): Promise<void> => {
+  await openRowMenu(testId);
+  await userEvent.click(screen.getByTestId(`row-context-menu-${action}`));
+};
+
 const render = (props: Partial<React.ComponentProps<typeof SessionsTreeGroup>> = {}) =>
   renderWithShell(<SessionsTreeGroup scope={SCOPE} onOpen={vi.fn()} {...props} />);
 
@@ -165,7 +178,7 @@ describe('SessionsTreeGroup', () => {
       expect(await screen.findByText('Fix the login bug')).toBeInTheDocument();
     });
 
-    it('takes cost and model from the transcript for that same live session', async () => {
+    it('takes cost and model, shown in the menu, from the transcript for that same live session', async () => {
       route({
         'session.list': ok([runningSession]),
         'sessionHistory.list': ok(page([entry({ conversationId: 'conv-running', costUsd: 4.4 })])),
@@ -174,8 +187,9 @@ describe('SessionsTreeGroup', () => {
       render();
 
       const row = await screen.findByTestId('tree-session-workspace:w1');
-      expect(within(row).getByTestId('tree-session-workspace:w1-cost')).toHaveTextContent('$4.40');
-      expect(within(row).getByText('opus-5')).toBeInTheDocument();
+      expect(row).not.toHaveTextContent('$4.40');
+      await openRowMenu('tree-session-workspace:w1');
+      expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('opus-5 · $4.40');
     });
 
     it('shows a past conversation that is not in memory at all, titled by the CLI', async () => {
@@ -215,12 +229,10 @@ describe('SessionsTreeGroup', () => {
 
       render();
 
-      const row = await screen.findByTestId('tree-session-workspace:w1');
-      // No cost yet: nothing is drawn at the right (no empty placeholder pill).
-      expect(within(row).queryByTestId('tree-session-workspace:w1-cost')).toBeNull();
-      expect(within(row).queryByTestId('tree-session-workspace:w1-cost-pending')).toBeNull();
+      await openRowMenu('tree-session-workspace:w1');
       // Idle with no transcript is a session waiting for its first prompt, not one "starting" forever.
-      expect(within(row).queryByText('Iniciando…')).toBeNull();
+      expect(screen.queryByText('Iniciando…')).toBeNull();
+      expect(screen.getByRole('menu')).not.toHaveTextContent('$');
     });
 
     it('says "Iniciando…" only while a turn runs and its transcript is not on disk yet', async () => {
@@ -231,11 +243,11 @@ describe('SessionsTreeGroup', () => {
 
       render();
 
-      const row = await screen.findByTestId('tree-session-workspace:w1');
-      expect(within(row).getByText('Iniciando…')).toBeInTheDocument();
+      await openRowMenu('tree-session-workspace:w1');
+      expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('Iniciando…');
     });
 
-    it('shows a dash, not a zero, for a conversation whose model has no published rate', async () => {
+    it('leaves out the cost, rather than showing zero, for a conversation whose model has no published rate', async () => {
       route({
         'sessionHistory.list': ok(
           page([entry({ conversationId: 'c1', costUsd: null, costSource: 'unknown' })]),
@@ -245,7 +257,9 @@ describe('SessionsTreeGroup', () => {
       render();
 
       await showExited();
-      expect(await screen.findByTestId('tree-session-c1-cost')).toHaveTextContent('—');
+      await openRowMenu('tree-session-c1');
+      expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('opus-5');
+      expect(screen.getByTestId('row-context-menu-details')).not.toHaveTextContent('$');
     });
   });
 
@@ -395,20 +409,27 @@ describe('SessionsTreeGroup', () => {
       render();
       await showExited();
 
-      await screen.findByTestId('tree-session-conv-old');
-      expect(screen.queryByTestId('tree-session-remove-conv-old')).not.toBeInTheDocument();
+      await openRowMenu('tree-session-conv-old');
+      expect(screen.queryByRole('menuitem')).toBeNull();
     });
 
-    it('offers one action per state: stop while running, delete once ended', async () => {
-      route({ 'session.list': ok([runningSession, exitedSession]) });
+    it('offers only Encerrar on a running session', async () => {
+      route({ 'session.list': ok([runningSession]), 'session.kill': ok(undefined) });
       render();
-      await screen.findByTestId('tree-session-workspace:w1');
-      expect(screen.getByTestId('tree-session-stop-workspace:w1')).toBeInTheDocument();
-      expect(screen.queryByTestId('tree-session-remove-workspace:w1')).not.toBeInTheDocument();
+      await openRowMenu('tree-session-workspace:w1');
+      expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Encerrar']);
+      await userEvent.click(screen.getByTestId('row-context-menu-stop'));
+      await waitFor(() =>
+        expect(call).toHaveBeenCalledWith('session.kill', { sessionId: 'workspace:w1' }),
+      );
+    });
 
+    it('offers only Apagar on an ended session still in memory', async () => {
+      route({ 'session.list': ok([exitedSession]) });
+      render();
       await showExited();
-      expect(await screen.findByTestId('tree-session-remove-entity:urn:skill:foo')).toBeInTheDocument();
-      expect(screen.queryByTestId('tree-session-stop-entity:urn:skill:foo')).not.toBeInTheDocument();
+      await openRowMenu('tree-session-entity:urn:skill:foo');
+      expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Apagar']);
     });
 
     it('hides an apagada session at once, and removes it only after the undo window', async () => {
@@ -420,7 +441,7 @@ describe('SessionsTreeGroup', () => {
         render({ onRemoved });
         await showExited();
 
-        await userEvent.click(await screen.findByTestId('tree-session-remove-entity:urn:skill:foo'));
+        await rowAction('tree-session-entity:urn:skill:foo', 'remove');
 
         expect(screen.queryByTestId('tree-session-entity:urn:skill:foo')).not.toBeInTheDocument();
         expect(await screen.findByText('Sessão apagada')).toBeInTheDocument();
@@ -443,7 +464,7 @@ describe('SessionsTreeGroup', () => {
         route({ 'session.list': ok([exitedSession]) });
         render();
         await showExited();
-        await userEvent.click(await screen.findByTestId('tree-session-remove-entity:urn:skill:foo'));
+        await rowAction('tree-session-entity:urn:skill:foo', 'remove');
 
         await userEvent.click(await screen.findByTestId('toast-action'));
         expect(await screen.findByTestId('tree-session-entity:urn:skill:foo')).toBeInTheDocument();
@@ -643,7 +664,7 @@ describe('SessionsTreeGroup', () => {
       expect(screen.getByTestId('sessions-filter-idle')).toHaveAccessibleName('Ocioso: 1');
       expect(screen.getByTestId('sessions-filter-exited')).toHaveAccessibleName('Fechado: 1');
       expect(screen.getByTestId('tree-session-workspace:need-reason')).toHaveTextContent(
-        'Permissão: Bash',
+        /^Permissão$/,
       );
     });
 
@@ -718,27 +739,158 @@ describe('SessionsTreeGroup', () => {
   });
 });
 
-describe('liveInScope', () => {
-  const snap = (sessionId: string, scopeId: string | null, status: 'running' | 'exited'): SessionSnapshot =>
-    ({ sessionId, scopeId, status }) as SessionSnapshot;
-  const all = [
-    snap('run-a', 'a', 'running'),
-    snap('end-a', 'a', 'exited'),
-    snap('end-b', 'b', 'exited'),
-    snap('run-home', null, 'running'),
-    snap('end-home', null, 'exited'),
-  ];
-  const ids = (list: readonly SessionSnapshot[]) => list.map((s) => s.sessionId);
+const external = (over: Partial<ExternalSession> = {}): ExternalSession => ({
+  id: 'conv-ext',
+  harness: 'claude',
+  cwd: '/repos/api',
+  label: 'api',
+  closed: false,
+  precision: 'measured',
+  lastEventAt: 1,
+  activity: 'idle',
+  activitySince: 1,
+  terminal: 'iTerm2',
+  ...over,
+});
+const externalState = (...sessions: ExternalSession[]) => ok({ consent: 'exact', sessions });
 
-  it('lists every running session plus the ended ones of the workspace', () => {
-    expect(ids(liveInScope(all, { kind: 'workspace', workspaceId: 'a' }))).toEqual(['run-a', 'end-a', 'run-home']);
+describe('external sessions in the one list', () => {
+  const row = () => screen.findByTestId('tree-external-session-conv-ext');
+
+  it('marks the row "externa" and says in the menu where it runs', async () => {
+    route({ 'externalSession.state': externalState(external({ precision: 'estimated' })) });
+    render();
+    expect(await row()).toHaveTextContent('externa');
+    await openRowMenu('tree-external-session-conv-ext');
+    expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('iTerm2 · api');
   });
 
-  it('at Início keeps only Início ended sessions, not those of every workspace', () => {
-    expect(ids(liveInScope(all, { kind: 'personal' }))).toEqual(['run-a', 'run-home', 'end-home']);
+  it('titles the row like an app session: the CLI title, else "Untitled"', async () => {
+    route({ 'externalSession.state': externalState(external()) });
+    render();
+    expect(await row()).toHaveTextContent('Untitled');
+    expect((await row()).querySelector('[data-testid$="-indicator"]')).not.toBeNull();
   });
 
-  it('lists everything for the all scope', () => {
-    expect(liveInScope(all, { kind: 'all' })).toHaveLength(5);
+  it.each(['working', 'needs-input'] as const)('disables "Assumir aqui" while it is %s', async (activity) => {
+    route({ 'externalSession.state': externalState(external({ activity })) });
+    render();
+    await openRowMenu('tree-external-session-conv-ext');
+    expect(screen.getByTestId('row-context-menu-assume')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('assumes an idle one and opens the new session', async () => {
+    const onOpen = vi.fn();
+    route({
+      'externalSession.state': externalState(external()),
+      'externalSession.assume': ok(runningSession),
+    });
+    render({ onOpen });
+    await rowAction('tree-external-session-conv-ext', 'assume');
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith(runningSession));
+    expect(call).toHaveBeenCalledWith('externalSession.assume', { id: 'conv-ext' });
+  });
+
+  it('applies the state filter', async () => {
+    route({
+      'externalSession.state': externalState(external()),
+      'session.list': ok([{ ...runningSession, activity: 'working' }]),
+    });
+    render();
+    await row();
+    await userEvent.click(await screen.findByTestId('sessions-filter-working'));
+    expect(screen.queryByTestId('tree-external-session-conv-ext')).toBeNull();
+  });
+
+  it('reloads the history when an external session closes, so its transcript takes its place', async () => {
+    route({ 'externalSession.state': externalState(external()) });
+    const { client } = render();
+    await row();
+    const listCalls = () => call.mock.calls.filter(([method]) => method === 'sessionHistory.list').length;
+    const before = listCalls();
+    route({
+      'externalSession.state': externalState(external({ closed: true })),
+      'sessionHistory.list': ok(page([entry({ conversationId: 'conv-ext' })])),
+    });
+    await client.invalidateQueries({ queryKey: externalSessionsQueryKey });
+    await screen.findByTestId('tree-session-conv-ext');
+    expect(listCalls()).toBeGreaterThan(before);
+    expect(screen.queryByTestId('tree-external-session-conv-ext')).toBeNull();
+  });
+
+  it('resumes a closed external session through its transcript', async () => {
+    route({
+      'externalSession.state': externalState(external({ closed: true })),
+      'sessionHistory.list': ok(page([entry({ conversationId: 'conv-ext' })])),
+      'sessionHistory.resume': ok(runningSession),
+    });
+    render();
+    await userEvent.click(await screen.findByTestId('tree-session-conv-ext'));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('sessionHistory.resume', { conversationId: 'conv-ext' }),
+    );
+  });
+});
+
+describe('closed divider and footer', () => {
+  it('draws the divider between live and closed rows, and none under the Fechado chip', async () => {
+    route({
+      'workspace.list': ok([{ id: 'ws-1', name: 'acme-api', rootPath: '/repos/ws', createdAt: '' }]),
+      'session.list': ok([runningSession]),
+      'sessionHistory.list': ok(page([entry({ conversationId: 'conv-old' })])),
+    });
+    render();
+    expect(await screen.findByTestId('sessions-closed-divider')).toHaveTextContent('Fechadas em acme-api');
+    await showExited();
+    expect(screen.queryByTestId('sessions-closed-divider')).toBeNull();
+  });
+
+  it('reads the footer from footerScope', async () => {
+    render({ scope: { kind: 'personal' }, footerScope: { kind: 'all' } });
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('sessionHistory.stats', expect.objectContaining({ scope: { kind: 'all' } })),
+    );
+  });
+
+  it.each([
+    ['Início', { scope: { kind: 'personal' }, footerScope: { kind: 'all' } }],
+    ['a workspace', { scope: SCOPE }],
+  ] as const)("titles another scope's running session at %s", async (_where, props) => {
+    call.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === 'session.list') return ok([{ ...runningSession, label: 'Untitled' }]);
+      if (method === 'sessionHistory.stats') return ok(stats());
+      if (method === 'sessionHistory.list') {
+        const { scope } = params as { scope: { kind: string } };
+        return ok(page(scope.kind === 'all' ? [entry({ title: 'Fix the cart' })] : []));
+      }
+      return ok(undefined);
+    });
+    render(props);
+    expect(await screen.findByText('Fix the cart')).toBeInTheDocument();
+    expect(screen.queryByTestId('tree-session-conv-running')).toBeNull();
+  });
+});
+
+describe('a session in its undo window', () => {
+  const pending = ['session:workspace:w1'];
+  afterEach(() => markDeletePending(pending, false));
+
+  it('opens on click, without resuming', async () => {
+    const onOpen = vi.fn();
+    route({ 'session.list': ok([runningSession]) });
+    markDeletePending(pending, true);
+    render({ onOpen });
+    await userEvent.click(await screen.findByTestId('tree-session-workspace:w1'));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'workspace:w1' }));
+    expect(call).not.toHaveBeenCalledWith('session.resume', expect.anything());
+  });
+
+  it('offers no action, and says it is ending', async () => {
+    route({ 'session.list': ok([runningSession]) });
+    markDeletePending(pending, true);
+    render();
+    await openRowMenu('tree-session-workspace:w1');
+    expect(screen.queryByRole('menuitem')).toBeNull();
+    expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('Encerrando…');
   });
 });

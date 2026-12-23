@@ -9,7 +9,8 @@ export interface FileWatcherHandle {
  * every change under the given paths — filtering to the ones a caller
  * actually cares about is the caller's job, not this port's. One handle per
  * `watch()` call; `close()` stops it for good — there's no re-arming.
+ * Nothing at or under an `ignoredPaths` entry (absolute) is watched.
  */
 export interface FileWatcherPort {
-  watch(paths: string[], onChange: (absolutePath: string) => void): FileWatcherHandle;
+  watch(paths: string[], onChange: (absolutePath: string) => void, ignoredPaths?: readonly string[]): FileWatcherHandle;
 }

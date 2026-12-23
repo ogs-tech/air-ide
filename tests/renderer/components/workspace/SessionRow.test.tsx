@@ -1,58 +1,31 @@
-import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
-import { SessionRow } from '../../../../src/renderer/components/workspace/SessionRow.js';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Square } from 'lucide-react';
+import { SessionRow, type SessionRowProps } from '../../../../src/renderer/components/workspace/SessionRow.js';
 import { renderWithTheme } from '../../test-utils.js';
-import type { SessionHistoryEntry } from '../../../../src/shared/session-history.js';
 
-const cursorEntry: SessionHistoryEntry = {
-  harness: 'cursor',
-  conversationId: 'chat-1',
-  title: 'Criar Readme',
-  cwd: '/r',
-  model: null,
-  costUsd: null,
-  costSource: 'unknown',
-  inputTokens: 0,
-  outputTokens: 0,
-  cacheCreationTokens: 0,
-  cacheReadTokens: 0,
-  startedAt: '2026-11-02T10:00:00.000Z',
-  endedAt: '2026-11-02T10:05:00.000Z',
-  durationMs: null,
-};
+const draw = (props: Partial<SessionRowProps> = {}) =>
+  renderWithTheme(
+    <SessionRow
+      testId="row"
+      label="api"
+      harness="claude"
+      state="idle"
+      time="há 5min"
+      details={['opus-5-6 · $1.20 · contexto 45%']}
+      actions={[{ key: 'stop', label: 'Encerrar', glyph: Square, onSelect: vi.fn() }]}
+      onOpen={vi.fn()}
+      {...props}
+    />,
+  );
 
 describe('SessionRow', () => {
-  it('draws the channel as a mark badged with the state, and keeps only the model as text', () => {
-    renderWithTheme(
-      <SessionRow
-        label="api"
-        harness="cursor"
-        state="exited"
-        history={{ ...cursorEntry, model: 'gpt-5' }}
-        onOpen={() => undefined}
-        testId="row"
-      />,
-    );
-    expect(screen.getByText('gpt-5')).toBeInTheDocument();
+  it('draws the channel as one mark badged with the state', () => {
+    draw({ harness: 'cursor', state: 'exited' });
     expect(screen.queryByText(/cursor/i)).toBeNull();
     const indicator = screen.getByTestId('row-indicator');
-    expect(indicator).toHaveAttribute('data-state', 'exited');
-    // The channel mark and the state badge are two svgs in one indicator, not two icons side by side.
     expect(indicator.querySelectorAll('svg').length).toBe(2);
-  });
-
-  it('shows a dash for a Cursor session’s cost, never $0', () => {
-    renderWithTheme(
-      <SessionRow
-        label="api"
-        harness="cursor"
-        state="exited"
-        history={cursorEntry}
-        onOpen={() => undefined}
-        testId="row"
-      />,
-    );
-    expect(screen.getByTestId('row-cost')).toHaveTextContent('—');
   });
 
   it.each([
@@ -61,45 +34,62 @@ describe('SessionRow', () => {
     ['idle', 'Ocioso'],
     ['exited', 'Fechado'],
   ] as const)('shows a distinct mark and accessible name for %s', (state, name) => {
-    renderWithTheme(
-      <SessionRow
-        label="api"
-        harness="claude"
-        state={state}
-        history={null}
-        onOpen={() => undefined}
-        testId="row"
-      />,
-    );
+    draw({ state });
     const indicator = screen.getByTestId('row-indicator');
     expect(indicator).toHaveAttribute('data-state', state);
-    expect(indicator.querySelector('svg')).not.toBeNull();
     expect(indicator).toHaveAccessibleName(name);
   });
 
-  it('shows how long an idle row has been stopped, with no reason pill', () => {
-    renderWithTheme(
-      <SessionRow label="api" harness="claude" state="idle" idleSince={0} now={5 * 60_000} history={null} onOpen={() => undefined} testId="row" />,
-    );
-    expect(screen.queryByTestId('row-reason')).not.toBeInTheDocument();
-    expect(screen.getByText('há 5min')).toBeInTheDocument();
+  it.each([
+    ['permission', 'Permissão'],
+    ['question', 'Pergunta'],
+    ['review', 'Revisão'],
+  ] as const)('shows only the %s pill on the right in Pergunta', (kind, text) => {
+    draw({ state: 'needs-input', time: '', attention: { kind, detail: 'Bash' } });
+    expect(screen.getByTestId('row-reason')).toHaveTextContent(new RegExp(`^${text}$`));
+    expect(screen.queryByTestId('row-time')).toBeNull();
   });
 
-  it('shows the reason pill and how long a needs-input row has waited', () => {
-    renderWithTheme(
-      <SessionRow
-        label="api"
-        harness="claude"
-        state="needs-input"
-        attention={{ kind: 'permission', detail: 'Bash' }}
-        waitingSince={0}
-        now={4 * 60_000}
-        history={cursorEntry}
-        onOpen={() => undefined}
-        testId="row"
-      />,
-    );
-    expect(screen.getByTestId('row-reason')).toHaveTextContent('Permissão: Bash');
-    expect(screen.getByText('precisa de você · 4min')).toBeInTheDocument();
+  it.each(['working', 'idle', 'exited'] as const)('shows the time on the right when %s', (state) => {
+    draw({ state });
+    expect(screen.getByTestId('row-time')).toHaveTextContent('há 5min');
+    expect(screen.queryByTestId('row-reason')).toBeNull();
+  });
+
+  it('shows the note after the title', () => {
+    draw({ note: 'site' });
+    expect(screen.getByTestId('row-note')).toHaveTextContent('site');
+  });
+
+  it('draws no model, cost or context', () => {
+    draw();
+    expect(screen.getByTestId('row')).not.toHaveTextContent(/opus|\$|%/);
+  });
+
+  it('opens the same menu from the ⋯ and from a right-click', async () => {
+    draw();
+    await userEvent.click(screen.getByTestId('row-actions-row-btn'));
+    let menu = await screen.findByRole('menu');
+    expect(within(menu).getByTestId('row-context-menu-details')).toHaveTextContent('opus-5-6');
+    expect(within(menu).getByTestId('row-context-menu-stop')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    fireEvent.contextMenu(screen.getByTestId('row'));
+    menu = await screen.findByRole('menu');
+    expect(within(menu).getByTestId('row-context-menu-stop')).toBeInTheDocument();
+  });
+
+  it('keeps the Revisão pill clickable beside the ⋯', async () => {
+    const onOpenReview = vi.fn();
+    const onOpen = vi.fn();
+    draw({ state: 'needs-input', time: '', attention: { kind: 'review' }, pendingReviews: 2, onOpenReview, onOpen });
+    expect(screen.getByTestId('row-review')).toHaveTextContent('Revisão +1');
+    await userEvent.click(screen.getByTestId('row-review'));
+    expect(onOpenReview).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('does not nest a button inside the row button', () => {
+    draw();
+    expect(screen.getByTestId('row')).not.toContainElement(screen.getByTestId('row-actions-row-btn'));
   });
 });

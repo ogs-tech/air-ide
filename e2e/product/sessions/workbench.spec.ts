@@ -7,9 +7,10 @@ import {
   seedWorkspaceRegistry,
   type AppSession,
 } from '../../fixtures/app.js';
+import { rowAction } from '../../fixtures/session-row.js';
 
 // Journey: what the Workbench (tabs, Sessões list, context switcher) does to a session and the other way round.
-// A session is a process owned by main; a tab is only a window onto it — so tabs come and go while it lives.
+// A session is a process owned by main; closing its tab ends it, while switching scope only puts the tab away.
 
 interface SnapshotDto {
   sessionId: string;
@@ -94,15 +95,11 @@ test.describe('Sessions › tabs', () => {
     await expect(rowOf(b.sessionId)).not.toHaveAttribute('aria-current', 'true');
   });
 
-  test('Encerrar keeps the tab open on the ended session (it says Fechar, not Minimizar)', async () => {
+  test('Encerrar keeps the tab open on the ended session', async () => {
     const { page } = session;
     const created = await startFromUi();
-    await expect(
-      page.getByTestId(`workbench-tab-close-session:${created.sessionId}`),
-    ).toHaveAttribute('aria-label', /Minimizar/);
 
-    await page.getByTestId(`tree-session-${created.sessionId}`).hover();
-    await page.getByTestId(`tree-session-stop-${created.sessionId}`).click();
+    await rowAction(page, created.sessionId, 'stop');
     await expect.poll(async () => (await find(created.sessionId))?.status).toBe('exited');
 
     await expect(tabOf(created.sessionId)).toBeVisible();
@@ -118,13 +115,12 @@ test.describe('Sessions › tabs', () => {
     await expect.poll(async () => (await find(created.sessionId))?.status).toBe('exited');
     await expect(tabOf(created.sessionId)).toBeVisible();
 
-    await page.getByTestId(`tree-session-${created.sessionId}`).hover();
-    await page.getByTestId(`tree-session-remove-${created.sessionId}`).click();
+    await rowAction(page, created.sessionId, 'remove');
 
     await expect(tabOf(created.sessionId)).toHaveCount(0);
   });
 
-  test('Going to Início closes the tabs but not the sessions, and a row brings its tab back', async () => {
+  test('Going to Início closes the tabs but not the sessions, and a row brings its tab back there', async () => {
     const { page } = session;
     const created = await startFromUi();
     await expect(tabOf(created.sessionId)).toBeVisible();
@@ -133,9 +129,9 @@ test.describe('Sessions › tabs', () => {
     await expect(tabOf(created.sessionId)).toHaveCount(0);
     expect((await find(created.sessionId))?.status).toBe('running');
 
-    // Início lists every conversation on the machine, so the workspace session is there to open.
+    // Every running session is listed at Início; opening one does not switch scope, and its tab says where it lives.
     await page.getByTestId(`tree-session-${created.sessionId}`).click();
-    await expect(tabOf(created.sessionId)).toBeVisible();
-    await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
+    await expect(tabOf(created.sessionId)).toContainText('acme-api');
+    await expect(page.getByTestId('context-switcher')).toContainText('Abrir workspace');
   });
 });

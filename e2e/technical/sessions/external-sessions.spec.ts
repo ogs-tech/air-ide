@@ -1,8 +1,8 @@
 import { test } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, launchApp, type AppSession } from '../../fixtures/app.js';
+import { fireHook, installedHooks } from '../../fixtures/external-hooks.js';
 
 // External sessions (Claude running in the user's own terminal), end to end:
 // the REAL hook commands the app installed into ~/.claude/settings.json run in
@@ -36,33 +36,9 @@ const sessions = async (): Promise<ExternalSessionDto[]> => (await state()).sess
 const byId = async (id: string): Promise<ExternalSessionDto | undefined> =>
   (await sessions()).find((s) => s.id === id);
 
-/** Reads the hook command the app installed for `event`, exactly as Claude Code would find it. */
-function installedHooks(): Record<string, string> {
-  const settings = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')) as {
-    hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>;
-  };
-  const found: Record<string, string> = {};
-  for (const [event, groups] of Object.entries(settings.hooks)) {
-    const command = groups
-      .flatMap((g) => g.hooks)
-      .find((h) => h.command.includes('external-enabled'))?.command;
-    if (command) found[event] = command;
-  }
-  return found;
-}
-
-/** Fires one Claude hook the way the CLI does: the command in a shell, the event JSON on stdin. */
+/** Fires one Claude hook for a conversation in `CWD` (see fixtures/external-hooks.ts). */
 function fire(event: string, sessionId: string, extra: Record<string, unknown> = {}): void {
-  const command = hooks[event];
-  if (!command) throw new Error(`hook ${event} was not installed`);
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env))
-    if (v !== undefined && k !== 'AIR_IDE_SIGNAL_FILE') env[k] = v;
-  env.HOME = home;
-  execFileSync('sh', ['-c', command], {
-    input: JSON.stringify({ session_id: sessionId, cwd: CWD, ...extra }),
-    env,
-  });
+  fireHook(home, hooks, event, sessionId, { cwd: CWD, ...extra });
 }
 
 test.beforeAll(async () => {
@@ -71,7 +47,7 @@ test.beforeAll(async () => {
 
   const after = await call<StateDto>('externalSession.setConsent', { mode: 'exact' });
   expect(after.consent).toBe('exact');
-  hooks = installedHooks();
+  hooks = installedHooks(home);
 });
 
 test.afterAll(async () => {

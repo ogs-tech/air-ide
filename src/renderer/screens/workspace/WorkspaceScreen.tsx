@@ -58,6 +58,7 @@ import { HealthScreen } from '../health/HealthScreen.js';
 import { McpPage } from '../mcps/McpPage.js';
 import { Toast, type ToastMessage } from '../../components/Toast.js';
 import { useMenuCommand } from '../../lib/menu-commands.js';
+import { sessionTabId, useUndoableSessionClose } from '../../hooks/use-undoable-session-close.js';
 import { openEditorFind } from '../../lib/editor-find.js';
 import { publishShellStatus } from '../../lib/shell-status-store.js';
 import { askConfirm, askUnsaved } from '../../lib/dialog-host.js';
@@ -419,6 +420,18 @@ export function WorkspaceScreen(): React.ReactElement {
       }),
     [],
   );
+  // Closing a running session's tab ends it, behind its own undo window.
+  const sessionClose = useUndoableSessionClose();
+  // A session counts as ended only when `session.list` says so: one it does not know yet was just spawned.
+  const endsSession = (tab: OpenTab): tab is Extract<OpenTab, { kind: 'session' }> =>
+    tab.kind === 'session' && !sessions?.some((s) => s.sessionId === tab.sessionId && s.status === 'exited');
+
+  // The workspace a session tab of another scope belongs to; null for one of this scope.
+  const sessionOrigin = (tab: OpenTab): string | null => {
+    if (tab.kind !== 'session' || !isForeignSessionTab(tab, activeScopeId)) return null;
+    return tab.scopeId == null ? 'Início' : (allWorkspaces?.find((w) => w.id === tab.scopeId)?.name ?? 'outro workspace');
+  };
+
   // A hidden tab cannot stay in front.
   const leaveConcealed = useEffectEvent((keys: readonly string[]): void => {
     const active = openTabs.find((t) => t.id === activeTabId);
@@ -431,6 +444,8 @@ export function WorkspaceScreen(): React.ReactElement {
   // per session — the caller always already has this id in hand, from a
   // spawn/resume response or an existing SessionSnapshot row.
   const openSessionTab = (session: SessionOpenTarget): void => {
+    // Opening a session whose tab was just closed takes the close back.
+    sessionClose.undo(session.sessionId);
     const id = `session:${session.sessionId}`;
     setOpenTabs((prev) =>
       prev.some((t) => t.id === id)
@@ -493,6 +508,8 @@ export function WorkspaceScreen(): React.ReactElement {
   const onSessionReplaced = useEffectEvent((event: SessionReplacedEvent): void => {
     const next = event.session;
     const id = `session:${next.sessionId}`;
+    // A tab closed moments ago still has its session to end: the close follows the fresh one.
+    sessionClose.replace(event.oldSessionId, next.sessionId);
     setOpenTabs((prev) => {
       const index = prev.findIndex((t) => t.id === `session:${event.oldSessionId}`);
       const tab = { id, kind: 'session' as const, anchor: next.anchor, sessionId: next.sessionId, label: next.label };
@@ -743,7 +760,10 @@ export function WorkspaceScreen(): React.ReactElement {
   useEffect(() => {
     if (workspaceKey === undefined || hydratedKey !== workspaceKey) return;
     // Foreign session tabs follow the user across switches; they never belong to this scope's saved list.
-    const ownTabs = openTabs.filter((t) => !isForeignSessionTab(t, activeScopeId));
+    // A tab waiting out an undo window is on its way out: never restored.
+    const ownTabs = openTabs.filter(
+      (t) => !isForeignSessionTab(t, activeScopeId) && ![...pendingDeletes].some((key) => matchesKey(tabIdentity(t), key)),
+    );
     if (skipSaveRef.current) {
       if (ownTabs.length === 0) return;
       skipSaveRef.current = false;
@@ -754,7 +774,7 @@ export function WorkspaceScreen(): React.ReactElement {
       );
     }, 300);
     return () => clearTimeout(timer);
-  }, [openTabs, activeTabId, workspaceKey, hydratedKey, activeScopeId]);
+  }, [openTabs, activeTabId, workspaceKey, hydratedKey, activeScopeId, pendingDeletes]);
 
   // Each mounted editor registers how to save itself (it owns its draft), so the
   // unsaved-changes dialog's Salvar / Salvar tudo and the menu's ⌘S can reach it.
@@ -805,9 +825,40 @@ export function WorkspaceScreen(): React.ReactElement {
     rememberClosed(openTabs.find((t) => t.id === id));
     setOpenTabs((prev) => {
       const next = prev.filter((t) => t.id !== id);
-      setActiveTabId((cur) => (cur === id ? (next[next.length - 1]?.id ?? OVERVIEW_TAB_ID) : cur));
+      setActiveTabId((cur) => (cur === id ? lastVisibleId(next) : cur));
       return next;
     });
+  };
+
+  const lastVisibleId = (tabs: readonly OpenTab[]): string =>
+    [...tabs].reverse().find((t) => !isConcealed(t))?.id ?? OVERVIEW_TAB_ID;
+
+  /** Running sessions go through the undo window; every other tab leaves now. Concealed tabs are ignored. */
+  const dropTabs = (targets: readonly OpenTab[], nextActive: 'last' | 'overview' = 'overview'): void => {
+    const dropped = targets.filter((t) => !isConcealed(t));
+    const ending = dropped.filter(endsSession);
+    const leaving = new Set(dropped.filter((t) => !endsSession(t)).map((t) => t.id));
+    const gone = new Set(dropped.map((t) => t.id));
+    const next = nextActive === 'last' ? lastVisibleId(openTabs.filter((t) => !gone.has(t.id))) : OVERVIEW_TAB_ID;
+    const front = activeTabId;
+    if (leaving.size > 0) setOpenTabs((prev) => prev.filter((t) => !leaving.has(t.id)));
+    if (ending.length > 0) {
+      const origin = ending.length === 1 ? sessionOrigin(ending[0]!) : null;
+      sessionClose.request({
+        sessionIds: ending.map((t) => t.sessionId),
+        message:
+          ending.length > 1
+            ? `${ending.length} sessões encerradas`
+            : origin === null
+              ? 'Sessão encerrada'
+              : `Sessão encerrada ${origin === 'Início' ? 'no' : 'em'} ${origin}`,
+        onUndo: () => {
+          if (ending.some((t) => t.id === front)) setActiveTabId(front);
+        },
+      });
+    }
+    // After `request`: concealing the tab in front moves to the overview, and this picks the real next one.
+    if (gone.has(front)) setActiveTabId(next);
   };
 
   const isPinnedTab = (t: OpenTab): boolean => t.kind === 'file' && t.pinned === true;
@@ -818,13 +869,11 @@ export function WorkspaceScreen(): React.ReactElement {
     if (closable.length === 0) return;
     void settleDirtyTabs(closable).then((ok) => {
       if (!ok) return;
-      const ids = new Set(closable.map((t) => t.id));
       for (const tab of closable) {
         rememberClosed(tab);
         if (tab.kind === 'browser') void closeBrowserTab(tab.tabId);
       }
-      setOpenTabs((prev) => prev.filter((t) => !ids.has(t.id)));
-      setActiveTabId((cur) => (ids.has(cur) ? OVERVIEW_TAB_ID : cur));
+      dropTabs(closable);
     });
   };
 
@@ -893,20 +942,24 @@ export function WorkspaceScreen(): React.ReactElement {
     void settleDirtyTabs(openTabs).then((ok) => {
       if (!ok) return;
       for (const tab of openTabs) if (tab.kind === 'browser') void closeBrowserTab(tab.tabId);
-      setOpenTabs([]);
-      setActiveTabId(OVERVIEW_TAB_ID);
+      dropTabs(openTabs);
     });
   };
 
   const closeTab = (id: string): void => {
     const target = openTabs.find((t) => t.id === id);
-    if (target && isDirty(target)) {
+    if (!target) return;
+    const drop = (): void => {
+      rememberClosed(target);
+      dropTabs([target], 'last');
+    };
+    if (isDirty(target)) {
       void settleDirtyTabs([target]).then((ok) => {
-        if (ok) removeTab(id);
+        if (ok) drop();
       });
       return;
     }
-    removeTab(id);
+    drop();
   };
 
   // Returns whether the reset actually happened — false means the caller
@@ -926,6 +979,8 @@ export function WorkspaceScreen(): React.ReactElement {
       }))
     )
       return false;
+    // A close still in its window is carried out here: the toast to undo it leaves with this scope.
+    await sessionClose.flush();
     skipSaveRef.current = true;
     // Review tabs go with the scope; whatever is still pending opens again where it belongs.
     seenReviewsRef.current.clear();
@@ -944,8 +999,13 @@ export function WorkspaceScreen(): React.ReactElement {
   // uses for every switch reachable from inside this screen.
   useEffect(() => {
     registerUnsavedTabsGuard(resetTabs);
-    // Quitting only needs the unsaved-changes question: terminals live in main and are not ours to end here.
-    registerQuitGuard(() => settleDirtyTabs(openTabs));
+    // Quitting asks only about unsaved changes: terminals live in main and are not ours to end here. A session
+    // closed moments ago must still end — on macOS the app outlives its window.
+    registerQuitGuard(async () => {
+      if (!(await settleDirtyTabs(openTabs))) return false;
+      await sessionClose.flush();
+      return true;
+    });
     return () => {
       registerUnsavedTabsGuard(null);
       registerQuitGuard(null);
@@ -980,7 +1040,7 @@ export function WorkspaceScreen(): React.ReactElement {
       return 'applied';
     }
     const target = entry.activeTabId ?? OVERVIEW_TAB_ID;
-    if (target !== OVERVIEW_TAB_ID && !openTabs.some((t) => t.id === target)) return 'stale';
+    if (target !== OVERVIEW_TAB_ID && !openTabs.some((t) => t.id === target && !isConcealed(t))) return 'stale';
     setActiveTabId(target);
     return 'applied';
   };
@@ -1157,7 +1217,8 @@ export function WorkspaceScreen(): React.ReactElement {
   const entityLocalScope = activeWorkspace ? { scope: 'workspace' as const, scopeId: activeWorkspace.id } : undefined;
   const mcpMatchPath = activeWorkspace?.rootPath;
 
-  const removeSessionTab = (sessionId: string): void => closeTab(`session:${sessionId}`);
+  // The session is already gone: just its tab, never a second close.
+  const removeSessionTab = (sessionId: string): void => removeTab(sessionTabId(sessionId));
 
   // What the Histórico tab means by "here": the open workspace, or every
   // conversation on the machine at Início.
@@ -1166,15 +1227,17 @@ export function WorkspaceScreen(): React.ReactElement {
     : isHome
       ? { kind: 'all' }
       : null;
-  // The right panel's Sessões lists the same set the Histórico tab opens by
-  // "Ver as N sessões": the workspace's own, or every conversation at Início.
+  // The right panel's Sessões lists what is closed in this scope only: the
+  // workspace's, or Início's own. Its footer covers what "Ver as N sessões"
+  // opens — every conversation at Início.
   const sessionsScope: HistoryScope = activeWorkspace
     ? { kind: 'workspace', workspaceId: activeWorkspace.id }
-    : { kind: 'all' };
-  // Same query as the Sessões list (same scope and period → one shared cache entry), so a tab is named
-  // by the conversation's CLI title exactly like its row is.
+    : { kind: 'personal' };
+  const footerScope: HistoryScope = activeWorkspace ? sessionsScope : { kind: 'all' };
+  // Same query the Sessões list reads its titles from (one shared cache entry), so a tab is named by the
+  // conversation's CLI title exactly like its row is, whatever scope owns it.
   const tabHistoryFilters = useMemo(() => defaultHistoryFilters(new Date()), []);
-  const tabHistory = useSessionHistory(sessionsScope, tabHistoryFilters);
+  const tabHistory = useSessionHistory({ kind: 'all' }, tabHistoryFilters);
   const titleByConversation = useMemo(() => {
     const titles = new Map<string, string>();
     for (const page of tabHistory.data?.pages ?? [])
@@ -1608,16 +1671,8 @@ export function WorkspaceScreen(): React.ReactElement {
     }
     if (tab.kind === 'session') {
       // A tab from another scope says where it lives, so it is never mistaken for a local one.
-      const withOrigin = (label: string): string => {
-        if (!isForeignSessionTab(tab, activeScopeId)) return label;
-        const origin = tab.scopeId == null ? 'Início' : (allWorkspaces?.find((w) => w.id === tab.scopeId)?.name ?? 'outro workspace');
-        return `${label} · ${origin}`;
-      };
-      // The session itself keeps running server-side regardless of this
-      // tab's fate (see `openTabs`' own comment) — closing it while its
-      // process is still 'running' is a minimize, not a real close, so the
-      // action reads that way instead of implying the session is gone.
-      const running = sessions?.some((s) => s.sessionId === tab.sessionId && s.status === 'running') ?? false;
+      const origin = sessionOrigin(tab);
+      const withOrigin = (label: string): string => (origin === null ? label : `${label} · ${origin}`);
       const tabSession = sessions?.find((s) => s.sessionId === tab.sessionId);
       const tabHarness = tabSession?.harness;
       const tabDetail = tabSession ? sessionStateDetail(tabSession) : undefined;
@@ -1636,7 +1691,6 @@ export function WorkspaceScreen(): React.ReactElement {
           tabSession?.label,
           tab.label,
         ])),
-        closeLabel: running ? 'Minimizar' : 'Fechar',
         // Manages its own edge-to-edge spacing (padding only around the
         // header, none around the terminal itself) — the canvas's own p:2
         // would otherwise leave a margin around the terminal that breaks the
@@ -1820,7 +1874,7 @@ export function WorkspaceScreen(): React.ReactElement {
       { key: 'tab-close', label: 'Fechar', glyph: XGlyph, shortcut: '⌘W', onSelect: () => closeTab(tab.id) },
       { key: 'tab-close-others', label: 'Fechar outras', glyph: XGlyph, onSelect: () => closeMany(orderedTabs.filter((t) => t.id !== tab.id)) },
       { key: 'tab-close-right', label: 'Fechar à direita', glyph: XGlyph, onSelect: () => closeMany(orderedTabs.slice(index + 1)) },
-      { key: 'tab-close-saved', label: 'Fechar salvas', glyph: XGlyph, onSelect: () => closeMany(orderedTabs.filter((t) => !isDirty(t))) },
+      { key: 'tab-close-saved', label: 'Fechar salvas', glyph: XGlyph, onSelect: () => closeMany(orderedTabs.filter((t) => !isDirty(t) && !endsSession(t))) },
       ...(fileTab
         ? [
             { key: 'tab-pin', label: fileTab.pinned === true ? 'Desafixar aba' : 'Fixar aba', glyph: fileTab.pinned === true ? PinOff : Pin, separatorBefore: true, onSelect: () => togglePin(tab.id) },
@@ -2091,6 +2145,7 @@ export function WorkspaceScreen(): React.ReactElement {
               onOpenPart={openPartTab}
               onGuide={guide.start}
               sessionsScope={sessionsScope}
+              footerScope={footerScope}
               onOpenSession={openSessionAnywhere}
               onSessionRemoved={removeSessionTab}
               focusedSessionId={focusedId}
@@ -2127,6 +2182,7 @@ export function WorkspaceScreen(): React.ReactElement {
       )}
       {guide.dialogs}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={sessionClose.toast} onDismiss={sessionClose.dismissToast} />
     </Box>
   );
 }

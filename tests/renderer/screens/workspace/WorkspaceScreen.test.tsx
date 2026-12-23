@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -19,7 +19,7 @@ import { useEffect, useRef } from 'react';
 import { startAppSkill } from '../../../../src/renderer/lib/app-skill-starter.js';
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
-import { confirmDiscardUnsavedTabs } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
+import { confirmDiscardUnsavedTabs, confirmQuit } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
 import { emitPartsRemoved, openPart as emitPartOpen } from '../../../../src/renderer/lib/part-links/index.js';
 
 // A session opens as a Workbench canvas tab (SessionPanel), which opens a
@@ -977,7 +977,7 @@ describe('WorkspaceScreen', () => {
       expect(await screen.findByTestId('workspaces-screen')).toBeInTheDocument();
     });
 
-    it('has no scope title on the right panel, and its Sessões list every session, matching the Histórico tab', async () => {
+    it('has no scope title on the right panel, and lists every running session but only its own closed ones', async () => {
       (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
         if (method === 'workspace.getActive') return null;
         if (method === 'session.list') {
@@ -992,7 +992,7 @@ describe('WorkspaceScreen', () => {
       expect(await screen.findByTestId('tree-session-personal')).toBeInTheDocument();
       expect(await screen.findByTestId('tree-session-workspace:w9')).toBeInTheDocument();
       await waitFor(() =>
-        expect(ipc.callIpc).toHaveBeenCalledWith('sessionHistory.list', expect.objectContaining({ scope: { kind: 'all' } })),
+        expect(ipc.callIpc).toHaveBeenCalledWith('sessionHistory.list', expect.objectContaining({ scope: { kind: 'personal' } })),
       );
     });
 
@@ -1178,27 +1178,6 @@ describe('WorkspaceScreen', () => {
       expect(screen.getByTestId('workbench-tab-overview')).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('labels the close action "Minimizar" while the session is still running', async () => {
-      const user = userEvent.setup();
-      (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
-        if (method === 'workspace.getActive') return projectWorkspace;
-        if (method === 'workspace.listDir') return [];
-        if (method === 'session.list') {
-          return [{ sessionId: 'workspace:w1', anchor: { kind: 'workspace', workspaceId: 'w1' }, scopeId: 'w1', cwd: '/repos/acme', label: 'Acme', status: 'running' }];
-        }
-        if (method === 'session.spawn') {
-          return { sessionId: 'workspace:w1', anchor: { kind: 'workspace', workspaceId: 'w1' }, cwd: '/repos/acme', label: 'Acme', status: 'running', outputBuffer: '' };
-        }
-        return undefined;
-      });
-      renderScreen();
-      await user.click(await screen.findByTestId('workspace-sessions-new'));
-      expect(await screen.findByTestId('workbench-tab-close-session:workspace:w1')).toHaveAttribute(
-        'aria-label',
-        expect.stringContaining('Minimizar'),
-      );
-    });
-
     it('labels the close action "Fechar" once the session has exited', async () => {
       const user = userEvent.setup();
       (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
@@ -1318,9 +1297,11 @@ describe('WorkspaceScreen', () => {
         await user.click(await screen.findByTestId('workspace-sessions-new'));
         expect(await screen.findByTestId('workbench-tab-session:workspace:w1')).toBeInTheDocument();
 
-        await user.click(await screen.findByTestId('tree-session-stop-workspace:w1'));
+        await user.click(await screen.findByTestId('row-actions-tree-session-workspace:w1-btn'));
+        await user.click(await screen.findByTestId('row-context-menu-stop'));
         await user.click(await screen.findByTestId('sessions-filter-exited'));
-        await user.click(await screen.findByTestId('tree-session-remove-workspace:w1'));
+        await user.click(await screen.findByTestId('row-actions-tree-session-workspace:w1-btn'));
+        await user.click(await screen.findByTestId('row-context-menu-remove'));
         await vi.advanceTimersByTimeAsync(6100);
 
         await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('session.remove', { sessionId: 'workspace:w1' }));
@@ -2581,5 +2562,265 @@ describe('WorkspaceScreen instructions for a customization', () => {
       await waitFor(() => expect(screen.queryByTestId('drawing-mock')).not.toBeInTheDocument());
       expect(drawingTab()).not.toBeInTheDocument();
     });
+  });
+});
+
+// Closing a session's tab ends the session, behind a 6 s undo.
+describe('WorkspaceScreen — closing a session tab', () => {
+  type Sessions = Array<Record<string, unknown> & { sessionId: string }>;
+  let sessions: Sessions;
+  let user: ReturnType<typeof userEvent.setup>;
+  let replaced: ((event: unknown) => void) | undefined;
+  let originalOnReplaced: typeof window.api.session.onReplaced;
+
+  const session = (sessionId: string, scopeId: string | null = 'w1') => ({
+    sessionId,
+    conversationId: `conv-${sessionId}`,
+    harness: 'claude',
+    anchor: scopeId === null ? { kind: 'personal' } : { kind: 'workspace', workspaceId: scopeId },
+    scopeId,
+    cwd: '/repos/acme',
+    label: sessionId,
+    status: 'running',
+  });
+
+  const serve = (extra: Record<string, unknown> = {}): void => {
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, params: unknown) => {
+      if (method in extra) return extra[method];
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'workspace.list') return [projectWorkspace, { id: 'w2', name: 'site', rootPath: '/repos/site', createdAt: '' }];
+      if (method === 'workspace.listDir') return [];
+      if (method === 'session.list') return sessions.map((s) => ({ ...s }));
+      const id = (params as { sessionId?: string } | undefined)?.sessionId;
+      if (method === 'session.kill') sessions = sessions.map((s) => (s.sessionId === id ? { ...s, status: 'exited' } : s));
+      if (method === 'session.remove') sessions = sessions.filter((s) => s.sessionId !== id);
+      return undefined;
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    queryClient.clear();
+    sessions = [session('s1'), session('s2'), session('s3')];
+    replaced = undefined;
+    originalOnReplaced = window.api.session.onReplaced;
+    window.api.session.onReplaced = ((callback: (event: unknown) => void) => {
+      replaced = callback;
+      return () => {};
+    }) as typeof window.api.session.onReplaced;
+    serve();
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
+    window.api.session.onReplaced = originalOnReplaced;
+    vi.useRealTimers();
+  });
+
+  const tab = (id: string) => screen.queryByTestId(`workbench-tab-session:${id}`);
+  const open = async (...ids: string[]): Promise<void> => {
+    for (const id of ids) {
+      await user.click(await screen.findByTestId(`tree-session-${id}`));
+      await screen.findByTestId(`workbench-tab-session:${id}`);
+    }
+  };
+  const close = (id: string) => user.click(screen.getByTestId(`workbench-tab-close-session:${id}`));
+  const tabMenu = async (id: string, key: string): Promise<void> => {
+    fireEvent.contextMenu(screen.getByTestId(`workbench-tab-session:${id}`));
+    await user.click(await screen.findByTestId(`row-context-menu-${key}`));
+  };
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const callsTo = (method: string) => (ipc.callIpc as ReturnType<typeof vi.fn>).mock.calls.filter(([m]) => m === method);
+  const killed = () => callsTo('session.kill').map(([, params]) => (params as { sessionId: string }).sessionId);
+
+  it('labels the close action "Fechar" for a running session', async () => {
+    renderScreen();
+    await open('s1');
+    expect(screen.getByTestId('workbench-tab-close-session:s1')).toHaveAttribute('aria-label', expect.stringContaining('Fechar'));
+  });
+
+  it.each([
+    ['×', () => close('s1')],
+    ['⌘W', async () => act(() => dispatchMenuCommand('close-tab'))],
+    ['Fechar in the tab menu', () => tabMenu('s1', 'tab-close')],
+  ])('%s ends a running session after the undo window', async (_name, gesture) => {
+    renderScreen();
+    await open('s1');
+    await gesture();
+    expect(tab('s1')).toBeNull();
+    expect(await screen.findByText('Sessão encerrada')).toBeInTheDocument();
+    expect(killed()).toEqual([]);
+    await advance(6100);
+    expect(killed()).toEqual(['s1']);
+  });
+
+  it('Desfazer brings the tab back, in front, with no kill', async () => {
+    renderScreen();
+    await open('s1', 's2');
+    await close('s2');
+    await user.click(await screen.findByTestId('toast-action'));
+    expect(tab('s2')).toHaveAttribute('aria-pressed', 'true');
+    await advance(7000);
+    expect(killed()).toEqual([]);
+  });
+
+  it('opening the session from its row is the same as Desfazer', async () => {
+    renderScreen();
+    await open('s1');
+    await close('s1');
+    await user.click(screen.getByTestId('tree-session-s1'));
+    expect(tab('s1')).toHaveAttribute('aria-pressed', 'true');
+    await advance(7000);
+    expect(killed()).toEqual([]);
+  });
+
+  it.each([
+    ['w2', 'Sessão encerrada em site'],
+    [null, 'Sessão encerrada no Início'],
+  ])('names the scope of a session from elsewhere (%s)', async (scopeId, message) => {
+    sessions = [session('far', scopeId)];
+    renderScreen();
+    await open('far');
+    await close('far');
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it('Fechar outras ends several with one toast', async () => {
+    sessions = [session('s1'), session('s2'), session('s3'), session('s4')];
+    renderScreen();
+    await open('s1', 's2', 's3', 's4');
+    await tabMenu('s4', 'tab-close-others');
+    expect(await screen.findByText('3 sessões encerradas')).toBeInTheDocument();
+    await advance(6100);
+    expect(killed()).toEqual(['s1', 's2', 's3']);
+    expect(tab('s4')).not.toBeNull();
+  });
+
+  it('Fechar salvas leaves running sessions open', async () => {
+    renderScreen();
+    await open('s1', 's2');
+    await tabMenu('s2', 'tab-close-saved');
+    await advance(7000);
+    expect(tab('s1')).not.toBeNull();
+    expect(tab('s2')).not.toBeNull();
+    expect(killed()).toEqual([]);
+  });
+
+  it('ends a session session.list does not know yet', async () => {
+    sessions = [];
+    serve({ 'session.spawn': { ...session('new'), outputBuffer: '' } });
+    renderScreen();
+    await user.click(await screen.findByTestId('workspace-sessions-new'));
+    await screen.findByTestId('workbench-tab-session:new');
+    await close('new');
+    await advance(6100);
+    expect(killed()).toEqual(['new']);
+  });
+
+  it('only closes the tab of an ended session', async () => {
+    renderScreen();
+    await open('s1');
+    await user.click(screen.getByTestId('row-actions-tree-session-s1-btn'));
+    await user.click(await screen.findByTestId('row-context-menu-stop'));
+    await screen.findByTestId('sessions-filter-exited');
+    await close('s1');
+    await advance(7000);
+    expect(killed()).toEqual(['s1']);
+    expect(screen.queryByText('Sessão encerrada')).toBeNull();
+  });
+
+  it('only closes the tab of an external session', async () => {
+    serve({
+      'externalSession.state': {
+        consent: 'exact',
+        sessions: [{ id: 'ext', harness: 'claude', cwd: '/x', label: 'x', closed: false, precision: 'measured', lastEventAt: 1 }],
+      },
+    });
+    renderScreen();
+    await user.click(await screen.findByTestId('tree-external-session-ext'));
+    await user.click(await screen.findByTestId('workbench-tab-close-external:ext'));
+    expect(screen.queryByTestId('workbench-tab-external:ext')).toBeNull();
+    await advance(7000);
+    expect(killed()).toEqual([]);
+    expect(screen.queryByText('Sessão encerrada')).toBeNull();
+  });
+
+  it('Apagar from the list closes the tab without a second close', async () => {
+    renderScreen();
+    await open('s1');
+    await user.click(screen.getByTestId('row-actions-tree-session-s1-btn'));
+    await user.click(await screen.findByTestId('row-context-menu-stop'));
+    await user.click(await screen.findByTestId('sessions-filter-exited'));
+    await user.click(await screen.findByTestId('row-actions-tree-session-s1-btn'));
+    await user.click(await screen.findByTestId('row-context-menu-remove'));
+    await advance(6100);
+    expect(tab('s1')).toBeNull();
+    expect(killed()).toEqual(['s1']);
+    expect(screen.queryByText('Sessão encerrada')).toBeNull();
+  });
+
+  it('closing another tab meanwhile never focuses the hidden one', async () => {
+    renderScreen();
+    await open('s2', 's1');
+    await close('s1');
+    await open('s3');
+    await close('s3');
+    expect(tab('s2')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('Fechar outras during the window kills the pending session once', async () => {
+    renderScreen();
+    await open('s1', 's2', 's3');
+    await close('s1');
+    await tabMenu('s3', 'tab-close-others');
+    await advance(7000);
+    expect(killed()).toEqual(['s1', 's2']);
+  });
+
+  it('going to Início ends the pending session and no other', async () => {
+    renderScreen();
+    await open('s1', 's2');
+    await close('s1');
+    act(() => dispatchMenuCommand('close-workspace'));
+    await waitFor(() => expect(callsTo('workspace.goHome')).toHaveLength(1));
+    expect(killed()).toEqual(['s1']);
+  });
+
+  it('does not save a closing session among the open editors', async () => {
+    renderScreen();
+    await open('s1', 's2');
+    await close('s1');
+    await advance(500);
+    const last = callsTo('openEditors.save').at(-1)?.[1] as { tabs: Array<{ id: string }> };
+    expect(last.tabs.map((t) => t.id)).toEqual(['session:s2']);
+  });
+
+  it('confirmQuit ends the pending session before resolving', async () => {
+    renderScreen();
+    await open('s1');
+    await close('s1');
+    await act(async () => {
+      expect(await confirmQuit()).toBe(true);
+    });
+    expect(killed()).toEqual(['s1']);
+  });
+
+  it('/clear during the window ends the fresh session, with no tab for it', async () => {
+    renderScreen();
+    await open('s1');
+    await close('s1');
+    sessions = [...sessions, session('s9')];
+    act(() => replaced!({ oldSessionId: 's1', session: session('s9') }));
+    expect(tab('s9')).toBeNull();
+    await advance(6100);
+    expect(killed()).toEqual(['s9']);
+    expect(tab('s9')).toBeNull();
   });
 });

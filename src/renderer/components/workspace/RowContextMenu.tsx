@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Divider, Menu, MenuItem, ListItemIcon, ListItemText, Typography } from '@mui/material';
+import { Divider, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem, Typography } from '@mui/material';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
 
@@ -27,6 +27,12 @@ export function useRowContextMenu<T>(): {
     openMenu: (e, target) => {
       e.preventDefault();
       e.stopPropagation();
+      // Enter or Space on a button is a click with no pointer: anchor to the button instead of 0,0.
+      if (e.type === 'click' && e.detail === 0) {
+        const { left, bottom } = e.currentTarget.getBoundingClientRect();
+        setState({ mouseX: left, mouseY: bottom, target });
+        return;
+      }
       setState({ mouseX: e.clientX, mouseY: e.clientY, target });
     },
     closeMenu: () => setState(null),
@@ -54,6 +60,7 @@ export interface RowContextMenuAction {
   shortcut?: string;
   /** Draws a divider above this item. */
   separatorBefore?: boolean;
+  disabled?: boolean;
   /** A destructive action — drawn in the error color and set apart from the others by a divider. */
   danger?: boolean;
   /** The action that resolves the row's signal: drawn bold. */
@@ -65,12 +72,14 @@ interface RowContextMenuProps {
   onClose: () => void;
   /** One entry per action a row offers — e.g. Preview, Properties. Empty/omitted rows simply don't call `openMenu` in the first place. */
   actions: readonly RowContextMenuAction[];
+  /** Read-only lines above the actions: what the row itself has no room for. */
+  details?: readonly string[];
   /** For a menu whose action moves focus into the row: closing must not take it back. */
   disableRestoreFocus?: boolean;
 }
 
 /** The menu itself, opened at the cursor position from a tree row's right-click. */
-export function RowContextMenu({ state, onClose, actions, disableRestoreFocus = false }: RowContextMenuProps): React.ReactElement {
+export function RowContextMenu({ state, onClose, actions, details = [], disableRestoreFocus = false }: RowContextMenuProps): React.ReactElement {
   return (
     <Menu
       open={state !== null}
@@ -79,11 +88,26 @@ export function RowContextMenu({ state, onClose, actions, disableRestoreFocus = 
       anchorReference="anchorPosition"
       anchorPosition={state ? { top: state.mouseY, left: state.mouseX } : undefined}
     >
+      {details.length > 0 && (
+        <ListSubheader
+          disableSticky
+          data-testid="row-context-menu-details"
+          sx={{ fontSize: '0.6875rem', lineHeight: 1.7, py: 0.5, bgcolor: 'transparent', maxWidth: 300 }}
+        >
+          {details.map((line) => (
+            <span key={line} style={{ display: 'block' }}>
+              {line}
+            </span>
+          ))}
+        </ListSubheader>
+      )}
+      {details.length > 0 && actions.length > 0 && <Divider />}
       {actions.flatMap((action, i) => [
         ...((action.danger === true || action.separatorBefore === true) && i > 0 ? [<Divider key={`${action.key}-divider`} />] : []),
         <MenuItem
           key={action.key}
           data-testid={`row-context-menu-${action.key}`}
+          disabled={action.disabled === true}
           {...(action.danger === true ? { sx: { color: 'error.main' } } : {})}
           onClick={(event) => {
             const anchor = event.currentTarget;

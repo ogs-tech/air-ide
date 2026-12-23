@@ -30,12 +30,14 @@ and has its CLI installed:
   more: it runs from a helper directory that links to exactly the ticked folders.
 - **Iniciar** — disabled until at least one folder is ticked.
 
-The **Sessões** list shows the current context's own conversations: the workspace's, or at Início only
-those that ran in your home folder itself. Every session that is *running* is listed regardless of where
-you are: one that belongs to another workspace (or to Início) carries that scope's name on its second line,
-and clicking it switches to that workspace first and then opens its tab (with the usual prompt if you have
-unsaved edits). Ended sessions are listed only under their own scope. Running sessions are also summarized
-on the **Visão geral** tab.
+The **Sessões** list is one list for the app's sessions and the ones running in other terminals, ordered
+**Pergunta → Trabalhando → Ocioso** whatever scope each belongs to, with the closed ones last under a divider
+that names the scope ("Fechadas em acme-api", "Fechadas no Início"). Every session that is *running* is listed
+wherever you are: one that belongs to another workspace (or to Início) carries that scope's name after its
+title, and clicking it opens its tab where you are, without switching scope. Closed sessions are listed only
+under their own scope: the workspace's, or at Início those that ran in your home folder. The footer at Início
+totals every conversation on the machine, which is what **Ver as N sessões** opens. Running sessions are also
+summarized on the **Visão geral** tab.
 
 Each click starts a fresh conversation; several can run side by side. Each opens in its own tab in the
 center area.
@@ -72,18 +74,25 @@ The conversation resumes automatically, but whatever the CLI was doing at that i
 
 The top bar's **Abrir navegador** button opens a standalone browser tab, unrelated to any session. The browser also works at Início (rail › Navegador), and its pages stay open when you switch between Início and workspaces. Each tab has a profile (logins) and optional DevTools: [Use browser profiles and DevTools](../../browser/how-to/use-profiles-and-devtools.md).
 
-## Stop, resume, remove
+## Close, stop, resume, remove
 
-Closing the tab of a **running** session only minimizes it (the tab's button reads **Minimizar**): the
-process keeps running, and keeps spending, until you stop it. Reopen it from the **Sessões** list. Closing
-the tab of a finished session just closes it.
+**Closing a session's tab ends the session.** ×, ⌘W, **Fechar outras**, **Fechar à direita** and **Fechar
+todas** hide the tab at once and show **Sessão encerrada** (or how many) with **Desfazer** for 6 seconds. The
+process is killed only when that time runs out, so undoing loses nothing — and until then it keeps running and
+spending. Meanwhile its row already reads **Fechado**; clicking it is the same as **Desfazer**. Switching
+workspace or going to Início, or closing the window, carries out a pending close right away.
 
-In the **Sessões** list:
+**Fechar salvas** leaves running sessions open. The tab of a session that already ended, or of one you are only
+observing, just closes.
 
-- **Encerrar** (stop icon) — kills the process. The row stays, marked as finished, and the session can be
-  resumed with its conversation intact.
-- **Apagar** (trash) — kills it if needed and removes the row. The transcript on disk is untouched; you
-  can still resume it from history.
+In the **Sessões** list, hovering or focusing a row shows **⋯** (right-click opens the same menu). The menu
+starts with the session's details — current tool or how long it has waited, model, cost, context — followed by
+the one action a click does not already do:
+
+- **Encerrar** (running) — kills the process. The row and its tab stay, marked as finished, and the session can
+  be resumed with its conversation intact.
+- **Apagar** (closed) — removes the row and its tab, with 6 seconds to undo. The transcript on disk is
+  untouched; you can still resume it from history.
 
 ### Starting over with `/clear`
 
@@ -93,7 +102,7 @@ resumable. Claude reports the command itself; for Cursor (and `/new`, `/new-chat
 recognises the line you typed and submitted. If you edit the line with the arrow keys or paste into it, the
 app cannot tell and the session carries on as before. LM Studio has no such command.
 
-Workspace and Início sessions keep running when you switch to another workspace; each is shown under the
+Switching scope ends nothing: workspace and Início sessions keep running when you switch to another workspace; each is shown under the
 scope that owns it. They end when the app quits, when their workspace is deleted or its folder changes,
 and — for sessions opened from a skill, agent or instruction — when you switch workspace. Their
 conversations remain resumable from history.
