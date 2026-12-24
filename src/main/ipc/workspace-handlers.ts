@@ -17,12 +17,16 @@ export interface WorkspaceActivation {
   switchTo(id: string): Promise<Workspace>;
   open(path: string): Promise<Workspace>;
   goHome(): Promise<void>;
+  /** The workspace that could not reopen at startup (a folder is missing) — once, then `null`. */
+  takeStartupMissing(): Promise<string | null>;
   /** Goes home first when `id` is the open workspace. */
   delete(id: string): Promise<void>;
   /** Folder/name edits; the open workspace's graph is rebuilt only when its primary folder changed. */
   addFolder(id: string, path: string): Promise<Workspace>;
   removeFolder(id: string, path: string): Promise<Workspace>;
   rename(id: string, name: string): Promise<Workspace>;
+  relocateFolder(id: string, from: string, to: string): Promise<Workspace>;
+  restore(workspace: Workspace): Promise<Workspace>;
 }
 
 /** The open workspace's file browser — `null` at Início, which has no file tree. */
@@ -89,6 +93,20 @@ function parseSearchRequest(params: unknown): SearchRequest {
   };
 }
 
+/** Only the registry's own keys: a listing's `missingFolders` must not be persisted. */
+function parseWorkspace(value: unknown): Workspace {
+  const raw = asObject(value, 'workspace');
+  const workspace: Workspace = {
+    id: asString(raw['id'], 'id'),
+    name: asString(raw['name'], 'name'),
+    rootPath: asString(raw['rootPath'], 'rootPath'),
+    createdAt: asRawString(raw['createdAt'], 'createdAt'),
+  };
+  if (raw['extraFolders'] !== undefined) workspace.extraFolders = asStringArray(raw['extraFolders'], 'extraFolders');
+  if (raw['lastOpenedAt'] !== undefined) workspace.lastOpenedAt = asString(raw['lastOpenedAt'], 'lastOpenedAt');
+  return workspace;
+}
+
 export function buildWorkspaceHandlers(
   service: WorkspaceService,
   activation: WorkspaceActivation,
@@ -96,7 +114,8 @@ export function buildWorkspaceHandlers(
   extras: WorkspaceFileExtras = { operations: null, search: null },
 ): IpcHandlers {
   return {
-    'workspace.list': async () => service.list(),
+    'workspace.list': async () => service.listWithMissing(),
+    'workspace.takeStartupMissing': async () => activation.takeStartupMissing(),
     'workspace.getActive': async () => service.getActive(),
     'workspace.create': async (params) => {
       const raw = asObject(params, 'workspace.create');
@@ -126,6 +145,14 @@ export function buildWorkspaceHandlers(
     'workspace.rename': async (params) => {
       const raw = asObject(params, 'workspace.rename');
       return activation.rename(asString(raw['id'], 'id'), asString(raw['name'], 'name'));
+    },
+    'workspace.relocateFolder': async (params) => {
+      const raw = asObject(params, 'workspace.relocateFolder');
+      return activation.relocateFolder(asString(raw['id'], 'id'), asString(raw['from'], 'from'), asString(raw['to'], 'to'));
+    },
+    'workspace.restore': async (params) => {
+      const raw = asObject(params, 'workspace.restore');
+      return activation.restore(parseWorkspace(raw['workspace']));
     },
     'workspace.listDir': async (params) => {
       const raw = asObject(params, 'workspace.listDir');

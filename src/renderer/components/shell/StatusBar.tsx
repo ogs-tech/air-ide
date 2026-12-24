@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Box } from '@mui/material';
 import { Activity, CircleAlert } from 'lucide-react';
 import { Icon } from '../ds/Icon.js';
-import { ContextSwitcher } from './ContextSwitcher.js';
+import { WorkspaceButton } from './WorkspaceButton.js';
 import { DiagnosticsStatus } from './DiagnosticsStatus.js';
 import { GitFooterChip } from './GitFooterChip.js';
 import { useSessions } from '../../hooks/use-sessions.js';
@@ -10,7 +10,7 @@ import { dispatchMenuCommand } from '../../lib/menu-commands.js';
 import { getShellStatus, subscribeShellStatus } from '../../lib/shell-status-store.js';
 
 interface StatusBarProps {
-  /** The switcher's "Todos…": opens the palette on its workspace list. */
+  /** The workspace button: opens the palette on its workspace picker. */
   onOpenWorkspacePicker: () => void;
 }
 
@@ -36,12 +36,12 @@ function buttonProps(onActivate: () => void): {
 }
 
 /**
- * The one global status bar. Left: where you are — the workspace switcher and the git branch (Início is the header's logo button).
+ * The one global status bar. Left: where you are — the workspace button and the git branch (Início is the header's logo button).
  * Right, only what changes what you do next: cursor and save state (only with
  * an editor active), one sessions summary with "precisa de você" first (click →
  * jumps to it), then the diagnostics state (click → summary popover). Which channels
  * are on lives in Configurações; idle sessions are not
- * information and are not counted. Layout controls live in the header; the context switcher lives here.
+ * information and are not counted. Layout controls live in the header; the workspace button lives here.
  * Every item is derived from state that already exists; nothing here detects anything.
  */
 export function StatusBar({ onOpenWorkspacePicker }: StatusBarProps): React.ReactElement {
@@ -70,7 +70,7 @@ export function StatusBar({ onOpenWorkspacePicker }: StatusBarProps): React.Reac
         overflow: 'hidden',
       }}
     >
-      <ContextSwitcher onOpenAllWorkspaces={onOpenWorkspacePicker} />
+      <WorkspaceButton onClick={onOpenWorkspacePicker} />
       <GitFooterChip />
 
       <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1.75 }}>

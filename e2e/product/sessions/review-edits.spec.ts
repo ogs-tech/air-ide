@@ -117,7 +117,7 @@ test.describe('Sessions › reviewing an edit', () => {
     expect((await find(id))?.pendingReviews).toHaveLength(1);
 
     await page().getByTestId('context-switcher').click();
-    await page().getByTestId('context-switcher-recent-acme').click();
+    await page().getByTestId('command-workspace-acme').click();
     await page().getByTestId(`tree-session-${id}-review`).click();
     await expect(reviewTab(review)).toHaveAttribute('data-active', 'true');
     await page().getByTestId('review-tab').getByRole('button', { name: 'Aceitar' }).click();

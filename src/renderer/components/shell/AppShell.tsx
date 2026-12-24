@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Box } from '@mui/material';
 import { TopNav } from './TopNav.js';
 import { StatusBar } from './StatusBar.js';
+import { WorkspaceUndoToast } from './WorkspaceUndoToast.js';
 import { CommandPalette, type PaletteIntent } from './CommandPalette.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { openManualTab } from '../../lib/browser-tabs-store.js';
@@ -106,6 +107,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <CommandPalette key={paletteKey} open={paletteOpen} intent={paletteIntent} onClose={() => setPaletteOpen(false)} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <WorkspaceUndoToast />
     </Box>
   );
 }

@@ -44,12 +44,40 @@ const entry = (conversationId: string, endedAt = '2026-09-10T10:05:00.000Z'): Se
   ({ harness: 'claude', conversationId, title: `title ${conversationId}`, endedAt }) as SessionHistoryEntry;
 
 describe('buildSessionRows', () => {
+  const build = (over: Partial<Parameters<typeof buildSessionRows>[0]>): string[] =>
+    buildSessionRows({ pending: new Set(), live: [], external: [], history: [], ...over }).map((r) => r.key);
+  const untitled = (sessionId: string, status: 'running' | 'exited'): SessionSnapshot => ({
+    ...app(sessionId, 'idle', 1),
+    label: 'Untitled',
+    status,
+  });
+
+  it('leaves out an idle external session nobody has titled: there is no conversation yet', () => {
+    expect(build({ external: [outside('claude-proc:1', { precision: 'estimated' })] })).toEqual([]);
+  });
+
+  it.each([
+    ['working', { activity: 'working' as const }],
+    ['asking', { activity: 'needs-input' as const }],
+    ['titled', { title: 'fix the build' }],
+  ])('keeps an external session that is %s', (_why, over) => {
+    expect(build({ external: [outside('y', over)] })).toEqual(['external:y']);
+  });
+
+  it('leaves out an ended session that never had a conversation, but not a running one', () => {
+    expect(build({ live: [untitled('gone', 'exited'), untitled('new', 'running')] })).toEqual(['new']);
+  });
+
+  it('keeps an ended untitled session that has a transcript', () => {
+    expect(build({ live: [untitled('a', 'exited')], history: [entry('conv-a')] })).toEqual(['a']);
+  });
+
   it('sorts external and app sessions together by state', () => {
     const rows = buildSessionRows({
       pending: new Set(),
       live: [app('a', 'idle', 200), app('b', 'working', 50)],
       external: [
-        outside('y', { lastEventAt: 100 }),
+        outside('y', { lastEventAt: 100, title: 'infra work' }),
         outside('x', { activity: 'needs-input', activitySince: 10 }),
       ],
       history: [entry('old')],

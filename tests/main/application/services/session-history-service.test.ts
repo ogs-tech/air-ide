@@ -102,6 +102,20 @@ const ALL = { kind: 'all' } as const;
 const ACME = { kind: 'workspace', workspaceId: 'acme' } as const;
 
 describe('SessionHistoryService', () => {
+  it('leaves out a transcript with neither a title nor a model: the CLI was opened and closed without a prompt', async () => {
+    const empty = transcript({ id: 'empty', title: null });
+    empty.usage.models = [];
+    empty.usage.reportedCostUsd = null;
+    const prompted = transcript({ id: 'prompted', title: 'fix the build' });
+    prompted.usage.models = [];
+    const { service } = setup([empty, prompted, transcript({ id: 'untitled', title: null })]);
+
+    const page = await service.list({ scope: ALL });
+    expect(page.entries.map((e) => e.conversationId).sort()).toEqual(['prompted', 'untitled']);
+    expect(page.total).toBe(2);
+    expect((await service.stats({ scope: ALL })).sessionCount).toBe(2);
+  });
+
   describe('scope', () => {
     it('keeps only conversations that ran in the workspace, or anywhere below it', async () => {
       const { service } = setup([

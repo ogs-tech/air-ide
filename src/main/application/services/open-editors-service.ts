@@ -4,7 +4,7 @@ import type { WritableFileSystemPort } from '../ports/writable-filesystem-port.j
 
 export const OPEN_EDITORS_FILE = 'open-editors.json';
 
-const AREAS: ReadonlySet<string> = new Set(['workspaces', 'starter-pack', 'marketplaces', 'diagnostico']);
+const AREAS: ReadonlySet<string> = new Set(['starter-pack', 'marketplaces', 'diagnostico']);
 const ENTITY_KINDS: ReadonlySet<string> = new Set(['skill', 'agent', 'instruction']);
 const ANCHOR_KINDS: ReadonlySet<string> = new Set(['entity', 'personal', 'workspace']);
 const DIFF_SOURCE_KINDS: ReadonlySet<string> = new Set(['worktree', 'index', 'commit']);
@@ -53,7 +53,7 @@ function parseTab(raw: unknown): PersistedTab | null {
       return isNonEmptyString(raw['page']) ? { id, kind: 'config', page: raw['page'] } : null;
     case 'area':
       return typeof raw['area'] === 'string' && AREAS.has(raw['area'])
-        ? { id, kind: 'area', area: raw['area'] as 'workspaces' | 'starter-pack' | 'marketplaces' | 'diagnostico' }
+        ? { id, kind: 'area', area: raw['area'] as 'starter-pack' | 'marketplaces' | 'diagnostico' }
         : null;
     default:
       return null;
@@ -100,7 +100,10 @@ export class OpenEditorsService {
 
   async save(raw: unknown): Promise<void> {
     const state = parseState(raw);
-    await this.fs.mkdir(path.dirname(this.filePath), { recursive: true });
+    const dataDir = path.dirname(this.filePath);
+    // A recursive mkdir would bring back a workspace folder that was moved or deleted.
+    if (!(await this.fs.pathExists(path.dirname(dataDir)))) return;
+    await this.fs.mkdir(dataDir, { recursive: true });
     await this.fs.writeFile(this.filePath, JSON.stringify(state, null, 2));
   }
 }

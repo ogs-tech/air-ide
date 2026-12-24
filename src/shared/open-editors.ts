@@ -19,7 +19,7 @@ export type PersistedTab =
   | { id: string; kind: 'part'; partId: string }
   | { id: string; kind: 'history' }
   | { id: string; kind: 'config'; page: string }
-  | { id: string; kind: 'area'; area: 'workspaces' | 'starter-pack' | 'marketplaces' | 'diagnostico' };
+  | { id: string; kind: 'area'; area: 'starter-pack' | 'marketplaces' | 'diagnostico' };
 
 export interface OpenEditorsState {
   tabs: PersistedTab[];

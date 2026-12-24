@@ -101,7 +101,7 @@ test.describe('Sessions › skills of the app', () => {
     expect((await find(session.sessionId))?.status).toBe('running');
 
     await page().getByTestId('context-switcher').click();
-    await page().getByTestId('context-switcher-recent-acme').click();
+    await page().getByTestId('command-workspace-acme').click();
     await showGit();
     await page().getByTestId('git-commit-open').click();
     await expect(message()).toHaveValue('Update notes');

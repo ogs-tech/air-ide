@@ -49,7 +49,7 @@ const switchTo = async (workspaceId: 'acme' | 'beta'): Promise<void> => {
   const switcher = page().getByTestId('context-switcher');
   if ((await switcher.textContent())?.includes(name)) return;
   await switcher.click();
-  await page().getByTestId(`context-switcher-recent-${workspaceId}`).click();
+  await page().getByTestId(`command-workspace-${workspaceId}`).click();
   await expect(switcher).toContainText(name);
 };
 

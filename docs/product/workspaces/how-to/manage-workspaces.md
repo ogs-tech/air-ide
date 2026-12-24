@@ -1,6 +1,6 @@
 ---
 title: Manage workspaces
-description: Open a folder as a workspace, switch between workspaces and Início, and remove a workspace.
+description: Open a folder as a workspace, switch between workspaces and Início, and rename, fix or remove one.
 ---
 
 # Manage workspaces
@@ -15,16 +15,17 @@ Git, launch configurations, the file tree — is available. Background:
 
 ## Open a folder as a workspace
 
-Any of these opens the native folder picker:
+The action is always named **Abrir pasta…**, and opens the native folder picker:
 
-- **Início** → **Abrir pasta…** on the **Recentes** card.
-- The workspace switcher in the status bar (the `📁 name ▾` button, **Abrir workspace** at Início) → **Criar workspace…**.
-- **⌘O**, or **Abrir pasta…** in the command palette (**⌘K**).
+- **⌘O**, anywhere.
+- The workspace button in the status bar (`📁 name`, **Abrir workspace** at Início) → **Abrir pasta…**.
+- The command palette (**⌘K**), or the ＋ beside **Workspaces** on Início.
 
 ![The Abrir pasta… button on Início](../../../assets/screenshots/getting-started/02-open-folder.png)
 
 The workspace is named after the folder, `<folder>/.air-ide/` is created, and the app switches to
-it. You cannot open your home folder as a workspace — that is what Início is for.
+it. A folder that already belongs to a workspace opens that workspace. You cannot open your home
+folder as a workspace — that is what Início is for.
 
 ![A workspace just opened: file tree with Git status, workspace overview, customizations](../../../assets/screenshots/getting-started/03-workspace-opened.png)
 
@@ -32,29 +33,50 @@ it. You cannot open your home folder as a workspace — that is what Início is 
 
 To go back to Início (the Global context), click the logo button at the left of the header.
 
-To change workspace, click the switcher in the status bar:
+To change workspace, click the workspace button in the status bar. It lists the other workspaces, most
+recently opened first; type to filter. **Ir para workspace…** in **⌘K** shows the same list.
 
-- **Recentes** — the workspaces you opened last.
-- **Todos os workspaces** — every registered workspace.
-
-![The context switcher menu](../../../assets/screenshots/manage-workspaces/01-switcher.png)
+On **Início**, the left panel lists every workspace, with search. Click a row to open it, or use its **⋯**
+(also on right-click): **Abrir**, **Gerenciar**, **Revelar no Finder**.
 
 Sessions of the outgoing workspace keep running in the background; terminals, launched processes and
 embedded browser tabs of the outgoing workspace are closed. If a tab has unsaved changes you are asked
 before they are discarded. Symlinks already written to `~/.claude/` and `~/.cursor/` are **not**
 re-pointed — see [Adapter targets → Known issues](../../../technical/channels/reference/adapter-targets.md#known-issues).
 
-On **Início**, the **Workspaces** area in the left panel lists every workspace with its path; click a row
-to switch to it.
+## Manage a workspace
 
-## Remove a workspace
+Each workspace has a management tab, holding its name, its folders and its removal. Open it with
+**Gerenciar “name”** under the workspace list in the status bar, or with **Gerenciar** on a row of Início.
+The tab is not restored after a restart.
 
-With the workspace open, open the context switcher → **Remover este workspace…**. The app returns to
-Início first, then removes it.
+### Rename it at any time
 
-Removal only drops the workspace from `workspaces.json`: its `<folder>/.air-ide/` dir, its entities
-and any symlinks they produced stay on disk. Delete the dir by hand if you want it gone. Your folder and
-its files are never touched.
+Edit **Nome** and press Enter, or leave the field. Esc puts the old name back, and an empty name is not saved.
+Only the name shown in the app changes; the folder on disk keeps its own.
+
+### Manage a closed workspace
+
+**Gerenciar** on Início does not open the workspace: you can rename it, change its folders or remove it from
+where you are.
+
+### Remove and undo
+
+**Remover** drops the workspace from the app's list. Its folders, their `.air-ide/` dirs, the entities in them
+and any symlinks stay on disk.
+
+Removing a workspace or a folder, and adding or locating a folder, end that workspace's sessions (and its
+terminals, when it is open). If something is running, the row asks first and says how much would end; that
+cannot be undone. If nothing is running, a removal happens at once and the toast offers **Desfazer** for a few
+seconds, which puts back the same workspace — name, folders and their order. The offer goes away if a session
+or terminal starts there.
+
+### Locate a moved folder
+
+A workspace with a folder that is no longer on disk does not open: its management tab does, with that folder
+marked **não encontrada**, and nothing is recreated. **Localizar…** points that position at the folder's new
+place, keeping the workspace's name and order. With several folders you can also remove the missing one.
+If the workspace open last has a missing folder, the app starts at Início with its tab open.
 
 ## See what a workspace inherits
 

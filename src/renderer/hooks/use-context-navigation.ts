@@ -1,8 +1,8 @@
 import { callIpc } from '../lib/ipc.js';
 import { confirmDiscardUnsavedTabs } from '../lib/workspace-tabs-guard.js';
 import { focusOverview } from '../lib/workspace-shell-store.js';
-import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace } from './use-workspaces.js';
-import type { Workspace } from '../../shared/workspace.js';
+import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace, openManageIfMissingNow } from './use-workspaces.js';
+import { workspaceFolders, type Workspace } from '../../shared/workspace.js';
 
 /**
  * The most recently opened workspaces, newest first — what the context
@@ -56,6 +56,8 @@ export function useContextNavigation(): ContextNavigation {
       focusOverview();
       return;
     }
+    // Before the guard, which empties the tabs.
+    if (await openManageIfMissingNow((w) => w.id === id)) return;
     if (!(await confirmDiscardUnsavedTabs())) return;
     await switchMutation.mutateAsync(id);
   };
@@ -63,6 +65,8 @@ export function useContextNavigation(): ContextNavigation {
   const openFolder = async (): Promise<Workspace | null> => {
     const picked = await callIpc<{ canceled: boolean; path?: string }>('dialog.selectFolder', {});
     if (picked.canceled || !picked.path) return null;
+    const path = picked.path;
+    if (await openManageIfMissingNow((w) => workspaceFolders(w).includes(path))) return null;
     if (!(await confirmDiscardUnsavedTabs())) return null;
     return openMutation.mutateAsync(picked.path);
   };

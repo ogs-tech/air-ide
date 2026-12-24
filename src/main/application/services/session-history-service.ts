@@ -144,6 +144,8 @@ export class SessionHistoryService {
     const rows: HistoryRow[] = [];
     for (let i = 0; i < refs.length; i += 1) {
       const entry = entries[i]!;
+      // Neither a prompt nor a reply: the CLI was opened and closed, and there is no conversation to list.
+      if (entry.title === null && entry.model === null) continue;
       if (matches(entry, filters)) rows.push({ ref: refs[i]!, entry });
     }
 

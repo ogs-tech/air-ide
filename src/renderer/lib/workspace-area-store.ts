@@ -1,4 +1,5 @@
 import type { Area } from '../components/shell/nav.js';
+import type { WorkspaceListing } from '../../shared/workspace.js';
 
 // Module-scoped, not a React Context — same rationale as
 // `workspace-tabs-guard.ts`: the TopNav sync pill sits ABOVE WorkspaceScreen
@@ -52,4 +53,27 @@ export function registerMcpOpener(next: ((server: { id: string; name: string }) 
 /** Opens (or focuses) the server's Workbench tab — one per server. A no-op if WorkspaceScreen isn't mounted. */
 export function openMcpPage(server: { id: string; name: string }): void {
   mcpOpener?.(server);
+}
+
+// A workspace's management tab: asked for from the footer, the lists and any switch that cannot happen.
+let manageOpener: ((id: string) => void) | null = null;
+
+/** Called by `WorkspaceScreen` while mounted; pass `null` on unmount. */
+export function registerWorkspaceManageOpener(next: ((id: string) => void) | null): void {
+  manageOpener = next;
+}
+
+/** Opens (or focuses) the workspace's management tab — one per workspace. A no-op if WorkspaceScreen isn't mounted. */
+export function openWorkspaceManage(id: string): void {
+  manageOpener?.(id);
+}
+
+/**
+ * A workspace with a missing folder does not open: its management tab does.
+ * Asked before anything is torn down; returns whether that was the case.
+ */
+export function openManageIfMissing(workspace: WorkspaceListing | undefined): boolean {
+  if (!workspace?.missingFolders?.length) return false;
+  openWorkspaceManage(workspace.id);
+  return true;
 }

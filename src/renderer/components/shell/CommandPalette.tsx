@@ -2,14 +2,16 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ButtonBase, Dialog, List, ListItemButton, ListItemIcon, ListItemText, Stack, TextField, Typography } from '@mui/material';
 import type { PaperProps } from '@mui/material';
-import { Bot, File, Folder, Globe, FolderOpen, LayoutGrid, Sparkles, type LucideIcon } from 'lucide-react';
+import { Bot, File, Folder, FolderCog, Globe, FolderOpen, LayoutGrid, Sparkles, type LucideIcon } from 'lucide-react';
 import { Box } from '@mui/material';
 import { Icon } from '../ds/Icon.js';
 import { StateGlyph } from '../SessionStateMark.js';
 import { Toast, type ToastMessage } from '../Toast.js';
 import { NAV_AREAS, type Area } from './nav.js';
 import { useAreaNavigation } from '../../hooks/use-area-navigation.js';
-import { useContextNavigation } from '../../hooks/use-context-navigation.js';
+import { recentWorkspaces, useContextNavigation } from '../../hooks/use-context-navigation.js';
+import { openWorkspaceManage } from '../../lib/workspace-area-store.js';
+import { relativeTime } from '../../lib/relative-time.js';
 import { useCustomizationList } from '../../hooks/use-customization-list.js';
 import { useRunChannels } from '../../hooks/use-run-channels.js';
 import { useSessions } from '../../hooks/use-sessions.js';
@@ -35,7 +37,7 @@ import { useActiveWorkspace } from '../../hooks/use-workspaces.js';
  * plus a "Perguntar à IA" row. `files` is ⌘P. `command-mode` is ⇧⌘P (a `>`
  * already typed) and `line` is ⌘G (a `:` already typed) — in the last three,
  * deleting the prefix falls back to the file list. `workspaces` opens straight
- * on "Ir para workspace…" (the TopNav switcher's "Todos…").
+ * on the workspace picker (the status bar's button, and "Ir para workspace…").
  */
 export type PaletteIntent = 'commands' | 'files' | 'command-mode' | 'line' | 'workspaces';
 
@@ -56,6 +58,7 @@ interface Command {
   label: string;
   glyph: LucideIcon;
   shortcut?: string;
+  secondary?: string | undefined;
   /** Keeps the palette open — for a command that opens a nested list. */
   keepOpen?: boolean;
   run: () => void | Promise<unknown>;
@@ -70,13 +73,13 @@ interface PaletteItem {
   label: React.ReactNode;
   secondary?: string | undefined;
   meta?: string | undefined;
-  /** The "Perguntar à IA" row — set apart from the section above it. */
-  ai?: boolean;
+  /** A rule above the row, setting it apart from the ones before it. */
+  separated?: boolean;
   keepOpen?: boolean;
   run: () => void | Promise<unknown>;
 }
 
-/** 'root' = the search; 'workspaces' = "Ir para workspace…"'s own list. */
+/** 'root' = the search; 'workspaces' = the workspace picker. */
 type PaletteMode = 'root' | 'workspaces';
 
 function errorMessage(err: unknown): string {
@@ -120,17 +123,36 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
     staleTime: 10_000,
   });
 
+  const openFolderCommand = useMemo<Command>(
+    () => ({ id: 'open-folder', label: 'Abrir pasta…', glyph: FolderOpen, shortcut: '⌘O', run: openFolder }),
+    [openFolder],
+  );
+  // The picker's two actions stay whatever is typed.
+  const pickerActions = useMemo<Command[]>(
+    () => [
+      openFolderCommand,
+      ...(activeWorkspace
+        ? [{ id: 'manage-workspace', label: `Gerenciar “${activeWorkspace.name}”`, glyph: FolderCog, run: () => openWorkspaceManage(activeWorkspace.id) }]
+        : []),
+    ],
+    [openFolderCommand, activeWorkspace],
+  );
+
   const commands = useMemo<Command[]>(() => {
     if (mode === 'workspaces') {
-      return [...(workspaces ?? [])]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((w) => ({ id: `workspace-${w.id}`, label: w.name, glyph: Folder, run: () => switchTo(w.id) }));
+      return recentWorkspaces(workspaces ?? [], activeWorkspace?.id ?? null, Infinity).map((w) => ({
+        id: `workspace-${w.id}`,
+        label: w.name,
+        glyph: Folder,
+        secondary: w.lastOpenedAt ? relativeTime(w.lastOpenedAt) : undefined,
+        run: () => switchTo(w.id),
+      }));
     }
     const go = (area: Area) => () => navigate(area);
     return [
       { id: 'overview', label: 'Visão geral', glyph: LayoutGrid, shortcut: '⌘0', run: focusOverview },
       { id: 'new-browser', label: 'Novo navegador', glyph: Globe, run: () => openManualTab() },
-      { id: 'open-folder', label: 'Abrir pasta…', glyph: FolderOpen, shortcut: '⌘O', run: openFolder },
+      openFolderCommand,
       {
         id: 'open-external-file',
         label: 'Abrir arquivo…',
@@ -158,7 +180,7 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
         run: go(a.area),
       })),
     ];
-  }, [mode, workspaces, navigate, switchTo, openFolder]);
+  }, [mode, workspaces, activeWorkspace, navigate, switchTo, openFolderCommand]);
 
   const commandTerm = (mode === 'workspaces' ? query : parsed.term).trim().toLowerCase();
   const filteredCommands = useMemo(() => commands.filter((c) => c.label.toLowerCase().includes(commandTerm)), [commands, commandTerm]);
@@ -198,7 +220,17 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
 
   const items = useMemo<PaletteItem[]>(() => {
     if (mode === 'workspaces') {
-      return filteredCommands.map((c) => ({ key: c.id, testId: `command-${c.id}`, group: '', icon: <Icon glyph={c.glyph} size={16} />, label: c.label, run: c.run }));
+      return [...filteredCommands, ...pickerActions].map((c) => ({
+        key: c.id,
+        testId: `command-${c.id}`,
+        group: '',
+        separated: c === pickerActions[0],
+        icon: <Icon glyph={c.glyph} size={16} />,
+        label: c.label,
+        secondary: c.secondary,
+        meta: c.shortcut,
+        run: c.run,
+      }));
     }
     if (parsed.mode === 'line') return [];
 
@@ -262,10 +294,10 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
     }
 
     if (showAll && term !== '') {
-      out.push({ key: 'ask-ai', testId: 'palette-ask-ai', group: '', ai: true, icon: <Icon glyph={Sparkles} size={16} />, label: `Perguntar ao ${aiName}: “${term}”`, meta: '⌘↵', run: () => startSessionFromPalette({ prompt: term, channel: aiChannel }) });
+      out.push({ key: 'ask-ai', testId: 'palette-ask-ai', group: '', separated: true, icon: <Icon glyph={Sparkles} size={16} />, label: `Perguntar ao ${aiName}: “${term}”`, meta: '⌘↵', run: () => startSessionFromPalette({ prompt: term, channel: aiChannel }) });
     }
     return out;
-  }, [mode, parsed.mode, term, sessions, skills, agents, fileResults, filteredCommands, activeWorkspace, aiName, aiChannel]);
+  }, [mode, parsed.mode, term, sessions, skills, agents, fileResults, filteredCommands, pickerActions, activeWorkspace, aiName, aiChannel]);
 
   const current = Math.min(selected, Math.max(items.length - 1, 0));
   const noWorkspaceForFiles = mode === 'root' && parsed.mode === 'files' && activeWorkspace == null;
@@ -377,7 +409,7 @@ export function CommandPalette({ open, onClose, intent = 'commands' }: CommandPa
           {items.map((item, index) => {
             const header = item.group !== '' && item.group !== items[index - 1]?.group ? item.group : null;
             return (
-              <Box key={item.key} sx={item.ai ? { mt: 0.5, pt: 0.5, borderTop: 1, borderColor: 'divider' } : undefined}>
+              <Box key={item.key} sx={item.separated ? { mt: 0.5, pt: 0.5, borderTop: 1, borderColor: 'divider' } : undefined}>
                 {header !== null && (
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1, pb: 0.25 }}>{header}</Typography>
                 )}

@@ -63,7 +63,7 @@ your sessions and customizations on the right.
 
 You're ready when:
 
-- The context switcher in the status bar shows the folder's name, and the **Visão geral** tab lists **Git**,
+- The workspace button in the status bar shows the folder's name, and the **Visão geral** tab lists **Git**,
   **Sessões** and **Instruction do workspace** cards.
 - **Configurações** (⌘, or the left rail) → **Adapters** shows Claude switched on.
 

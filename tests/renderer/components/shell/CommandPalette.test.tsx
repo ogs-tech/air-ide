@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CommandPalette } from '../../../../src/renderer/components/shell/CommandPalette.js';
-import { registerAreaOpener } from '../../../../src/renderer/lib/workspace-area-store.js';
+import { registerAreaOpener, registerWorkspaceManageOpener } from '../../../../src/renderer/lib/workspace-area-store.js';
+import { relativeTime } from '../../../../src/renderer/lib/relative-time.js';
 import { registerPaletteActions } from '../../../../src/renderer/lib/palette-actions-store.js';
 import { registerWorkspaceShellCommands } from '../../../../src/renderer/lib/workspace-shell-store.js';
 import { mockApi, ok, renderWithShell, type CallSpy } from '../../test-utils.js';
@@ -247,5 +248,58 @@ describe('CommandPalette', () => {
 
       await waitFor(() => expect(screen.getByTestId('palette-context-chip')).toHaveTextContent('Acme · Claude'));
     });
+  });
+});
+
+describe('CommandPalette workspace picker', () => {
+  const ws = (id: string, name: string, lastOpenedAt: string) => ({ id, name, rootPath: `/repos/${name}`, createdAt: '', lastOpenedAt, missingFolders: [] });
+  const list = [ws('w1', 'loja', '2026-01-03T00:00:00.000Z'), ws('w2', 'antigo', '2026-01-01T00:00:00.000Z'), ws('w3', 'novo', '2026-01-02T00:00:00.000Z')];
+  const mock = (active: unknown): void => {
+    call.mockImplementation(async (method: string) => {
+      if (method === 'workspace.list') return ok(list);
+      if (method === 'workspace.getActive') return ok(active);
+      return ok(null);
+    });
+  };
+  const rows = () => screen.queryAllByTestId(/^command-workspace-/).map((row) => row.getAttribute('data-testid'));
+
+  it('lists the other workspaces, most recent first, with when each was opened', async () => {
+    mock(list[0]);
+    renderWithShell(<CommandPalette open intent="workspaces" onClose={noop} />);
+    await waitFor(() => expect(rows()).toEqual(['command-workspace-w3', 'command-workspace-w2']));
+    expect(screen.getByTestId('command-workspace-w3')).toHaveTextContent(relativeTime('2026-01-02T00:00:00.000Z'));
+  });
+
+  it('keeps its two actions under a query that matches nothing', async () => {
+    mock(list[0]);
+    const manage = vi.fn();
+    registerWorkspaceManageOpener(manage);
+    renderWithShell(<CommandPalette open intent="workspaces" onClose={noop} />);
+    await screen.findByTestId('command-manage-workspace');
+    await userEvent.type(screen.getByTestId('command-palette-input'), 'zzzz');
+    expect(rows()).toEqual([]);
+    expect(screen.getByTestId('command-open-folder')).toHaveTextContent('Abrir pasta…⌘O');
+    expect(screen.getByTestId('command-manage-workspace')).toHaveTextContent('Gerenciar “loja”');
+    await userEvent.click(screen.getByTestId('command-manage-workspace'));
+    expect(manage).toHaveBeenCalledWith('w1');
+    registerWorkspaceManageOpener(null);
+  });
+
+  it('has nothing to manage at Início', async () => {
+    mock(null);
+    renderWithShell(<CommandPalette open intent="workspaces" onClose={noop} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.getByTestId('command-open-folder')).toBeInTheDocument();
+    expect(screen.queryByTestId('command-manage-workspace')).not.toBeInTheDocument();
+  });
+
+  it('is the same list reached through "Ir para workspace…"', async () => {
+    mock(list[0]);
+    renderWithShell(<CommandPalette open onClose={noop} />);
+    await waitFor(() => expect(call).toHaveBeenCalledWith('workspace.list', {}));
+    await userEvent.click(screen.getByTestId('command-go-to-workspace'));
+    await waitFor(() => expect(rows()).toEqual(['command-workspace-w3', 'command-workspace-w2']));
+    expect(screen.getByTestId('command-open-folder')).toBeInTheDocument();
+    expect(screen.getByTestId('command-manage-workspace')).toBeInTheDocument();
   });
 });

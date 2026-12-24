@@ -44,6 +44,13 @@ test.afterAll(async () => {
   await session?.close();
 });
 
+/** A first prompt, which is what gives a session a conversation: without one, ending it leaves no row. */
+const converse = async (id: string, prompt: string): Promise<void> => {
+  await type(id, prompt);
+  await expect(session.page.getByTestId(`tree-session-${id}`)).toContainText(prompt);
+  await expect.poll(async () => (await find(id))?.activity).toBe('idle');
+};
+
 /** Starts a session with the panel's + button and returns the one it created. */
 const startFromUi = async (): Promise<SnapshotDto> => {
   const before = (await list()).map((s) => s.sessionId);
@@ -91,6 +98,7 @@ test.describe('Sessions › session list', () => {
   test('Encerrar stops the session and leaves a row that can only be deleted', async () => {
     const { page } = session;
     const created = await startFromUi();
+    await converse(created.sessionId, 'Add a health check route');
 
     await rowAction(page, created.sessionId, 'stop');
     await expect.poll(async () => (await find(created.sessionId))?.status).toBe('exited');
@@ -106,6 +114,7 @@ test.describe('Sessions › session list', () => {
 
     await test.step('undo within the window keeps the session', async () => {
       const created = await startFromUi();
+      await converse(created.sessionId, 'Document the port setting');
       await call('session.kill', { sessionId: created.sessionId });
       await rowAction(page, created.sessionId, 'remove');
       await expect(page.getByTestId(`tree-session-${created.sessionId}`)).toHaveCount(0);
@@ -117,6 +126,7 @@ test.describe('Sessions › session list', () => {
 
     await test.step('without undo it is forgotten once the window closes', async () => {
       const created = await startFromUi();
+      await converse(created.sessionId, 'Rename the routes module');
       await call('session.kill', { sessionId: created.sessionId });
       await rowAction(page, created.sessionId, 'remove');
       await expect(page.getByTestId(`tree-session-${created.sessionId}`)).toHaveCount(0);

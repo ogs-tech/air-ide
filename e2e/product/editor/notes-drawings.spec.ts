@@ -190,7 +190,7 @@ test.describe('Desenhos em notas', () => {
     await expect(page.locator('.excalidraw canvas.interactive:visible')).toBeVisible();
     await drawRectangle(page, 2);
     await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-recent-acme').click();
+    await page.getByTestId('command-workspace-acme').click();
     await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
     await expect(page.getByTestId('unsaved-dialog')).toHaveCount(0);
 

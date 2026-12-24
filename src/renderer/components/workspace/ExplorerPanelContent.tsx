@@ -36,8 +36,6 @@ interface ExplorerPanelContentProps {
   toolbarActions?: React.ReactNode;
   /** Início only: the rail's destinations — Workspaces, Starter Pack, Marketplaces, Diagnóstico. */
   homeRailItems: readonly RailItem[];
-  /** Início only: "Ver todos (n)…" in the workspaces list. */
-  onOpenWorkspaces: () => void;
   onSelectFile: (relPath: string) => void;
   onOpenAsWorkspace: (absolutePath: string) => void;
   onPreviewFile: (relPath: string) => void;
@@ -80,7 +78,7 @@ interface ExplorerPanelContentProps {
  * section header says what you see, the body is the content. Início's rail
  * holds the app's destinations over the workspaces list; a workspace's rail
  * is Arquivos · Git · Terminais, over one or several folders. The context
- * itself (name, path, switch, remove) lives in the TopNav's switcher.
+ * itself is switched from the status bar and managed in its own tab.
  */
 export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.ReactElement {
   const { data: workspaces } = useWorkspaces();
@@ -133,7 +131,7 @@ export function ExplorerPanelContent(props: ExplorerPanelContentProps): React.Re
         ) : view === 'notes' ? (
           <NotesPanel onOpenNote={props.onOpenNote} onOpenDrawing={props.onOpenDrawing} onRenamed={props.onNoteRenamed} />
         ) : (
-          <WorkspacesList onOpenWorkspaces={props.onOpenWorkspaces} />
+          <WorkspacesList />
         )}
       </ExplorerFrame>
     );

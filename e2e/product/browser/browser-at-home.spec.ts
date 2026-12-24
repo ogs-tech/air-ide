@@ -55,7 +55,7 @@ test.describe('Browser › at Início', () => {
       await page.getByTestId(item).click();
     };
 
-    await switchTo('context-switcher-recent-acme');
+    await switchTo('command-workspace-acme');
     await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
     expect(await call<Array<{ tabId: string }>>('browser.list')).toHaveLength(1);
     await showBrowserList();

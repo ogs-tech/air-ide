@@ -25,9 +25,10 @@ const setup = () => {
   const registry = new InMemoryWorkspaceRegistry();
   const clock = new FixedClock(new Date('2026-08-22T10:00:00.000Z'));
   const bootstrap = { create: vi.fn().mockResolvedValue(undefined) };
-  const directories: DirectoryResolver = { realDirectory: async (path) => DIRECTORIES[path] ?? null };
+  const dirs = { ...DIRECTORIES };
+  const directories: DirectoryResolver = { realDirectory: async (path) => dirs[path] ?? null };
   const service = new WorkspaceService(registry, clock, bootstrap, '/home/u', directories);
-  return { service, registry, bootstrap, clock };
+  return { service, registry, bootstrap, clock, dirs };
 };
 
 describe('WorkspaceService', () => {
@@ -263,6 +264,120 @@ describe('WorkspaceService', () => {
       const ws = await service.open('/repos/acme');
       expect((await service.rename(ws.id, '  Platform ')).name).toBe('Platform');
       await expect(service.rename(ws.id, '   ')).rejects.toMatchObject({ kind: 'validation' });
+    });
+  });
+
+  describe('missing folders', () => {
+    it('reports missing folders in the listing', async () => {
+      const { service, dirs } = setup();
+      const ws = await service.open('/repos/acme');
+      await service.addFolder(ws.id, '/repos/bravo');
+      delete dirs['/repos/bravo'];
+      expect((await service.listWithMissing())[0]?.missingFolders).toEqual(['/repos/bravo']);
+    });
+
+    it.each(['switchTo', 'open'] as const)('%s refuses a workspace with a missing folder and touches nothing', async (how) => {
+      const { service, dirs, bootstrap, registry } = setup();
+      const ws = await service.open('/repos/acme');
+      await service.addFolder(ws.id, '/repos/bravo');
+      await service.goHome();
+      delete dirs['/repos/bravo'];
+      bootstrap.create.mockClear();
+      const before = await registry.load();
+      const attempt = how === 'switchTo' ? service.switchTo(ws.id) : service.open('/repos/acme');
+      await expect(attempt).rejects.toMatchObject({
+        kind: 'validation',
+        details: { reason: 'folder-missing', workspaceId: ws.id, missing: ['/repos/bravo'] },
+      });
+      expect(bootstrap.create).not.toHaveBeenCalled();
+      expect(await registry.load()).toEqual(before);
+    });
+  });
+
+  describe('relocateFolder', () => {
+    it('relocates a folder in place, keeping id, name and order', async () => {
+      const { service, dirs, bootstrap } = setup();
+      const ws = await service.open('/repos/acme');
+      await service.addFolder(ws.id, '/repos/bravo');
+      delete dirs['/repos/acme'];
+      const next = await service.relocateFolder(ws.id, '/repos/acme', '/repos/charlie');
+      expect(next).toMatchObject({ id: ws.id, name: ws.name, rootPath: '/repos/charlie', extraFolders: ['/repos/bravo'] });
+      expect(bootstrap.create).toHaveBeenCalledWith('/repos/charlie/.air-ide');
+      expect(await service.list()).toEqual([next]);
+    });
+
+    it.each([
+      ['/repos/nope', 'not-a-directory'],
+      ['/home/u', 'home-dir'],
+      ['/repos/charlie', 'folder-in-other-workspace'],
+      ['/repos/bravo', 'already-in-workspace'],
+    ])('refuses to point a folder at %s (%s)', async (to, reason) => {
+      const { service } = setup();
+      await service.create({ name: 'other', rootPath: '/repos/charlie' });
+      const ws = await service.open('/repos/acme');
+      await service.addFolder(ws.id, '/repos/bravo');
+      await expect(service.relocateFolder(ws.id, '/repos/acme', to)).rejects.toMatchObject({
+        kind: 'validation',
+        details: expect.objectContaining({ reason }),
+      });
+    });
+
+    it('rejects a folder the workspace does not hold', async () => {
+      const { service } = setup();
+      const ws = await service.open('/repos/acme');
+      await expect(service.relocateFolder(ws.id, '/repos/bravo', '/repos/charlie')).rejects.toMatchObject({ kind: 'not_found' });
+    });
+  });
+
+  describe('restore', () => {
+    it('restores a removed workspace exactly', async () => {
+      const { service } = setup();
+      const ws = await service.open('/repos/acme');
+      const before = await service.addFolder(ws.id, '/repos/bravo');
+      await service.delete(ws.id);
+      await service.restore(before);
+      expect(await service.list()).toEqual([before]);
+      expect(await service.getActive()).toBeNull();
+    });
+
+    it('puts the folder order back on an existing workspace', async () => {
+      const { service } = setup();
+      const ws = await service.open('/repos/acme');
+      const before = await service.addFolder(ws.id, '/repos/bravo');
+      await service.removeFolder(ws.id, '/repos/acme');
+      await service.restore(before);
+      expect((await service.get(ws.id)).rootPath).toBe('/repos/acme');
+      expect(await service.list()).toEqual([before]);
+    });
+
+    it('refuses a folder another workspace took meanwhile, leaving the registry as it was', async () => {
+      const { service, registry } = setup();
+      const before = await service.create({ name: 'Acme', rootPath: '/repos/acme' });
+      await service.delete(before.id);
+      await service.create({ name: 'Other', rootPath: '/repos/acme' });
+      const saved = await registry.load();
+      await expect(service.restore(before)).rejects.toMatchObject({
+        details: expect.objectContaining({ reason: 'folder-in-other-workspace' }),
+      });
+      expect(await registry.load()).toEqual(saved);
+    });
+
+    it('rejects the home folder', async () => {
+      const { service } = setup();
+      await expect(
+        service.restore({ id: 'x', name: 'Home', rootPath: '/home/u', createdAt: '' }),
+      ).rejects.toMatchObject({ details: expect.objectContaining({ reason: 'home-dir' }) });
+    });
+
+    it('keeps a record whose folder is missing, recreating nothing', async () => {
+      const { service, dirs, bootstrap } = setup();
+      const before = await service.create({ name: 'Acme', rootPath: '/repos/acme' });
+      await service.delete(before.id);
+      delete dirs['/repos/acme'];
+      bootstrap.create.mockClear();
+      await service.restore(before);
+      expect(await service.list()).toEqual([before]);
+      expect(bootstrap.create).not.toHaveBeenCalled();
     });
   });
 });

@@ -87,11 +87,14 @@ export function buildSessionRows({
   /** CLI titles for conversations `history` does not cover (another scope's running sessions). */
   titles?: ReadonlyMap<string, string>;
 }): SessionListRow[] {
-  const running = external.filter((s) => !s.closed);
-  const outside = new Set(running.map((s) => s.id));
   const byConversation = new Map(history.map((entry) => [entry.conversationId, entry]));
   const titleOf = (conversationId: string): string | undefined =>
     byConversation.get(conversationId)?.title ?? titles?.get(conversationId);
+  // Idle and never titled is a process, not a conversation yet; one that is working or asking has had a prompt.
+  const running = external.filter(
+    (s) => !s.closed && (externalStateOf(s) !== 'idle' || (s.title ?? titleOf(s.id)) !== undefined),
+  );
+  const outside = new Set(running.map((s) => s.id));
 
   const rows: SessionListRow[] = [];
   const claimed = new Set<string>(outside);
@@ -100,10 +103,13 @@ export function buildSessionRows({
     const entry = outside.has(session.conversationId) ? null : (byConversation.get(session.conversationId) ?? null);
     if (entry) claimed.add(session.conversationId);
     const state = rowStateOf(session);
+    const label = liveLabelOf(session, titleOf(session.conversationId));
+    // Ended before it ever had a conversation: nothing to go back to.
+    if (state === 'exited' && !entry && label === UNTITLED_LABEL) continue;
     rows.push({
       key: session.sessionId,
       testId: `tree-session-${session.sessionId}`,
-      label: liveLabelOf(session, titleOf(session.conversationId)),
+      label,
       harness: session.harness ?? entry?.harness ?? 'claude',
       state,
       live: session,

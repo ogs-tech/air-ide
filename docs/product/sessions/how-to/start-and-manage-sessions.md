@@ -36,6 +36,7 @@ that names the scope ("Fechadas em acme-api", "Fechadas no Início"). Every sess
 wherever you are: one that belongs to another workspace (or to Início) carries that scope's name after its
 title, and clicking it opens its tab where you are, without switching scope. Closed sessions are listed only
 under their own scope: the workspace's, or at Início those that ran in your home folder. The footer at Início
+A session closed before it ever had a conversation is not listed. The footer at Início
 totals every conversation on the machine, which is what **Ver as N sessões** opens. Running sessions are also
 summarized on the **Visão geral** tab.
 

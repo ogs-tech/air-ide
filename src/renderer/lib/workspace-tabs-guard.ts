@@ -8,11 +8,16 @@
 //
 // The guard is async: it may ask the user (Salvar / Não salvar / Cancelar) and
 // save before resolving, so every caller awaits it.
-let guard: (() => Promise<boolean>) | null = null;
+export interface LeaveOptions {
+  /** The caller already asked about the running terminals. */
+  terminalsConfirmed?: boolean;
+}
+
+let guard: ((options?: LeaveOptions) => Promise<boolean>) | null = null;
 let quitGuard: (() => Promise<boolean>) | null = null;
 
 /** Called by `WorkspaceScreen` while mounted; pass `null` on unmount. */
-export function registerUnsavedTabsGuard(next: (() => Promise<boolean>) | null): void {
+export function registerUnsavedTabsGuard(next: ((options?: LeaveOptions) => Promise<boolean>) | null): void {
   guard = next;
 }
 
@@ -22,8 +27,8 @@ export function registerQuitGuard(next: (() => Promise<boolean>) | null): void {
 }
 
 /** Resolves true if it's safe to navigate away — no unsaved tabs, or the registered guard saved/discarded them (and cleared them). */
-export function confirmDiscardUnsavedTabs(): Promise<boolean> {
-  return guard ? guard() : Promise.resolve(true);
+export function confirmDiscardUnsavedTabs(options?: LeaveOptions): Promise<boolean> {
+  return guard ? guard(options) : Promise.resolve(true);
 }
 
 /** Resolves true if the window may close — see `registerQuitGuard`. */

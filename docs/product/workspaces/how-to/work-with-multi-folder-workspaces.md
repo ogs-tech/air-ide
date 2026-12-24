@@ -15,24 +15,22 @@ A folder belongs to at most one workspace. Folders are identified by name everyw
 
 ## Add a folder
 
-1. Open the workspace, then open the context switcher in the status bar.
-2. Click **Adicionar pasta ao workspace…** and pick the folder.
-3. The first time a workspace goes from one folder to two, the app asks you to rename it, because the old
-   name described only the first folder. The dialog (**Renomear workspace**) is pre-filled; click
-   **Renomear** or **Manter nome**.
+1. Open the workspace's management tab (status bar → **Gerenciar “name”**, or **⋯ → Gerenciar** on Início).
+2. Click **Adicionar pasta…** and pick the folder.
 
 If the folder already belongs to another workspace, the app refuses and names that workspace.
 
-Adding or removing a folder rebuilds the workspace like a switch does: running sessions and terminals end.
-Renaming does not.
+Adding or removing a folder rebuilds the workspace like a switch does: its sessions and terminals end, after
+asking if any is running. Renaming does not.
 
-> **Criar workspace…** (**⌘O**, same entry in the command palette as **Abrir pasta…**) always starts a new
-> one-folder workspace. Use **Adicionar pasta ao workspace…** to grow an existing one.
+> **Abrir pasta…** (**⌘O**) never grows a workspace: it opens the folder's own. Use **Adicionar pasta…** in
+> the management tab to grow an existing one.
 
 ## Remove a folder
 
-Context switcher → **Remover pasta «name» do workspace**. These entries appear only when the workspace has
-more than one folder. Nothing is deleted from disk, and the folder's own `.air-ide/` stays where it is.
+In the management tab, click the **×** on the folder's row. It appears only when the workspace has more than
+one folder. Nothing is deleted from disk, and the folder's own `.air-ide/` stays where it is. See
+[Remove and undo](manage-workspaces.md#remove-and-undo).
 
 ## What changes across folders
 

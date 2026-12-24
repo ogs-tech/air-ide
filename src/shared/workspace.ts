@@ -17,6 +17,9 @@ export interface Workspace {
   lastOpenedAt?: string;
 }
 
+/** A workspace as listed: with the folders that are no longer on disk. */
+export type WorkspaceListing = Workspace & { missingFolders: string[] };
+
 export const WORKSPACE_REGISTRY_SCHEMA_VERSION = 2;
 
 export interface WorkspaceRegistryFile {

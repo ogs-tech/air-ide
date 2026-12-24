@@ -249,6 +249,9 @@ const fakeActivation = () => ({
   addFolder: vi.fn<WorkspaceActivation['addFolder']>().mockResolvedValue(ACME),
   removeFolder: vi.fn<WorkspaceActivation['removeFolder']>().mockResolvedValue(ACME),
   rename: vi.fn<WorkspaceActivation['rename']>().mockResolvedValue(ACME),
+  takeStartupMissing: vi.fn<WorkspaceActivation['takeStartupMissing']>().mockResolvedValue(null),
+  relocateFolder: vi.fn<WorkspaceActivation['relocateFolder']>().mockResolvedValue(ACME),
+  restore: vi.fn<WorkspaceActivation['restore']>().mockResolvedValue(ACME),
 });
 
 const setupFileBrowserService = () =>
@@ -333,6 +336,30 @@ describe('workspace-handlers', () => {
     expect(activation.addFolder).toHaveBeenCalledWith('w1', '/repos/b');
     expect(activation.removeFolder).toHaveBeenCalledWith('w1', '/repos/b');
     expect(activation.rename).toHaveBeenCalledWith('w1', 'Platform');
+  });
+
+  it('workspace.relocateFolder and workspace.restore go through the activation, dropping unknown keys', async () => {
+    const activation = fakeActivation();
+    const h = buildWorkspaceHandlers(setupWorkspaceService(), activation, setupFileBrowserService());
+    await h['workspace.relocateFolder']!({ id: 'w1', from: '/repos/a', to: '/repos/b' });
+    await h['workspace.restore']!({
+      workspace: { ...ACME, extraFolders: ['/repos/b'], lastOpenedAt: '2026-01-01', missingFolders: ['/repos/b'] },
+    });
+    expect(activation.relocateFolder).toHaveBeenCalledWith('w1', '/repos/a', '/repos/b');
+    expect(activation.restore).toHaveBeenCalledWith({ ...ACME, extraFolders: ['/repos/b'], lastOpenedAt: '2026-01-01' });
+  });
+
+  it.each([
+    ['id', { id: 1 }],
+    ['name', { name: null }],
+    ['rootPath', { rootPath: 2 }],
+    ['createdAt', { createdAt: 3 }],
+    ['extraFolders', { extraFolders: [4] }],
+  ])('workspace.restore rejects a non-string %s', async (_field, broken) => {
+    const activation = fakeActivation();
+    const h = buildWorkspaceHandlers(setupWorkspaceService(), activation, setupFileBrowserService());
+    await expect(h['workspace.restore']!({ workspace: { ...ACME, ...broken } })).rejects.toMatchObject({ kind: 'validation' });
+    expect(activation.restore).not.toHaveBeenCalled();
   });
 
   it('file methods fail validation at Início (no workspace open, no file browser)', async () => {

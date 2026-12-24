@@ -17,7 +17,7 @@ description: Header, Explorer panel, Workbench, Control panel and footer — con
 | **Explorer panel** (left) | A rail — Arquivos, Buscar, Git, Terminais, Navegador, Configurações — and the active view | Clicking the **active** rail item collapses the panel; the header toggle expands it again. At Início the rail holds the app's destinations instead | `explorer-panel.spec.ts` |
 | **Workbench** (centre) | Tabs (files, sessions, entities, diffs, terminals), the breadcrumb of the active file, the **+** menu | The breadcrumb exists only for tabs with a path; with no tab open you see the overview | `workbench-panel.spec.ts` (session tabs: `e2e/product/sessions/`) |
 | **Control panel** (right) | Sessões above, Customizações below | Each section collapses to its title; Customizações lists everything that applies to the scope, each type split by origin; the row of the tab on screen is highlighted; the search count follows what is on screen | `control-panel.spec.ts` |
-| **Footer** | Workspace switcher, git branch, diagnostics pill, cursor and save state of the open file, sessions needing you | Present at Início too; the switcher changes workspace and reads **Abrir workspace** at Início | `footer.spec.ts` |
+| **Footer** | Workspace button, git branch, diagnostics pill, cursor and save state of the open file, sessions needing you | Present at Início too; the switcher changes workspace and reads **Abrir workspace** at Início | `footer.spec.ts` |
 
 Related: [Manage workspaces](../../workspaces/how-to/manage-workspaces.md), [Edit files and navigate](../../editor/how-to/edit-files-and-navigate.md), [Diagnose and reset](../../troubleshooting/how-to/diagnose-and-reset.md) (the diagnostics pill).
 

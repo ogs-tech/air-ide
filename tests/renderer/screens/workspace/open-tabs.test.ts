@@ -107,3 +107,9 @@ describe('toPersisted review tabs', () => {
     expect(toPersisted([{ id: 'review:r1', kind: 'review', reviewId: 'r1', sessionId: 's', path: '/a' }])).toEqual([]);
   });
 });
+
+describe('workspace management tabs', () => {
+  it('are not persisted: they do not come back after a restart', () => {
+    expect(toPersisted([{ id: 'workspace:w1', kind: 'workspace-manage', workspaceId: 'w1' }])).toEqual([]);
+  });
+});

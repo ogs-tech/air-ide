@@ -59,7 +59,7 @@ test.describe('Notas', () => {
 
   test('A workspace shows only its own notes; Início keeps only the general one', async () => {
     const { page, home } = session;
-    await switchTo('context-switcher-recent-acme');
+    await switchTo('command-workspace-acme');
     await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
     await showNotes();
     await expect(page.getByTestId('empty-state-notes')).toBeVisible();

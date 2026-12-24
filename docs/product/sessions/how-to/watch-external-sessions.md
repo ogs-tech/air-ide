@@ -6,7 +6,8 @@ description: See Claude and Cursor sessions started in other terminals, observe 
 ## Watch sessions running outside the app
 
 Claude and Cursor sessions you started in another terminal appear in the **Sessões** list, in the same
-order as the app's own, marked **externa** after the title. The first time, a banner asks how to detect them:
+order as the app's own, marked **externa** after the title. One that is idle and has no title yet — a CLI just
+opened, with no prompt sent — is not listed. The first time, a banner asks how to detect them:
 
 - **Ver o estado exato** — installs small hooks in `~/.claude/settings.json` and `~/.cursor/hooks.json`.
   Only entries the app owns are added; your other keys are not touched. Cursor sessions opened before the
@@ -24,4 +25,4 @@ On an external row:
 
 Once an external session ends it is listed only through its transcript, like any past conversation: under the
 **Fechado** state of the scope that owns its folder, and clicking it resumes it in the app. With no transcript,
-or no known folder, it is not listed.
+no known folder, or a transcript with neither a prompt nor a reply, it is not listed.

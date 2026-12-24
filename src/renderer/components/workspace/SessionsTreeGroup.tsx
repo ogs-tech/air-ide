@@ -140,14 +140,19 @@ export function SessionsTreeGroup({
   );
   const [filter, setFilter] = useState<SessionFilter | null>(null);
 
-  // The CLI writes its title when a turn ends, so reload the history whenever a live session settles to idle.
-  const activityByPrev = useRef(new Map<string, SessionSnapshot['activity']>());
+  // The CLI writes its title when a turn ends, so reload the history whenever a live session settles to idle — or
+  // ends: without its transcript entry an ended untitled session is not listed.
+  const activityByPrev = useRef(new Map<string, SessionSnapshot['activity'] | 'exited'>());
   useEffect(() => {
     let settled = false;
-    const next = new Map<string, SessionSnapshot['activity']>();
+    const next = new Map<string, SessionSnapshot['activity'] | 'exited'>();
     for (const s of liveSessions ?? []) {
-      next.set(s.sessionId, s.activity);
-      if (s.activity === 'idle' && activityByPrev.current.get(s.sessionId) === 'working') settled = true;
+      const now = s.status === 'exited' ? 'exited' : s.activity;
+      next.set(s.sessionId, now);
+      const before = activityByPrev.current.get(s.sessionId);
+      if ((now === 'idle' && before === 'working') || (now === 'exited' && activityByPrev.current.has(s.sessionId))) {
+        settled ||= before !== 'exited';
+      }
     }
     activityByPrev.current = next;
     if (settled) void queryClient.invalidateQueries({ queryKey: ['session-history'] });
@@ -178,10 +183,10 @@ export function SessionsTreeGroup({
       countRows({
         rows,
         history: historyEntries,
-        liveCount: liveScoped.length,
+        liveCount: rows.filter((r) => r.live).length,
         historyTotal: stats.data?.sessionCount ?? 0,
       }),
-    [rows, historyEntries, liveScoped, stats.data?.sessionCount],
+    [rows, historyEntries, stats.data?.sessionCount],
   );
   const visibleRows = useMemo(
     () => rows.filter((r) => matchesFilter(r.state, filter)),

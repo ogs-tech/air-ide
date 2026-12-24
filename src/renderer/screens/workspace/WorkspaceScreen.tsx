@@ -51,7 +51,6 @@ import { TerminalsSection } from '../../components/workspace/TerminalsSection.js
 import { TerminalPanel } from '../../components/workspace/TerminalPanel.js';
 import { BrowserPane } from '../../components/BrowserPane.js';
 import { ENTITY_GROUP_ICONS, ENTITY_ACCENT_COLOR, NAV_AREAS, type AreaDef } from '../../components/shell/nav.js';
-import { WorkspacesScreen } from '../workspaces/WorkspacesScreen.js';
 import { StarterPackScreen } from '../starter-pack/StarterPackScreen.js';
 import { MarketplaceList } from '../marketplaces/MarketplaceList.js';
 import { HealthScreen } from '../health/HealthScreen.js';
@@ -63,6 +62,7 @@ import { openEditorFind } from '../../lib/editor-find.js';
 import { publishShellStatus } from '../../lib/shell-status-store.js';
 import { askConfirm, askUnsaved } from '../../lib/dialog-host.js';
 import { registerQuitGuard, registerUnsavedTabsGuard } from '../../lib/workspace-tabs-guard.js';
+import type { LeaveOptions } from '../../lib/workspace-tabs-guard.js';
 import {
   pushWorkspaceHistoryEntry,
   registerWorkspaceHistoryApplier,
@@ -70,7 +70,14 @@ import {
   type WorkspaceHistoryEntry,
 } from '../../lib/workspace-history-store.js';
 import { shortcutFor } from '../../lib/shortcut-labels.js';
-import { registerAreaOpener, registerConfigOpener, registerMcpOpener, type WorkspaceAreaTab } from '../../lib/workspace-area-store.js';
+import {
+  registerAreaOpener,
+  registerConfigOpener,
+  registerMcpOpener,
+  registerWorkspaceManageOpener,
+  type WorkspaceAreaTab,
+} from '../../lib/workspace-area-store.js';
+import { WorkspaceManageTab } from '../workspaces/WorkspaceManageTab.js';
 import { registerPaletteActions } from '../../lib/palette-actions-store.js';
 import { ConfigPage } from '../config/ConfigPage.js';
 import { DEFAULT_CONFIG_PAGE, configPageOfTabId, configTabId, findConfigPage } from '../config/config-pages.js';
@@ -86,7 +93,7 @@ import {
 import { seedFolderInstruction, seedWorkspaceInstruction } from '../../lib/instruction-seed.js';
 import { detectedTabId, entityTabId, partTabId } from '../../lib/customization-identity.js';
 import { matchesKey, onDeletePending, onDeleted, usePendingDeletes } from '../../lib/pending-delete-store.js';
-import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace, useWorkspaces } from '../../hooks/use-workspaces.js';
+import { useActiveWorkspace, useGoHome, useOpenWorkspace, useSwitchWorkspace, useWorkspaces, openManageIfMissingNow } from '../../hooks/use-workspaces.js';
 import { useProfiles } from '../../hooks/use-profiles.js';
 import { DEFAULT_PROFILE_ID, profileColor } from '../../../shared/account.js';
 import { useCustomizationList, useInvalidateCustomization } from '../../hooks/use-customization-list.js';
@@ -135,7 +142,7 @@ import { isNotePath } from '../../lib/note-path.js';
 import { registerExternalFileOpener, registerFileOpener } from '../../lib/file-opener.js';
 import { revealInEditor, type RevealTarget } from '../../lib/editor-navigation.js';
 import { noteRecentFile } from '../../lib/recent-files-store.js';
-import { Copy, FolderSearch, NotebookText, PenTool, Plus, ScrollText, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
+import { Copy, FolderSearch, NotebookText, PenTool, Plus, ScrollText, FolderCog, FolderOpen, History as HistoryGlyph, Pin, PinOff, TextAlignStart, X as XGlyph } from 'lucide-react';
 import { isForeignSessionTab, restoreTabs, toPersisted, type EntityKind, type OpenTab, type RestoreContext } from './open-tabs.js';
 
 /** What a tab shows, as deletes name it: a renamed part's tab keeps its old id. */
@@ -221,7 +228,6 @@ function isAreaTabDef(a: AreaDef): a is AreaDef & { area: WorkspaceAreaTab } {
 
 function isAreaTab(tab: OpenTab): tab is Extract<OpenTab, { kind: WorkspaceAreaTab }> {
   return (
-    tab.kind === 'workspaces' ||
     tab.kind === 'starter-pack' ||
     tab.kind === 'marketplaces' ||
     tab.kind === 'diagnostico'
@@ -239,7 +245,7 @@ export function WorkspaceScreen(): React.ReactElement {
   const invalidateCustomization = useInvalidateCustomization();
   const invalidateInstructions = useInvalidateInstructions();
   const { data: sessions } = useSessions();
-  const { data: allWorkspaces } = useWorkspaces();
+  const { data: allWorkspaces, isFetching: workspacesFetching } = useWorkspaces();
   const { data: terminals } = useTerminals(activeWorkspace != null);
   const createTerminal = useCreateTerminal();
   const folderRouting = useFolderRouting();
@@ -966,11 +972,12 @@ export function WorkspaceScreen(): React.ReactElement {
   // asked to leave unsaved tabs behind and the user declined (or a save
   // failed), so the caller's own state change (switching workspace) must not
   // proceed either.
-  const resetTabs = async (): Promise<boolean> => {
+  const resetTabs = async (options?: LeaveOptions): Promise<boolean> => {
     if (!(await settleDirtyTabs(openTabs))) return false;
     // Leaving the workspace ends its terminals (main does it on activation); exited ones don't count.
     const runningCount = (terminals ?? []).filter((t) => t.status === 'running').length;
     if (
+      options?.terminalsConfirmed !== true &&
       runningCount > 0 &&
       !(await askConfirm({
         title: 'Encerrar terminais?',
@@ -1029,6 +1036,7 @@ export function WorkspaceScreen(): React.ReactElement {
   const applyWorkspaceHistoryEntry = async (entry: WorkspaceHistoryEntry): Promise<ApplyWorkspaceHistoryResult> => {
     const workspaceChanged = entry.workspaceId !== (activeWorkspace?.id ?? null);
     if (workspaceChanged) {
+      if (await openManageIfMissingNow((w) => w.id === entry.workspaceId)) return 'declined';
       if (!(await resetTabs())) return 'declined';
       try {
         if (entry.workspaceId === null) await goHomeMutation.mutateAsync();
@@ -1350,6 +1358,37 @@ export function WorkspaceScreen(): React.ReactElement {
     return () => registerMcpOpener(null);
   });
 
+  const openManageTab = (workspaceId: string): void => {
+    const id = `workspace:${workspaceId}` as const;
+    setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: 'workspace-manage', workspaceId }]));
+    setActiveTabId(id);
+  };
+  useEffect(() => {
+    registerWorkspaceManageOpener(openManageTab);
+    return () => registerWorkspaceManageOpener(null);
+  });
+
+  // The workspace that could not reopen at startup (a folder is missing). Main answers once, so never discard the answer.
+  const showStartupMissing = useEffectEvent((id: string): void => openManageTab(id));
+  useEffect(() => {
+    void callIpc<string | null>('workspace.takeStartupMissing')
+      .then((id) => {
+        if (id) showStartupMissing(id);
+      })
+      .catch((err: unknown) => console.warn('Could not ask for a missing workspace', err));
+  }, []);
+
+  // A removed workspace takes its management tab with it. A list being refetched may not have a new one yet.
+  const dropRemovedWorkspaceTabs = useEffectEvent((known: ReadonlySet<string>): void => {
+    for (const tab of openTabs) if (tab.kind === 'workspace-manage' && !known.has(tab.workspaceId)) removeTab(tab.id);
+  });
+  useEffect(() => {
+    if (allWorkspaces === undefined || workspacesFetching) return;
+    // Tabs mirror main's workspace list, an external system; closing also records the tab and moves the focus.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    dropRemovedWorkspaceTabs(new Set(allWorkspaces.map((w) => w.id)));
+  }, [allWorkspaces, workspacesFetching]);
+
   // The command palette (above this screen) opens sessions and customizations,
   // and starts a session with a draft question, through these.
   useEffect(() => {
@@ -1374,6 +1413,7 @@ export function WorkspaceScreen(): React.ReactElement {
   // A folder row's "Abrir como workspace": leaves this workspace for that
   // folder's own (existing or new) — a real switch, so the same discard guard.
   const handleOpenAsWorkspace = async (absolutePath: string): Promise<void> => {
+    if (await openManageIfMissingNow((w) => workspaceFolders(w).includes(absolutePath))) return;
     if (!(await resetTabs())) return;
     try {
       const opened = await openWorkspace.mutateAsync(absolutePath);
@@ -1584,9 +1624,7 @@ export function WorkspaceScreen(): React.ReactElement {
     if (isAreaTab(tab)) {
       const areaDef = NAV_AREAS.find((a) => a.area === tab.kind);
       const areaScreen =
-        tab.kind === 'workspaces' ? (
-          <WorkspacesScreen />
-        ) : tab.kind === 'starter-pack' ? (
+        tab.kind === 'starter-pack' ? (
           <StarterPackScreen />
         ) : tab.kind === 'marketplaces' ? (
           <MarketplaceList />
@@ -1614,6 +1652,19 @@ export function WorkspaceScreen(): React.ReactElement {
         dense: true,
         onClose: () => closeTab(tab.id),
         render: () => <ConfigPage page={tab.page} />,
+      };
+    }
+    if (tab.kind === 'workspace-manage') {
+      const name = allWorkspaces?.find((w) => w.id === tab.workspaceId)?.name ?? 'Workspace';
+      return {
+        id: tab.id,
+        kind: 'workspace',
+        glyph: FolderCog,
+        label: name,
+        breadcrumb: `Workspaces › ${name}`,
+        dense: false,
+        onClose: () => closeTab(tab.id),
+        render: () => <WorkspaceManageTab workspaceId={tab.workspaceId} />,
       };
     }
     if (tab.kind === 'detected') {
@@ -1828,19 +1879,29 @@ export function WorkspaceScreen(): React.ReactElement {
   // destinations, not scoped to any one workspace: at Início they are the
   // Explorer rail's items (the body is the workspaces list), and each opens
   // its page as a tab in whichever context is current.
-  const homeRailItems: RailItem[] = NAV_AREAS.filter(isAreaTabDef).map((a) => ({
+  // "Workspaces" is the panel's own list, not a tab; the rest each open a page.
+  const showingWorkspaces = !['config', 'browser', 'notes'].includes(explorerView);
+  const workspacesItem: RailItem = {
+    testId: 'explorer-area-workspaces',
+    label: 'Workspaces',
+    glyph: FolderOpen,
+    active: showingWorkspaces,
+    onClick: () => setExplorerView('files'),
+  };
+  const areaItems: RailItem[] = NAV_AREAS.filter(isAreaTabDef).map((a) => ({
     testId: `explorer-area-${a.area}`,
     label: a.label,
     glyph: a.glyph,
     active: activeTabId === a.area,
     onClick: () => {
-      if (explorerView === 'config' || explorerView === 'browser' || explorerView === 'notes') setExplorerView('files');
+      if (!showingWorkspaces) setExplorerView('files');
       openAreaTab(a.area);
     },
     ...(a.area === 'diagnostico' && healthReport && healthReport.worst !== 'ok'
       ? { severity: healthReport.worst === 'error' ? ('error' as const) : ('warning' as const) }
       : {}),
   }));
+  const homeRailItems: RailItem[] = [workspacesItem, ...areaItems];
 
   const openTerminalIds = new Set(openTabs.flatMap((t) => (t.kind === 'terminal' ? [t.terminalId] : [])));
   const terminalsSection = activeWorkspace ? (
@@ -2080,7 +2141,6 @@ export function WorkspaceScreen(): React.ReactElement {
               gitPolling={!explorerCollapsed}
               toolbarActions={explorerToolbarActions}
               homeRailItems={homeRailItems}
-              onOpenWorkspaces={() => openAreaTab('workspaces')}
               onSelectFile={(relPath) => openFileTab(relPath)}
               onRetarget={retargetTabs}
               onRemoved={markTabsRemoved}

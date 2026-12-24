@@ -83,7 +83,7 @@ test.describe('Imagens em notas', () => {
   test('A workspace keeps its own assets, and Início still shows its image afterwards', async () => {
     const { page, home } = session;
     await page.getByTestId('context-switcher').click();
-    await page.getByTestId('context-switcher-recent-acme').click();
+    await page.getByTestId('command-workspace-acme').click();
     await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
     await showNotes();
     await createNote('api');

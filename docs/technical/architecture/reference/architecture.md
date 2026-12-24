@@ -366,7 +366,7 @@ Same shell in both contexts; the content changes, the positions don't:
 
 | Region | Role | Início | Workspace |
 |---|---|---|---|
-| StatusBar (footer, left) | context switcher (`ContextSwitcher`, menu opens upward) | `📁 Abrir workspace ▾` | `📁 <name> ▾` + `⎇ branch` (root path in the tooltip) |
+| StatusBar (footer, left) | workspace button (`WorkspaceButton`, opens ⌘K's workspace picker) | `📁 Abrir workspace` | `📁 <name>` + `⎇ branch` (folder paths in the tooltip) |
 | Left panel (`ExplorerPanelContent`) | **where** | Rail: Workspaces · Starter Pack · Marketplaces · Diagnóstico; body is the workspaces list (`WorkspacesList`) | Rail: Arquivos · Git · Terminais; body is that view over the workspace's 1..N folders |
 | Workbench (`WorkbenchCanvas`) | **work** | pinned Visão geral (`HomeOverview`) + tabs | pinned Visão geral (`WorkspaceOverview`) + tabs |
 | Right panel (`ControlPanelContent`) | **what** (current scope) | Global | Sessões + Customizações: one list of what applies to the scope, each type split by origin (folder, Workspace, Global, Detectadas, De plugins) |
@@ -381,29 +381,37 @@ switch (`resetTabs`) falls back to it, and ⌘0 activates it. Its cards are read
 
 One shell in every scope — **rail = where I am · section header = what I see · body = content**; only the body changes with the scope.
 
-- **Rail** (`ExplorerRail`, a list of `RailItem`s the caller builds). Início: the four app destinations, which open their page on the canvas (Diagnóstico carries a severity dot). Workspace: Arquivos · Git (changed-file count) · Terminais (running count). There is no Início button — the header's logo button is the way back. Clicking the active workspace item collapses the panel.
+- **Rail** (`ExplorerRail`, a list of `RailItem`s the caller builds). Início: Workspaces, which shows the panel's list, and three app destinations that open their page on the canvas (Diagnóstico carries a severity dot). Workspace: Arquivos · Git (changed-file count) · Terminais (running count). There is no Início button — the header's logo button is the way back. Clicking the active workspace item collapses the panel.
 - **Section header** (`SectionHeader` / `SectionAction` in `components/ds/ContainerChrome.tsx`): kicker title, quiet count, right-aligned actions, optional collapse chevron — the left panel's counterpart of the right panel's `ContainerHeader`.
 - **Body.** A single-folder workspace is the N=1 case of a multi-folder one (`WorkspaceExplorer` in `ExplorerPanelContent.tsx`, parameterised by `folderRoutingFor`). Arquivos: *Editores abertos* + *Arquivos* (👁 ⟳); with several folders the top-level rows are the folders with `⎇ branch` and a changes pill (`RepoMeta`), clean ones dimmed. Git, one folder (`SingleRepoGitView`): header `⎇ branch ⟳ ⋯`, **Staged** (unstage all) and **Changes** (stage all, discard all) sections, and one pinned **Commit (n)** (`CommitBar`, disabled until something is staged). Git, several folders (`RepositoriesView`): the same view for the repo **in focus**, with a `RepoSelector` leading the header. The focus is shared with the footer chip through `useRepoFocus` (`hooks/use-repo-focus.ts`): a pin per workspace in `lib/repo-focus-store.ts` (`localStorage`), else the first dirty repo, else the first repo (`pickFocusRepo`); it never follows the active file. Terminais: grouped by folder in a multi-folder workspace.
 - Folders have no colour anywhere in the UI: identity is the folder name (and a neutral folder icon). The only colour left on a folder row is the changes pill; terminals keep their status colour.
 
 ### Workspace switching navigation
 
-Every context change is reachable from the StatusBar's `ContextSwitcher` (Recentes, up to 5 by
-`Workspace.lastOpenedAt` excluding the current one · Todos os workspaces · Abrir pasta… · Remover este
-workspace…), ⌘K (`CommandPalette`, a grouped search over sessions, skills/agents, files and these actions; it reaches WorkspaceScreen's tabs and session spawning through `lib/palette-actions-store.ts`, and `lib/palette-search.ts` holds the prefix parser and matchers), the
-global ⌘O (`AppShell`), Início's Recentes card and the left panel's workspace rows. All of them go through
+One job per surface: the Início panel lists (`WorkspacesList`), the status bar switches, a tab manages. Context
+changes are reachable from the workspace picker (`CommandPalette` in `workspaces` mode, opened by the status bar
+button and by "Ir para workspace…": the other workspaces by `lastOpenedAt`, then Abrir pasta… and Gerenciar),
+⌘K (a grouped search over sessions, skills/agents, files and these actions; it reaches WorkspaceScreen's tabs and
+session spawning through `lib/palette-actions-store.ts`, and `lib/palette-search.ts` holds the prefix parser and
+matchers), the global ⌘O (`AppShell`) and the Início list's rows. All of them go through
 `useContextNavigation` (`hooks/`), which runs the unsaved-tabs guard (`confirmDiscardUnsavedTabs`, i.e.
 `WorkspaceScreen`'s `resetTabs`) before `workspace.switchTo`/`workspace.open`/`workspace.goHome`, and turns a
 "switch" to the context already open into "focus its Visão geral". The TopNav reaches `WorkspaceScreen`'s
 own state through `lib/workspace-shell-store.ts` — the screen registers `focusOverview`/`togglePanel` while
 mounted and publishes both panels' collapse state, which the TopNav's `PanelLeft`/`PanelRight` toggles read.
 
-The Workspaces page (`WorkspacesScreen`, a Workbench area tab like Starter Pack) rows have no always-visible destructive action: right-click offers Abrir, Revelar
-no Finder (`openWith.revealWorkspace`, by id — Início has no open workspace to resolve a relative path
-against) and Remover…, behind `WorkspaceRemoveConfirmDialog`. The switcher's "Remover este workspace…" uses
-the same dialog. The backend's `workspace.delete` goes home first when the target is the open workspace, so
-the renderer just calls it (`useDeleteWorkspace`). The target is captured in local state when the action
-opens, so the dialog keeps naming it even as the activation resolves out from under it.
+`WorkspaceManageTab` (tab kind `workspace-manage`, one per workspace, never persisted) holds the name, the folders
+and the removal, for open and closed workspaces. It is opened through `openWorkspaceManage`
+(`lib/workspace-area-store.ts`). Folder edits and removal end the workspace's sessions, so the row asks in place when
+`endingSummary` has something to count; when it doesn't, a removal offers "Desfazer" from `WorkspaceUndoToast`
+(mounted in `AppShell`, so it outlives the tab; `lib/workspace-undo-store.ts`), which calls `workspace.restore`.
+
+**Missing folders.** A workspace with a folder that is no longer a directory does not activate, because bootstrapping
+its data dir would recreate it empty. `WorkspaceService.assertFolders` refuses in `switchTo`/`open` (before anything
+is persisted) and again in `scopeFor`; `resolveStartupWorkspace` keeps the app at Início at startup and hands the id
+to the renderer once (`workspace.takeStartupMissing`); a folder edit that leaves the open workspace that way goes to
+Início. The renderer checks `missingFolders` first (`openManageIfMissing`), so tabs are not discarded for a switch
+that would be refused.
 
 Starter Pack, Marketplaces and Diagnóstico are app-level Workbench tabs: their entry rows live in Início's
 "App" section, but `useAreaNavigation` (⌘K, the status bar's health entry) opens them in whichever context is

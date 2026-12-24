@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 import { expect, type AppSession } from '../../fixtures/app.js';
 import { launchShellApp } from '../../fixtures/shell-app.js';
 
-// Footer (StatusBar): workspace switcher, git branch, diagnostics pill; it follows the Workbench and survives Início.
+// Footer (StatusBar): workspace button, git branch, diagnostics pill; it follows the Workbench and survives Início.
 
 let session: AppSession;
 test.beforeAll(async () => {
@@ -13,7 +13,7 @@ test.afterAll(async () => {
 });
 
 test.describe('Shell › footer', () => {
-  test('Shows the workspace switcher, the branch and the diagnostics pill', async () => {
+  test('Shows the workspace button, the branch and the diagnostics pill', async () => {
     const { page } = session;
     await expect(page.getByTestId('status-bar')).toBeVisible();
     await expect(page.getByTestId('context-switcher')).toContainText('acme-api');
@@ -21,14 +21,15 @@ test.describe('Shell › footer', () => {
     await expect(page.getByTestId('status-pill-sync')).toBeVisible();
   });
 
-  test('The workspace switcher offers opening another folder, and Início lives in the header', async () => {
+  test('The workspace button opens the picker, and Início lives in the header', async () => {
     const { page } = session;
     await page.getByTestId('context-switcher').click();
-    await expect(page.getByTestId('context-switcher-home')).toHaveCount(0);
+    await expect(page.getByTestId('command-palette')).toBeVisible();
+    await expect(page.getByTestId('command-open-folder')).toBeVisible();
+    await expect(page.getByTestId('command-manage-workspace')).toBeVisible();
     await expect(page.getByTestId('nav-home')).toBeVisible();
-    await expect(page.getByTestId('context-switcher-open-folder')).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('context-switcher-menu')).toBeHidden();
+    await expect(page.getByTestId('command-palette')).toBeHidden();
   });
 
   test('The diagnostics pill opens its popover', async () => {

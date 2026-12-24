@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import type { Workspace, WorkspaceRegistryFile } from '../../../shared/workspace.js';
+import type { Workspace, WorkspaceListing, WorkspaceRegistryFile } from '../../../shared/workspace.js';
 import { WORKSPACE_REGISTRY_SCHEMA_VERSION, workspaceFolders } from '../../../shared/workspace.js';
 import { workspacePath } from '../../../shared/brand-paths.js';
 import type { WorkspaceRegistry } from '../ports/workspace-registry.js';
@@ -25,6 +25,17 @@ function findOwner(registry: WorkspaceRegistryFile, folder: string): Workspace |
   return registry.workspaces.find((w) => workspaceFolders(w).includes(folder));
 }
 
+const folderTaken = (folder: string, owner: Workspace, id: string): DomainError =>
+  new DomainError('validation', `${folder} already belongs to workspace "${owner.name}"`, {
+    reason: owner.id === id ? 'already-in-workspace' : 'folder-in-other-workspace',
+    conflict: folder,
+    workspaceId: owner.id,
+    workspaceName: owner.name,
+  });
+
+const homeDirRefused = (): DomainError =>
+  new DomainError('validation', 'The home folder is Global (Início), not a workspace', { reason: 'home-dir' });
+
 export class WorkspaceService {
   constructor(
     private readonly registry: WorkspaceRegistry,
@@ -46,6 +57,29 @@ export class WorkspaceService {
 
   async list(): Promise<Workspace[]> {
     return (await this.load()).workspaces;
+  }
+
+  async listWithMissing(): Promise<WorkspaceListing[]> {
+    const workspaces = await this.list();
+    return Promise.all(workspaces.map(async (w) => ({ ...w, missingFolders: await this.missingFolders(w) })));
+  }
+
+  /** The folders of `workspace` that are not an existing directory right now. */
+  async missingFolders(workspace: Workspace): Promise<string[]> {
+    const folders = workspaceFolders(workspace);
+    const found = await Promise.all(folders.map((folder) => this.directories.realDirectory(folder)));
+    return folders.filter((_folder, index) => found[index] === null);
+  }
+
+  /** A workspace with a missing folder does not open: opening would recreate it, empty. */
+  async assertFolders(workspace: Workspace): Promise<void> {
+    const missing = await this.missingFolders(workspace);
+    if (missing.length === 0) return;
+    throw new DomainError('validation', `Pasta não encontrada: ${missing.join(', ')}`, {
+      reason: 'folder-missing',
+      workspaceId: workspace.id,
+      missing,
+    });
   }
 
   async get(id: string): Promise<Workspace> {
@@ -83,6 +117,7 @@ export class WorkspaceService {
     const registry = await this.load();
     const existing = findOwner(registry, rootPath);
     if (existing) {
+      await this.assertFolders(existing);
       await this.bootstrap.create(workspacePath(existing.rootPath));
       return this.activate(registry, existing);
     }
@@ -100,14 +135,7 @@ export class WorkspaceService {
     const target = registry.workspaces.find((w) => w.id === id);
     if (!target) throw new DomainError('not_found', `Workspace not found: ${id}`);
     const owner = findOwner(registry, folder);
-    if (owner) {
-      throw new DomainError('validation', `${folder} already belongs to workspace "${owner.name}"`, {
-        reason: owner.id === id ? 'already-in-workspace' : 'folder-in-other-workspace',
-        conflict: folder,
-        workspaceId: owner.id,
-        workspaceName: owner.name,
-      });
-    }
+    if (owner) throw folderTaken(folder, owner, id);
     await this.bootstrap.create(workspacePath(folder));
     return this.update(registry, { ...target, extraFolders: [...(target.extraFolders ?? []), folder] });
   }
@@ -134,6 +162,47 @@ export class WorkspaceService {
     return this.update(registry, extra.length > 0 ? { ...rest, rootPath, extraFolders: extra } : { ...rest, rootPath });
   }
 
+  /**
+   * Points one position of a workspace at another folder — for a folder moved or
+   * renamed on disk. Id, name and folder order stay. `from` is compared as a
+   * string: it usually no longer resolves.
+   */
+  async relocateFolder(id: string, from: string, to: string): Promise<Workspace> {
+    const folder = await this.resolveRoot(to);
+    const registry = await this.load();
+    const target = registry.workspaces.find((w) => w.id === id);
+    if (!target) throw new DomainError('not_found', `Workspace not found: ${id}`);
+    const folders = workspaceFolders(target);
+    if (!folders.includes(from)) {
+      throw new DomainError('not_found', `${from} is not a folder of workspace "${target.name}"`);
+    }
+    const owner = findOwner(registry, folder);
+    if (owner && !(owner.id === id && folder === from)) throw folderTaken(folder, owner, id);
+    await this.bootstrap.create(workspacePath(folder));
+    const [rootPath, ...extra] = folders.map((f) => (f === from ? folder : f)) as [string, ...string[]];
+    return this.update(registry, extra.length > 0 ? { ...target, rootPath, extraFolders: extra } : { ...target, rootPath });
+  }
+
+  /**
+   * Puts a record back exactly as it was (undo of a removal). Its folders are
+   * checked against the other workspaces, not against the disk: a missing one
+   * stays missing, nothing is bootstrapped. Never changes which one is open.
+   */
+  async restore(workspace: Workspace): Promise<Workspace> {
+    const registry = await this.load();
+    const others = { ...registry, workspaces: registry.workspaces.filter((w) => w.id !== workspace.id) };
+    const home = await this.realHome();
+    for (const folder of workspaceFolders(workspace)) {
+      if (((await this.directories.realDirectory(folder)) ?? folder) === home) throw homeDirRefused();
+      const owner = findOwner(others, folder);
+      if (owner) throw folderTaken(folder, owner, workspace.id);
+    }
+    const known = others.workspaces.length < registry.workspaces.length;
+    if (known) return this.update(registry, workspace);
+    await this.registry.save({ ...registry, workspaces: [...registry.workspaces, workspace] });
+    return workspace;
+  }
+
   async rename(id: string, name: string): Promise<Workspace> {
     const trimmed = name.trim();
     if (trimmed === '') throw new DomainError('validation', 'Workspace name is required', { reason: 'empty-name' });
@@ -155,6 +224,7 @@ export class WorkspaceService {
     const registry = await this.load();
     const target = registry.workspaces.find((w) => w.id === id);
     if (!target) throw new DomainError('not_found', `Workspace not found: ${id}`);
+    await this.assertFolders(target);
     return this.activate(registry, target);
   }
 
@@ -205,12 +275,11 @@ export class WorkspaceService {
     if (rootPath === null) {
       throw new DomainError('validation', `Not an existing directory: ${path}`, { reason: 'not-a-directory' });
     }
-    const home = (await this.directories.realDirectory(this.homedir)) ?? this.homedir;
-    if (rootPath === home) {
-      throw new DomainError('validation', 'The home folder is Global (Início), not a workspace', {
-        reason: 'home-dir',
-      });
-    }
+    if (rootPath === (await this.realHome())) throw homeDirRefused();
     return rootPath;
+  }
+
+  private async realHome(): Promise<string> {
+    return (await this.directories.realDirectory(this.homedir)) ?? this.homedir;
   }
 }

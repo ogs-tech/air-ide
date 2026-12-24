@@ -110,7 +110,7 @@ test.describe('Sessions › tabs', () => {
 
   test('Deleting an ended session from the list closes its tab', async () => {
     const { page } = session;
-    const created = await startFromUi();
+    const created = await startFromUi('Trim the startup log');
     await call('session.kill', { sessionId: created.sessionId });
     await expect.poll(async () => (await find(created.sessionId))?.status).toBe('exited');
     await expect(tabOf(created.sessionId)).toBeVisible();

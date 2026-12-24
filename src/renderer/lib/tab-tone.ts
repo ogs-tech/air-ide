@@ -18,7 +18,8 @@ export type TabKind =
   | 'preview'
   | 'terminal'
   | 'history'
-  | 'config';
+  | 'config'
+  | 'workspace';
 
 /** Top-rule / glyph colour for a Workbench tab kind. */
 export function tabToneColor(theme: Theme, kind: TabKind, channel?: ChannelId): string {
@@ -46,6 +47,7 @@ export function tabToneColor(theme: Theme, kind: TabKind, channel?: ChannelId): 
     case 'terminal':
     case 'history':
     case 'config':
+    case 'workspace':
     case 'overview':
       return palette.text.secondary;
   }

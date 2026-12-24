@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspaces: mockups da simplificação</title>
+<style>
+/* Fonts come from the repo's own @fontsource packages, so the page matches the app when opened from docs/. */
+@font-face{font-family:"Space Grotesk";font-weight:400;src:url(../../../node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-400-normal.woff2)}
+@font-face{font-family:"Space Grotesk";font-weight:500;src:url(../../../node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2)}
+@font-face{font-family:"Space Grotesk";font-weight:600;src:url(../../../node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff2)}
+@font-face{font-family:"JetBrains Mono";font-weight:400;src:url(../../../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2)}
+
+/* Values copied from src/renderer/tokens.ts */
+:root{--canvas:#F7F4EE;--paper:#FFFFFF;--rail:#F2EEE5;--input:#FBFAF6;--strip:#E6E0D2;--tx:#142036;--mu:#5A6573;--dv:rgba(20,32,54,.11);
+  --azul:#3D5CC2;--on-azul:#fff;--verde:#119350;--ambar:#D9A12C;--ambar-tx:#8A6100;--erro:#C0392B;--erro-bg:rgba(192,57,43,.06);--ambar-bg:rgba(217,161,44,.10);--sel:#F2EEE5;--scrim:rgba(20,32,54,.34);--lift:0 12px 32px rgba(20,32,54,.18)}
+[data-theme=dark]{--canvas:#0F1828;--paper:#16223A;--rail:#1B2944;--input:#16223A;--strip:#0B1320;--tx:#F2EEE5;--mu:#9AA0A8;--dv:rgba(255,255,255,.08);
+  --azul:#5B79E0;--on-azul:#142036;--verde:#3FB97A;--ambar:#E5B547;--ambar-tx:#E5B547;--erro:#E2675A;--erro-bg:rgba(226,103,90,.09);--ambar-bg:rgba(229,181,71,.09);--sel:rgba(91,121,224,.16);--scrim:rgba(5,9,16,.55);--lift:0 12px 32px rgba(0,0,0,.45)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--tx);font:400 15px/1.5 "Space Grotesk",-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
+svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* The document around the mockups */
+.doc{max-width:1360px;margin:0 auto;padding:36px 28px 80px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
+h1{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0 0 8px}
+h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:64px 0 4px}
+.lead{margin:0;color:var(--mu);max-width:68ch}
+.theme{border:1px solid var(--dv);border-radius:10px;padding:7px 13px;font-size:13px;font-weight:500;white-space:nowrap}
+.cols{display:grid;gap:22px;margin-top:22px}
+.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1020px){.c3,.c2{grid-template-columns:minmax(0,1fr)}}
+.opt h3{font-size:15px;font-weight:600;margin:0 0 2px}
+.opt h3 span{color:var(--verde);font-weight:500}
+.opt>p{margin:0 0 12px;font-size:13px;color:var(--mu);min-height:3em}
+@media(max-width:1020px){.opt>p{min-height:0}}
+
+/* App window */
+.app{position:relative;background:var(--canvas);border:1px solid var(--dv);border-radius:14px;height:440px;display:flex;flex-direction:column;overflow:hidden;font-size:13px;line-height:1.35}
+.body{flex:1;min-height:0;display:flex;gap:7px;padding:8px 8px 0}
+.card{background:var(--paper);border:1px solid var(--dv);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.side{width:236px;flex:none}.main{flex:1}
+.ph{height:38px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-weight:600;border-bottom:1px solid var(--dv)}
+.ph svg{color:var(--mu)}
+.search{margin:8px 12px 6px;border:1px solid var(--dv);border-radius:6px;display:flex;gap:6px;align-items:center;padding:4px 7px;color:var(--mu);font-size:12.5px}
+.row{display:flex;align-items:center;gap:7px;min-height:26px;margin:0 6px;padding:0 8px;border-radius:6px;font-size:12.8px;width:calc(100% - 12px)}
+.row .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .t{font-size:11.2px;color:var(--mu);white-space:nowrap}
+.row.on{background:var(--sel)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--verde);flex:none}.dot.w{background:var(--ambar)}
+.foot{height:24px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:11px;color:var(--mu)}
+.sw{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;margin-left:-6px;color:var(--tx);font-weight:500}
+.sw svg,.foot svg{width:12px;height:12px}
+.sw.act{background:var(--rail)}
+.strip{background:var(--strip);height:38px;flex:none;display:flex;align-items:stretch;font-size:12.5px}
+.tab{display:flex;align-items:center;gap:7px;padding:0 13px;color:var(--mu);white-space:nowrap}
+.tab.on{background:var(--paper);color:var(--tx)}
+.ghost{padding:16px;display:grid;gap:9px;align-content:start}
+.ghost i{height:8px;border-radius:4px;background:var(--rail)}
+
+/* Menus and palette */
+.menu{position:absolute;background:var(--paper);border:1px solid var(--dv);border-radius:14px;box-shadow:var(--lift);padding:6px 0;font-size:13px;z-index:2}
+.menu .mi{display:flex;align-items:center;gap:10px;padding:6px 14px;width:100%}
+.menu .mi svg{color:var(--mu)}
+.menu .mi span:nth-child(2){flex:1;white-space:nowrap}
+.menu .sub{padding:5px 14px 3px;font-size:12px;color:var(--mu)}
+.menu hr,.pal hr{border:0;border-top:1px solid var(--dv);margin:5px 0}
+.key{font-size:11.5px;color:var(--mu)}
+.red,.menu .mi.red svg{color:var(--erro)}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:flex;justify-content:center;align-items:flex-start;padding:44px 26px 0;z-index:2}
+.pal{width:100%;max-width:430px;background:var(--paper);border-radius:14px;box-shadow:var(--lift);padding:10px 0 8px}
+.pal .in{margin:0 12px 8px;border:2px solid var(--azul);border-radius:10px;padding:8px 11px;color:var(--mu)}
+.pal .it{display:flex;align-items:center;gap:11px;padding:7px 16px;width:100%}
+.pal .it.on{background:var(--sel)}
+.pal .it svg{color:var(--mu)}
+.pal .it span:nth-child(2){flex:1}
+
+/* Workspace management page */
+.page{flex:1;overflow:auto;padding:26px 30px}
+.form{max-width:600px;margin:0 auto}
+.fld{margin-bottom:24px}
+.lbl{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+.hint{margin:6px 0 0;font-size:12px;color:var(--mu)}
+.txt{width:100%;background:var(--input);border:1px solid var(--dv);border-radius:10px;padding:8px 11px;font-size:14px}
+.folders{font-size:13px;line-height:1.4;border:1px solid var(--dv);border-radius:10px;overflow:hidden}
+.fr{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--dv)}
+.fr>div:not(.right){flex:1;min-width:0}
+.fr b{display:block;font-weight:500}
+.path{font:400 11.5px/1.4 "JetBrains Mono",ui-monospace,monospace;color:var(--mu);overflow-wrap:anywhere}
+.fr:last-child{border-bottom:0}
+.fr.add{border:0;color:var(--azul);font-weight:500;width:100%}
+.fr.ask{background:var(--erro-bg);box-shadow:inset 2px 0 0 var(--erro)}
+.fr.miss{background:var(--ambar-bg);box-shadow:inset 2px 0 0 var(--ambar)}
+.fr.miss b{color:var(--ambar-tx)}
+.ib{display:inline-flex;padding:5px;border-radius:6px;color:var(--mu)}.ib:hover{background:var(--rail);color:var(--tx)}
+.btn{border-radius:10px;padding:6px 12px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.btn.line{border:1px solid var(--dv)}.btn.link{color:var(--azul);padding:6px 4px}
+.btn.dan{border:1px solid var(--erro);color:var(--erro)}
+.end{border-top:1px solid var(--dv);padding-top:18px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.end p{margin:2px 0 0;font-size:12px;color:var(--mu)}
+.tall{height:520px}
+.state{border:1px solid var(--dv);border-radius:14px;padding:18px;background:var(--paper);font-size:13px}
+.toast{display:inline-flex;gap:18px;background:var(--tx);color:var(--paper);border-radius:10px;padding:9px 14px;font-size:13px}
+.toast b{font-weight:600}
+.wrap{flex-wrap:wrap}.right{display:flex;gap:4px;flex:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.5l-1.5 6a2 2 0 0 1-2 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H18a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-8h6v8"/></symbol>
+<symbol id="git" viewBox="0 0 24 24"><path d="M6 3v12M18 9a9 9 0 0 1-9 9"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3M12 9v4M12 17h.01"/></symbol>
+<symbol id="finder" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</defs></svg>
+
+<div class="doc">
+<div class="top">
+  <div><h1>Workspaces: trocar pelo rodapé, gerir em uma aba</h1>
+  <p class="lead">Exemplo com quatro workspaces. O “loja” está aberto e tem duas pastas, web e api. Medidas, cores e fontes são as do app.</p></div>
+  <button class="theme" id="theme">Ver tema escuro</button>
+</div>
+
+<h2>Rodapé</h2>
+<p class="lead">Decisão sua: A ou B. Nos dois, o rodapé só troca de workspace; editar vai para a aba de gestão.</p>
+<div class="cols c3">
+  <div class="opt"><h3>Hoje</h3><p>Troca de workspace, edita pastas e remove, tudo no mesmo menu.</p>
+    <div class="app"><div class="body"><div class="card main"><div class="strip"><span class="tab on">README.md</span></div><div class="ghost"><i style="width:60%"></i><i style="width:82%"></i><i style="width:45%"></i></div></div></div>
+      <div class="menu" style="left:8px;bottom:26px;width:264px">
+        <div class="sub">Recentes</div>
+        <div class="mi"><svg><use href="#folder"/></svg><span>docs</span></div>
+        <div class="mi"><svg><use href="#folder"/></svg><span>blog</span></div>
+        <div class="mi"><svg><use href="#folder"/></svg><span>infra</span></div>
+        <hr><div class="sub">Pastas deste workspace (2)</div>
+        <div class="mi"><span></span><span>web</span></div><div class="mi"><span></span><span>api</span></div>
+        <div class="mi"><svg><use href="#plus"/></svg><span>Adicionar pasta…</span></div>
+        <hr><div class="mi"><svg><use href="#open"/></svg><span>Criar workspace…</span><span class="key">⌘O</span></div>
+        <div class="mi red"><svg><use href="#trash"/></svg><span>Remover este workspace…</span></div>
+      </div>
+      <div class="foot"><span class="sw act"><svg><use href="#folder"/></svg>loja<svg><use href="#down"/></svg></span><span>2 repositórios</span></div></div>
+  </div>
+
+  <div class="opt"><h3>A. Busca central <span>(recomendada)</span></h3><p>O clique abre a busca que o ⌘K já tem. Lista todos, os mais recentes primeiro, e filtra ao digitar.</p>
+    <div class="app"><div class="body"><div class="card main"><div class="strip"><span class="tab on">README.md</span></div><div class="ghost"><i style="width:60%"></i><i style="width:82%"></i><i style="width:45%"></i></div></div></div>
+      <div class="scrim"><div class="pal">
+        <div class="in">Ir para workspace…</div>
+        <div class="it on"><svg><use href="#folder"/></svg><span>docs</span><span class="key">ontem</span></div>
+        <div class="it"><svg><use href="#folder"/></svg><span>blog</span><span class="key">há 3 dias</span></div>
+        <div class="it"><svg><use href="#folder"/></svg><span>infra</span><span class="key">há 2 sem.</span></div>
+        <hr>
+        <div class="it"><svg><use href="#open"/></svg><span>Abrir pasta…</span><span class="key">⌘O</span></div>
+        <div class="it"><svg><use href="#gear"/></svg><span>Gerenciar “loja”</span></div>
+      </div></div>
+      <div class="foot"><span class="sw act"><svg><use href="#folder"/></svg>loja</span><span>2 repositórios</span></div></div>
+  </div>
+
+  <div class="opt"><h3>B. Menu enxuto</h3><p>Continua ancorado no botão. Mostra só 5 recentes; para achar os outros, use o ⌘K ou o Início.</p>
+    <div class="app"><div class="body"><div class="card main"><div class="strip"><span class="tab on">README.md</span></div><div class="ghost"><i style="width:60%"></i><i style="width:82%"></i><i style="width:45%"></i></div></div></div>
+      <div class="menu" style="left:8px;bottom:26px;width:240px">
+        <div class="mi"><svg><use href="#folder"/></svg><span>docs</span></div>
+        <div class="mi"><svg><use href="#folder"/></svg><span>blog</span></div>
+        <div class="mi"><svg><use href="#folder"/></svg><span>infra</span></div>
+        <hr>
+        <div class="mi"><svg><use href="#open"/></svg><span>Abrir pasta…</span><span class="key">⌘O</span></div>
+        <div class="mi"><svg><use href="#gear"/></svg><span>Gerenciar “loja”</span></div>
+      </div>
+      <div class="foot"><span class="sw act"><svg><use href="#folder"/></svg>loja<svg><use href="#down"/></svg></span><span>2 repositórios</span></div></div>
+  </div>
+</div>
+
+<h2>Início</h2>
+<p class="lead">A lista aparece uma vez só. O botão ⋯ de cada linha abre a gestão, mesmo com o workspace fechado.</p>
+<div class="cols c2">
+  <div class="opt"><h3>Hoje</h3><p>A mesma lista no painel e na página Workspaces. Só a da página permite remover, com o botão direito.</p>
+    <div class="app" style="height:360px"><div class="body">
+      <div class="card side"><div class="ph">Workspaces<svg><use href="#plus"/></svg></div><div class="search"><svg><use href="#search"/></svg>Buscar…</div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">loja</span><span class="t">agora</span><i class="dot"></i></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">docs</span><span class="t">ontem</span></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">blog</span><span class="t">há 3 dias</span></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">infra</span><span class="t">há 2 sem.</span></div></div>
+      <div class="card main"><div class="strip"><span class="tab"><svg><use href="#home"/></svg></span><span class="tab on">Workspaces</span></div>
+        <div style="padding:14px 8px"><div style="font-weight:600;font-size:15px;padding:0 8px 8px">Workspaces</div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">blog</span><span class="t">há 3 dias</span></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">docs</span><span class="t">ontem</span></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">infra</span><span class="t">há 2 sem.</span></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">loja</span><span class="t">agora</span></div></div></div>
+    </div><div class="foot"><span class="sw"><svg><use href="#folder"/></svg>Abrir workspace</span></div></div>
+  </div>
+  <div class="opt"><h3>Proposta</h3><p>Todos os workspaces no painel. A página Workspaces deixa de existir e a pasta que sumiu fica sinalizada.</p>
+    <div class="app" style="height:360px"><div class="body">
+      <div class="card side"><div class="ph">Workspaces<svg><use href="#plus"/></svg></div><div class="search"><svg><use href="#search"/></svg>Buscar…</div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">loja</span><span class="t">agora</span><i class="dot"></i></div>
+        <div class="row on"><svg><use href="#folder"/></svg><span class="n">docs</span><svg><use href="#dots"/></svg></div>
+        <div class="row"><svg><use href="#folder"/></svg><span class="n">blog</span><span class="t">há 3 dias</span></div>
+        <div class="row"><svg style="color:var(--ambar-tx)"><use href="#warn"/></svg><span class="n">infra</span><span class="t" style="color:var(--ambar-tx)">não encontrada</span></div></div>
+      <div class="card main"><div class="strip"><span class="tab on"><svg><use href="#home"/></svg></span></div><div class="ghost"><i style="width:40%"></i><i style="width:72%"></i><i style="width:55%"></i></div></div>
+    </div>
+      <div class="menu" style="left:238px;top:104px;width:200px">
+        <div class="mi"><svg><use href="#open"/></svg><span>Abrir</span></div>
+        <div class="mi"><svg><use href="#gear"/></svg><span>Gerenciar</span></div>
+        <div class="mi"><svg><use href="#finder"/></svg><span>Revelar no Finder</span></div>
+      </div>
+      <div class="foot"><span class="sw"><svg><use href="#folder"/></svg>Abrir workspace</span></div></div>
+  </div>
+</div>
+
+<h2>Gestão do workspace</h2>
+<p class="lead">Uma aba por workspace. Aqui dá para interagir: edite o nome e clique no × de uma pasta.</p>
+<div class="cols">
+  <div class="app tall"><div class="body">
+    <div class="card side"><div class="ph">Arquivos</div><div style="padding-top:6px">
+      <div class="row"><svg><use href="#folder"/></svg><span class="n">web</span><span class="t">main</span></div>
+      <div class="row"><svg><use href="#folder"/></svg><span class="n">api</span><span class="t">main</span></div></div></div>
+    <div class="card main"><div class="strip"><span class="tab"><svg><use href="#folder"/></svg></span><span class="tab">README.md</span><span class="tab on"><svg><use href="#gear"/></svg><span data-name>loja</span><svg><use href="#x"/></svg></span></div>
+      <div class="page"><div class="form">
+        <div class="fld"><label class="lbl" for="nm">Nome</label><input class="txt" id="nm" value="loja" autocomplete="off"><p class="hint" id="nmh">Só muda como ele aparece no app. A pasta no disco mantém o nome.</p></div>
+        <div class="fld"><span class="lbl">Pastas</span><div class="folders">
+          <div class="fr" data-f="web"><svg><use href="#folder"/></svg><div><b>web</b><span class="path">~/Projects/web</span></div><button class="ib" aria-label="Remover pasta web"><svg><use href="#x"/></svg></button></div>
+          <div class="fr" data-f="api"><svg><use href="#folder"/></svg><div><b>api</b><span class="path">~/Projects/api</span></div><button class="ib" aria-label="Remover pasta api"><svg><use href="#x"/></svg></button></div>
+          <button class="fr add"><svg><use href="#plus"/></svg>Adicionar pasta…</button></div>
+          <p class="hint">Hooks, MCP e plugins valem só para a primeira pasta.</p></div>
+        <div class="end"><div><b style="font-weight:600">Remover workspace</b><p>Sai da lista do app. As pastas e os arquivos continuam no disco.</p></div><button class="btn dan">Remover</button></div>
+      </div></div></div>
+  </div><div class="foot"><span class="sw"><svg><use href="#folder"/></svg><span data-name>loja</span></span><span>2 repositórios</span><span style="margin-left:auto;color:var(--verde)">1 trabalhando</span></div></div>
+</div>
+
+<h2>Quando algo seria perdido</h2>
+<p class="lead">Só há confirmação se existir sessão ou terminal rodando, porque isso não se desfaz. Nos outros casos, a ação acontece e oferece Desfazer.</p>
+<div class="cols c3">
+  <div class="opt"><h3>Com algo rodando</h3><p>A linha pergunta no próprio lugar e diz o que será encerrado. Vale também para adicionar pasta e remover o workspace.</p>
+    <div class="folders"><div class="fr ask wrap"><div style="flex-basis:100%"><b>Remover api do workspace?</b><span style="color:var(--mu)">Encerra 1 sessão e 2 terminais em execução.</span></div><div class="right"><button class="btn line">Cancelar</button><button class="btn dan">Encerrar e remover</button></div></div></div></div>
+  <div class="opt"><h3>Sem nada rodando</h3><p>Sem pergunta. A pasta sai da lista e o aviso permite voltar atrás.</p>
+    <div class="toast"><span>Pasta api removida do workspace</span><b>Desfazer</b></div></div>
+  <div class="opt"><h3>Pasta não encontrada</h3><p>O app não recria a pasta. Você aponta o novo local ou tira a pasta da lista.</p>
+    <div class="folders"><div class="fr miss wrap"><svg style="color:var(--ambar-tx)"><use href="#warn"/></svg><div><b>infra não encontrada</b><span class="path">~/Projects/infra</span></div><div class="right"><button class="btn link">Localizar…</button><button class="ib" aria-label="Remover pasta infra"><svg><use href="#x"/></svg></button></div></div></div></div>
+</div>
+</div>
+
+<script>
+const root = document.documentElement, t = document.getElementById('theme');
+const setTheme = (dark) => { root.dataset.theme = dark ? 'dark' : 'light'; t.textContent = dark ? 'Ver tema claro' : 'Ver tema escuro'; };
+t.onclick = () => setTheme(root.dataset.theme === 'light');
+if (location.hash === '#dark') setTheme(true);
+const nm = document.getElementById('nm'), hint = document.getElementById('nmh'), base = hint.textContent;
+nm.oninput = () => {
+  const v = nm.value.trim();
+  hint.textContent = v ? base : 'O workspace precisa de um nome. O anterior será mantido.';
+  if (v) document.querySelectorAll('[data-name]').forEach((e) => (e.textContent = v));
+};
+document.querySelectorAll('.fr[data-f]').forEach((r) => {
+  const keep = r.innerHTML;
+  const arm = () => {
+    r.classList.add('ask');
+    r.innerHTML = `<div><b>Remover ${r.dataset.f} do workspace?</b><span style="color:var(--mu)">Encerra 1 sessão e 2 terminais em execução.</span></div><div class="right"><button class="btn line">Cancelar</button><button class="btn dan">Encerrar e remover</button></div>`;
+    const [no, yes] = r.querySelectorAll('button');
+    no.onclick = reset; yes.onclick = reset; no.focus();
+  };
+  const reset = () => { r.classList.remove('ask'); r.innerHTML = keep; r.querySelector('button').onclick = arm; };
+  reset();
+});
+</script>
+</body>
+</html>

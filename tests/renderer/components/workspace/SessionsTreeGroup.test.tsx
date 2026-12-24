@@ -750,6 +750,7 @@ const external = (over: Partial<ExternalSession> = {}): ExternalSession => ({
   activity: 'idle',
   activitySince: 1,
   terminal: 'iTerm2',
+  title: 'fix the build',
   ...over,
 });
 const externalState = (...sessions: ExternalSession[]) => ok({ consent: 'exact', sessions });
@@ -765,8 +766,8 @@ describe('external sessions in the one list', () => {
     expect(screen.getByTestId('row-context-menu-details')).toHaveTextContent('iTerm2 · api');
   });
 
-  it('titles the row like an app session: the CLI title, else "Untitled"', async () => {
-    route({ 'externalSession.state': externalState(external()) });
+  it('titles the row like an app session: the CLI title, else "Untitled" while it works', async () => {
+    route({ 'externalSession.state': externalState(external({ title: undefined as never, activity: 'working' })) });
     render();
     expect(await row()).toHaveTextContent('Untitled');
     expect((await row()).querySelector('[data-testid$="-indicator"]')).not.toBeNull();

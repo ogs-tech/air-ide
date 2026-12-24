@@ -12,6 +12,7 @@ import {
   useOpenWorkspace,
   useGoHome,
 } from '../../../src/renderer/hooks/use-workspaces.js';
+import { registerWorkspaceManageOpener } from '../../../src/renderer/lib/workspace-area-store.js';
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -108,5 +109,38 @@ describe('use-workspaces', () => {
     const { result } = renderHook(() => useActiveWorkspace(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toBeNull();
+  });
+
+  it.each([
+    ['useSwitchWorkspace', useSwitchWorkspace],
+    ['useOpenWorkspace', useOpenWorkspace],
+  ])('%s opens the management tab when main refuses a missing folder', async (_name, useHook) => {
+    const opener = vi.fn();
+    registerWorkspaceManageOpener(opener);
+    vi.spyOn(ipc, 'callIpc').mockRejectedValue(
+      new ipc.IpcCallError('validation', 'Pasta não encontrada', { reason: 'folder-missing', workspaceId: 'w2' }),
+    );
+    const { result } = renderHook(() => useHook(), { wrapper });
+    await expect(result.current.mutateAsync('w2')).rejects.toThrow('Pasta não encontrada');
+    expect(opener).toHaveBeenCalledWith('w2');
+    registerWorkspaceManageOpener(null);
+  });
+
+  it('refetches the list when main refuses a missing folder, so the tab can show which one', async () => {
+    vi.spyOn(ipc, 'callIpc').mockRejectedValue(
+      new ipc.IpcCallError('validation', 'Pasta não encontrada', { reason: 'folder-missing', workspaceId: 'w2' }),
+    );
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useSwitchWorkspace(), { wrapper });
+    await expect(result.current.mutateAsync('w2')).rejects.toThrow();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['workspace', 'list'] });
+  });
+
+  it('asks the disk again when a screen showing workspaces mounts', async () => {
+    const spy = vi.spyOn(ipc, 'callIpc').mockResolvedValue([workspace()]);
+    const first = renderHook(() => useWorkspaces(), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    renderHook(() => useWorkspaces(), { wrapper });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
   });
 });

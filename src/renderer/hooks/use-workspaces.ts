@@ -1,15 +1,30 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { callIpc } from '../lib/ipc.js';
+import { callIpc, IpcCallError } from '../lib/ipc.js';
+import { openManageIfMissing, openWorkspaceManage } from '../lib/workspace-area-store.js';
 import { queryClient } from '../lib/query-client.js';
-import type { Workspace } from '../../shared/workspace.js';
+import type { Workspace, WorkspaceListing } from '../../shared/workspace.js';
 
 const listKey = ['workspace', 'list'] as const;
 const activeKey = ['workspace', 'active'] as const;
 
+const listWorkspaces = (): Promise<WorkspaceListing[]> => callIpc<WorkspaceListing[]>('workspace.list', {});
+
+/**
+ * Before leaving a context, ask the disk again: a cached list may still call a moved folder healthy, and the tabs
+ * would be emptied for a switch main refuses. A failed read lets it through — main refuses on its own.
+ */
+export async function openManageIfMissingNow(match: (workspace: WorkspaceListing) => boolean): Promise<boolean> {
+  const list = await queryClient.fetchQuery({ queryKey: listKey, queryFn: listWorkspaces, staleTime: 0 }).catch(() => undefined);
+  return openManageIfMissing(list?.find(match));
+}
+
 export function useWorkspaces() {
-  return useQuery<Workspace[]>({
+  return useQuery<WorkspaceListing[]>({
     queryKey: listKey,
-    queryFn: () => callIpc<Workspace[]>('workspace.list', {}),
+    queryFn: listWorkspaces,
+    // `missingFolders` is a fact of the disk, which changes behind the app's back.
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -42,10 +57,18 @@ const refreshEverything = (): void => {
   void queryClient.invalidateQueries();
 };
 
+/** Main refused to activate a workspace with a missing folder: show it where that is fixed. */
+const showMissingFolder = (error: Error): void => {
+  if (!(error instanceof IpcCallError) || error.details?.['reason'] !== 'folder-missing') return;
+  void queryClient.invalidateQueries({ queryKey: listKey });
+  openWorkspaceManage(String(error.details['workspaceId']));
+};
+
 export function useSwitchWorkspace() {
   return useMutation({
     mutationFn: (id: string) => callIpc<Workspace>('workspace.switchTo', { id }),
     onSuccess: refreshEverything,
+    onError: showMissingFolder,
   });
 }
 
@@ -54,6 +77,7 @@ export function useOpenWorkspace() {
   return useMutation({
     mutationFn: (path: string) => callIpc<Workspace>('workspace.open', { path }),
     onSuccess: refreshEverything,
+    onError: showMissingFolder,
   });
 }
 
@@ -95,6 +119,22 @@ export function useRemoveWorkspaceFolder() {
 export function useRenameWorkspace() {
   return useMutation({
     mutationFn: (input: { id: string; name: string }) => callIpc<Workspace>('workspace.rename', input),
+    onSuccess: refreshEverything,
+  });
+}
+
+/** Points one folder of a workspace at where it moved to, keeping the workspace's id and name. */
+export function useRelocateWorkspaceFolder() {
+  return useMutation({
+    mutationFn: (input: { id: string; from: string; to: string }) => callIpc<Workspace>('workspace.relocateFolder', input),
+    onSuccess: refreshEverything,
+  });
+}
+
+/** Puts a workspace record back as it was — the undo of removing it, or one of its folders. */
+export function useRestoreWorkspace() {
+  return useMutation({
+    mutationFn: (workspace: Workspace) => callIpc<Workspace>('workspace.restore', { workspace }),
     onSuccess: refreshEverything,
   });
 }

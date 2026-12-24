@@ -33,6 +33,8 @@ export type OpenTab =
   | { id: string; kind: 'preview'; label: string; source: PreviewSource }
   | { id: string; kind: 'history' }
   | { id: string; kind: 'config'; page: string }
+  // One per workspace. Not persisted.
+  | { id: `workspace:${string}`; kind: 'workspace-manage'; workspaceId: string }
   // A file a channel keeps, read-only until imported. Not persisted: it exists while the channel's file does.
   | { id: string; kind: 'detected'; item: DetectedEntity }
   // Not persisted: a server's id follows its scope and source, which a later launch may not have.
@@ -90,6 +92,7 @@ export function toPersisted(tabs: readonly OpenTab[]): PersistedTab[] {
       case 'detected':
       case 'external-session':
       case 'review':
+      case 'workspace-manage':
         return [];
       default:
         return [{ id: tab.id, kind: 'area', area: tab.kind }];

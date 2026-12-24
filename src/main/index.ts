@@ -14,6 +14,7 @@ import { workspaceFolders } from '../shared/workspace.js';
 import { SettingsService } from './application/services/settings-service.js';
 import { WorkspaceBootstrapService } from './application/services/workspace-bootstrap.js';
 import { WorkspaceService } from './application/services/workspace-service.js';
+import { resolveStartupWorkspace } from './application/startup-workspace.js';
 import { ProductMigrationService } from './application/services/product-migration-service.js';
 import {
   buildWorkspaceScopedServices,
@@ -242,6 +243,8 @@ async function wireIpc(): Promise<void> {
   /** Bootstraps (self-heals) the workspace's data dir — a no-op scope at Início. */
   const scopeFor = async (workspace: Workspace | null): Promise<ActiveWorkspaceScope | null> => {
     if (workspace === null) return null;
+    // Before the bootstrap below, which would recreate a missing folder.
+    await workspaceService.assertFolders(workspace);
     const dataDir = workspaceDataDir(workspace.rootPath);
     await workspaceBootstrap.create(dataDir);
     const folders = workspaceFolders(workspace);
@@ -268,7 +271,10 @@ async function wireIpc(): Promise<void> {
     }
     return scope;
   };
-  let activeWorkspace = await workspaceService.getActive();
+  const startup = await resolveStartupWorkspace(workspaceService);
+  let activeWorkspace = startup.active;
+  /** The workspace that could not reopen; handed to the renderer once, to open its management tab. */
+  let startupMissing = startup.missingId;
 
   /**
    * Harness-native `project` tiers (plugin cache, Claude settings, marketplace
@@ -511,7 +517,7 @@ async function wireIpc(): Promise<void> {
     repoGitPort: new SimpleGitRepoClient(),
   };
 
-  if (migration.migrated || globalInstructionsMoved) await syncAfterMigration(migration.touchedWorkspaceIds);
+  if (migration.migrated || globalInstructionsMoved) await syncAdapters(migration.touchedWorkspaceIds);
 
   const initialScope = await scopeFor(activeWorkspace);
   let workspaceScoped: WorkspaceScopedServices = buildWorkspaceScopedServices(initialScope, sharedDeps);
@@ -610,14 +616,14 @@ async function wireIpc(): Promise<void> {
   await rebuildFileServices();
 
   /**
-   * Re-points every adapter destination at the canonical files the migration
-   * moved — Global first, then each touched workspace (whose graph also
-   * re-syncs Global's entities, harmlessly). Best-effort: a failed sync is
-   * what `adapter.syncAll` and the health screen already surface.
+   * Re-points every adapter destination at the canonical files that moved (a
+   * migration, a relocated folder) — Global first, then each given workspace
+   * (whose graph also re-syncs Global's entities, harmlessly). Best-effort: a
+   * failed sync is what `adapter.syncAll` and the health screen already surface.
    */
-  async function syncAfterMigration(touchedWorkspaceIds: string[]): Promise<void> {
+  async function syncAdapters(workspaceIds: string[]): Promise<void> {
     const targets: (Workspace | null)[] = [null];
-    for (const id of touchedWorkspaceIds) {
+    for (const id of workspaceIds) {
       const workspace = await workspaceService.get(id).catch(() => null);
       if (workspace !== null) targets.push(workspace);
     }
@@ -625,7 +631,7 @@ async function wireIpc(): Promise<void> {
       try {
         await buildWorkspaceScopedServices(await scopeFor(target), sharedDeps).adapterManager.syncAll({});
       } catch (error) {
-        console.error('[migration] adapter sync failed for', target?.rootPath ?? 'Global', error);
+        console.error('[adapters] sync failed for', target?.rootPath ?? 'Global', error);
       }
     }
   }
@@ -892,7 +898,8 @@ async function wireIpc(): Promise<void> {
         restore: async () => {
           if (previous?.id === selected?.id) return;
           if (previous === null) await workspaceService.goHome();
-          else await workspaceService.switchTo(previous.id);
+          // The previous one may have lost a folder meanwhile: Início, never a half-restored graph.
+          else await workspaceService.switchTo(previous.id).catch(() => workspaceService.goHome());
         },
         onRestoreError: (error) => console.error('[activation] could not restore the active workspace', error),
         commit: async (target, { scope, services, browser, notes }) => {
@@ -940,7 +947,13 @@ async function wireIpc(): Promise<void> {
     // workspace's sessions — in the background ones too, not just the open one.
     if (rebuild) sessionService.killScope(id);
     if (!wasActive) return updated;
-    if (rebuild) return activate(async () => updated);
+    if (rebuild) {
+      if ((await workspaceService.missingFolders(updated)).length > 0) {
+        await goHome();
+        return updated;
+      }
+      return activate(async () => updated);
+    }
     activeWorkspace = updated;
     return updated;
   };
@@ -949,9 +962,21 @@ async function wireIpc(): Promise<void> {
     addFolder: (id, path) => edited(id, () => workspaceService.addFolder(id, path), true),
     removeFolder: (id, path) => edited(id, () => workspaceService.removeFolder(id, path), true),
     rename: (id, name) => edited(id, () => workspaceService.rename(id, name), false),
+    relocateFolder: async (id, from, to) => {
+      const updated = await edited(id, () => workspaceService.relocateFolder(id, from, to), true);
+      // The links in the folder's channel dirs still name the old path.
+      await switchQueue(() => syncAdapters([id]));
+      return updated;
+    },
+    restore: (workspace) => edited(workspace.id, () => workspaceService.restore(workspace), true),
     switchTo: (id) => activate(() => workspaceService.switchTo(id)),
     open: (path) => activate(() => workspaceService.open(path)),
     goHome,
+    takeStartupMissing: async () => {
+      const id = startupMissing;
+      startupMissing = null;
+      return id;
+    },
     delete: async (id) => {
       sessionService.killScope(id);
       if (activeWorkspace?.id === id) await goHome();
@@ -980,9 +1005,12 @@ async function wireIpc(): Promise<void> {
     addFolder: refreshing(baseActivation.addFolder),
     removeFolder: refreshing(baseActivation.removeFolder),
     rename: refreshing(baseActivation.rename),
+    relocateFolder: refreshing(baseActivation.relocateFolder),
+    restore: refreshing(baseActivation.restore),
     switchTo: refreshing(baseActivation.switchTo),
     open: refreshing(baseActivation.open),
     goHome: refreshing(baseActivation.goHome),
+    takeStartupMissing: baseActivation.takeStartupMissing,
     delete: refreshing(baseActivation.delete),
   };
   void refreshMenu();

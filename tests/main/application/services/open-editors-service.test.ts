@@ -6,6 +6,7 @@ const DIR = '/ws/.air-ide';
 
 function setup() {
   const fs = new InMemoryFileSystem();
+  void fs.mkdir('/ws', { recursive: true });
   return { fs, service: new OpenEditorsService(fs, DIR) };
 }
 
@@ -52,6 +53,12 @@ describe('OpenEditorsService', () => {
     expect(await service.load()).toEqual({ tabs: [{ id: 'file:a.ts', kind: 'file', relPath: 'a.ts' }], activeTabId: null });
   });
 
+  it('drops a saved tab of the removed Workspaces page', async () => {
+    const { service } = setup();
+    await service.save({ tabs: [{ id: 'workspaces', kind: 'area', area: 'workspaces' }], activeTabId: 'workspaces' });
+    expect((await service.load()).tabs).toEqual([]);
+  });
+
   it('treats a corrupt file as nothing open', async () => {
     const { fs, service } = setup();
     await fs.mkdir(DIR, { recursive: true });
@@ -75,5 +82,11 @@ describe('OpenEditorsService', () => {
       { id: 'file:c.ts', kind: 'file', relPath: 'c.ts' },
     ]);
     expect(await fs.readFile(`${DIR}/${OPEN_EDITORS_FILE}`)).not.toContain('"pinned": false');
+  });
+
+  it('writes nothing, and recreates nothing, when the workspace folder is gone', async () => {
+    const fs = new InMemoryFileSystem();
+    await new OpenEditorsService(fs, '/gone/.air-ide').save({ tabs: [], activeTabId: null });
+    expect(await fs.pathExists('/gone')).toBe(false);
   });
 });

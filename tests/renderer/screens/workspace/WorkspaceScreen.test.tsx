@@ -20,6 +20,8 @@ import { startAppSkill } from '../../../../src/renderer/lib/app-skill-starter.js
 import { dispatchMenuCommand } from '../../../../src/renderer/lib/menu-commands.js';
 import { DialogHost } from '../../../../src/renderer/components/DialogHost.js';
 import { confirmDiscardUnsavedTabs, confirmQuit } from '../../../../src/renderer/lib/workspace-tabs-guard.js';
+import { openWorkspaceManage } from '../../../../src/renderer/lib/workspace-area-store.js';
+import { pushWorkspaceHistoryEntry } from '../../../../src/renderer/lib/workspace-history-store.js';
 import { emitPartsRemoved, openPart as emitPartOpen } from '../../../../src/renderer/lib/part-links/index.js';
 
 // A session opens as a Workbench canvas tab (SessionPanel), which opens a
@@ -965,7 +967,7 @@ describe('WorkspaceScreen', () => {
       expect(screen.queryByTestId('folder-tree')).not.toBeInTheDocument();
     });
 
-    it('opens the Workspaces page on the canvas from its menu row', async () => {
+    it('the rail’s Workspaces item shows the list without opening a tab', async () => {
       const user = userEvent.setup();
       (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
         if (method === 'workspace.getActive') return null;
@@ -973,8 +975,11 @@ describe('WorkspaceScreen', () => {
         return undefined;
       });
       renderScreen();
-      await user.click(await screen.findByTestId('explorer-area-workspaces'));
-      expect(await screen.findByTestId('workspaces-screen')).toBeInTheDocument();
+      await user.click(await screen.findByTestId('explorer-view-notes'));
+      await user.click(screen.getByTestId('explorer-area-workspaces'));
+      expect(await screen.findByTestId('workspaces-list')).toBeInTheDocument();
+      expect(screen.getByTestId('explorer-area-workspaces')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryAllByTestId(OPEN_TAB_BUTTONS)).toHaveLength(0);
     });
 
     it('has no scope title on the right panel, and lists every running session but only its own closed ones', async () => {
@@ -2740,7 +2745,7 @@ describe('WorkspaceScreen — closing a session tab', () => {
     serve({
       'externalSession.state': {
         consent: 'exact',
-        sessions: [{ id: 'ext', harness: 'claude', cwd: '/x', label: 'x', closed: false, precision: 'measured', lastEventAt: 1 }],
+        sessions: [{ id: 'ext', harness: 'claude', cwd: '/x', label: 'x', title: 'outside work', closed: false, precision: 'measured', lastEventAt: 1 }],
       },
     });
     renderScreen();
@@ -2822,5 +2827,87 @@ describe('WorkspaceScreen — closing a session tab', () => {
     await advance(6100);
     expect(killed()).toEqual(['s9']);
     expect(tab('s9')).toBeNull();
+  });
+});
+
+describe('Workspace management tab', () => {
+  const listed = (over: Record<string, unknown> = {}) => ({ ...projectWorkspace, missingFolders: [] as string[], ...over });
+  const other = { id: 'w2', name: 'loja', rootPath: '/repos/loja', createdAt: '', missingFolders: ['/repos/loja'] };
+
+  const mockWorkspaces = (list: () => unknown[], startupMissing: string | null = null): void => {
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, params: unknown) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'workspace.list') return list();
+      if (method === 'workspace.takeStartupMissing') return startupMissing;
+      if (method === 'workspace.listDir') return appsTree(params);
+      if (method === 'workspace.readFile') return { previewable: true, kind: 'text', truncated: false, content: 'hi' };
+      if (method === 'session.list' || method === 'browser.list') return [];
+      return undefined;
+    });
+  };
+
+  it('opens once, is titled with the name and follows a rename', async () => {
+    let name = 'Acme';
+    mockWorkspaces(() => [listed({ name })]);
+    renderScreen();
+    await screen.findByTestId('workspace-files-panel');
+    act(() => openWorkspaceManage('w1'));
+    act(() => openWorkspaceManage('w1'));
+    expect(screen.getAllByTestId('workbench-tab-workspace:w1')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId('workbench-tab-workspace:w1')).toHaveTextContent('Acme'));
+    expect(await screen.findByTestId('workspace-manage')).toBeInTheDocument();
+    name = 'Store';
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(screen.getByTestId('workbench-tab-workspace:w1')).toHaveTextContent('Store'));
+  });
+
+  it('closes when its workspace leaves the list', async () => {
+    let list: unknown[] = [listed(), other];
+    mockWorkspaces(() => list);
+    renderScreen();
+    await screen.findByTestId('workspace-files-panel');
+    act(() => openWorkspaceManage('w2'));
+    await screen.findByTestId('workbench-tab-workspace:w2');
+    list = [listed()];
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(screen.queryByTestId('workbench-tab-workspace:w2')).not.toBeInTheDocument());
+  });
+
+  it('opens at startup for the workspace that could not reopen', async () => {
+    mockWorkspaces(() => [listed(), other], 'w2');
+    renderScreen();
+    expect(await screen.findByTestId('workbench-tab-workspace:w2')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('is where history goes for a workspace with a missing folder, keeping the open tabs', async () => {
+    const user = userEvent.setup();
+    mockWorkspaces(() => [listed(), other]);
+    renderScreen();
+    await openFolderFile(user, 'a.md');
+    await screen.findByTestId('workbench-tab-file:apps/a.md');
+    pushWorkspaceHistoryEntry({ workspaceId: 'w2', activeTabId: 'overview' });
+    pushWorkspaceHistoryEntry({ workspaceId: 'w1', activeTabId: 'file:apps/a.md' });
+    await act(async () => {
+      await navigateWorkspaceHistory('back');
+    });
+    expect(await screen.findByTestId('workbench-tab-workspace:w2')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-tab-file:apps/a.md')).toBeInTheDocument();
+    expect(ipc.callIpc).not.toHaveBeenCalledWith('workspace.switchTo', expect.anything());
+  });
+
+  it('does not ask about terminals a caller already asked about', async () => {
+    (ipc.callIpc as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === 'workspace.getActive') return projectWorkspace;
+      if (method === 'terminal.list') return [{ terminalId: 't1', workspaceId: 'w1', status: 'running', name: 'zsh', folder: '/repos/acme', relCwd: '', kind: 'shell' }];
+      if (method === 'session.list' || method === 'browser.list' || method === 'workspace.listDir') return [];
+      return undefined;
+    });
+    renderScreen();
+    await waitFor(() => expect(ipc.callIpc).toHaveBeenCalledWith('terminal.list'));
+    await act(async () => {});
+    await act(async () => {
+      await expect(confirmDiscardUnsavedTabs({ terminalsConfirmed: true })).resolves.toBe(true);
+    });
+    expect(screen.queryByText('Encerrar terminais?')).not.toBeInTheDocument();
   });
 });

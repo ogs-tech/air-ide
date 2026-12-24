@@ -88,4 +88,15 @@ describe('StatusBar', () => {
     expect(screen.queryByTestId('status-idle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('status-sessions')).not.toBeInTheDocument();
   });
+
+  it('the workspace button opens the picker: no menu, no chevron', async () => {
+    const onOpen = vi.fn();
+    renderWithShell(<StatusBar onOpenWorkspacePicker={onOpen} />);
+    const button = screen.getByTestId('context-switcher');
+    await waitFor(() => expect(button).toHaveTextContent('Abrir workspace'));
+    await userEvent.click(button);
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('context-switcher-menu')).not.toBeInTheDocument();
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+  });
 });
