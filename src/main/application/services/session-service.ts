@@ -32,7 +32,6 @@ import { CLEAR_COMMANDS, ClearCommandDetector } from '../session-clear-detector.
 export const UNTITLED_LABEL = 'Untitled';
 
 interface LaunchOptions {
-  review?: boolean | undefined;
   skill?: SessionSkill;
 }
 
@@ -312,18 +311,6 @@ export class SessionService {
     this.announceActivity(sessionId);
   }
 
-  async setReviewEnabled(sessionId: string, enabled: boolean): Promise<SessionSnapshot> {
-    const session = this.sessions.get(sessionId);
-    if (!session) throw new DomainError('not_found', `Unknown session '${sessionId}'`, { sessionId });
-    if (session.reviewEnabled === undefined || !this.bridge) {
-      throw new DomainError('validation', 'Edit review is not available for this session', { reason: 'review_unavailable' });
-    }
-    if (session.status === 'running') await this.bridge.setReviewEnabled(sessionId, enabled);
-    session.reviewEnabled = enabled;
-    this.announceActivity(sessionId);
-    return session;
-  }
-
   /** Cursor exposes no hook for its approval prompt, so the PTY tail is read for it. */
   private detectApprovalPrompt(sessionId: string, chunk: string): void {
     if (this.sessions.get(sessionId)?.harness !== 'cursor') return;
@@ -419,14 +406,11 @@ export class SessionService {
     const resumePromise = (async () => {
       // Relaunching a session that already had its own conversation — reattach
       // to that exact one by id, not to whatever this cwd last talked to.
-      const reviewEnabled = await this.spawnPty(
-        sessionId,
-        existing.harness,
-        existing.cwd,
-        { mode: 'resume', conversationId: existing.conversationId },
-        { review: existing.reviewEnabled },
-      );
-      this.setReviewState(existing, reviewEnabled);
+      const reviewAvailable = await this.spawnPty(sessionId, existing.harness, existing.cwd, {
+        mode: 'resume',
+        conversationId: existing.conversationId,
+      });
+      this.setReviewState(existing, reviewAvailable);
       existing.status = 'running';
       this.startActivity(existing);
       return this.withOutput(existing);
@@ -471,7 +455,7 @@ export class SessionService {
       const workspacesRoot = dirname(workspaceHomePath(this.scopeDeps.homedir, 'any'));
       const folders = await sessionFoldersOf(this.fs, workspacesRoot, input.cwd);
       if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
-      const reviewEnabled = await this.spawnPty(sessionId, harness, input.cwd, {
+      const reviewAvailable = await this.spawnPty(sessionId, harness, input.cwd, {
         mode: 'resume',
         conversationId: input.conversationId,
       });
@@ -487,7 +471,7 @@ export class SessionService {
         status: 'running',
         browserEnabled: false,
       };
-      this.setReviewState(session, reviewEnabled);
+      this.setReviewState(session, reviewAvailable);
       this.sessions.set(sessionId, session);
       this.startActivity(session);
       return this.withOutput(session);
@@ -502,8 +486,8 @@ export class SessionService {
     sessionId: string,
     anchor: SessionAnchor,
     requested: ChannelId,
-    /** `review` is the switch of the session this one replaces; `skill` starts a brand-new conversation with it. */
-    { review: inheritedReview, skill }: LaunchOptions = {},
+    /** `skill` starts a brand-new conversation with it. */
+    { skill }: LaunchOptions = {},
   ): Promise<SessionSnapshotWithOutput> {
     const { cwd, label, folders } = await this.resolveAnchor(anchor);
     if (folders.length > 1) this.sessionFolders.set(sessionId, folders);
@@ -521,12 +505,12 @@ export class SessionService {
     const harness = previous?.harness ?? requested;
     const conversationId = previous?.conversationId ?? (await this.newConversationId(harness, cwd));
 
-    const reviewEnabled = await this.spawnPty(
+    const reviewAvailable = await this.spawnPty(
       sessionId,
       harness,
       cwd,
       { mode: previous ? 'resume' : 'start', conversationId },
-      { review: previous?.reviewEnabled ?? inheritedReview, ...(skill ? { skill } : {}) },
+      skill ? { skill } : {},
     );
 
     const session: SessionSnapshot = {
@@ -543,7 +527,7 @@ export class SessionService {
       // `conversationId` above, so its browser toggle carries forward too.
       browserEnabled: previous?.browserEnabled ?? false,
     };
-    this.setReviewState(session, reviewEnabled);
+    this.setReviewState(session, reviewAvailable);
     if (skill) session.appSkill = skill;
     if (skill?.name === 'commit' && skill.background) session.commitDraft = { background: true, state: 'generating' };
     this.sessions.set(sessionId, session);
@@ -563,9 +547,9 @@ export class SessionService {
     }
   }
 
-  private setReviewState(session: SessionSnapshot, reviewEnabled: boolean | undefined): void {
-    if (reviewEnabled === undefined) delete session.reviewEnabled;
-    else session.reviewEnabled = reviewEnabled;
+  private setReviewState(session: SessionSnapshot, available: boolean): void {
+    if (available) session.reviewAvailable = true;
+    else delete session.reviewAvailable;
   }
 
   /** The channel whose CLI can take the app's plugin, or `null`: no bridge, no plugin format, or a CLI too old. */
@@ -574,14 +558,14 @@ export class SessionService {
     return (await runtime.supportsPlugin()) ? harness : null;
   }
 
-  /** Returns the review switch the process started with; `undefined` when it has no review. */
+  /** Returns whether the process started with the review hook. */
   private async spawnPty(
     sessionId: string,
     harness: ChannelId,
     cwd: string,
     conversation: ConversationTarget,
-    { review = true, skill }: LaunchOptions = {},
-  ): Promise<boolean | undefined> {
+    { skill }: LaunchOptions = {},
+  ): Promise<boolean> {
     const mcpConfigPath = this.browserMcpConfigPaths.get(sessionId);
     const addDirs = this.sessionFolders.get(sessionId);
     const runtime = this.runtimeFor(harness);
@@ -590,7 +574,7 @@ export class SessionService {
     const channel = await this.pluginChannel(harness, runtime);
     try {
       // Inside the same `try`: a bridge that cannot be prepared fails the spawn rather than run unreviewed.
-      const plugin = channel ? await this.bridge?.prepare(sessionId, channel, review) : undefined;
+      const plugin = channel ? await this.bridge?.prepare(sessionId, channel) : undefined;
       await runtime.spawn(sessionId, cwd, {
         cols: DEFAULT_COLS,
         rows: DEFAULT_ROWS,
@@ -602,7 +586,7 @@ export class SessionService {
         // `spawn` only lets a skill through for the two channels that have one.
         ...(skill ? { initialPrompt: agentSkillPrompt(harness as BridgeChannel, skill, plugin !== undefined) } : {}),
       });
-      return plugin ? review : undefined;
+      return plugin !== undefined;
     } catch (err) {
       throw ioError({
         message: `Failed to start a ${CHANNELS[harness].displayName} session: ${(err as Error).message}`,
@@ -651,7 +635,7 @@ export class SessionService {
     const old = this.sessions.get(oldSessionId);
     if (!old || !this.isReplaceable(oldSessionId)) return;
     this.kill(oldSessionId);
-    const next = await this.launch(randomUUID(), old.anchor, old.harness, { review: old.reviewEnabled });
+    const next = await this.launch(randomUUID(), old.anchor, old.harness);
     for (const listener of this.replacedListeners) listener(oldSessionId, next);
   }
 
@@ -785,14 +769,11 @@ export class SessionService {
       delete session.pendingReviews;
       this.runtimeOf(sessionId)?.kill(sessionId);
       try {
-        const reviewEnabled = await this.spawnPty(
-          sessionId,
-          session.harness,
-          session.cwd,
-          { mode: 'resume', conversationId: session.conversationId },
-          { review: session.reviewEnabled },
-        );
-        this.setReviewState(session, reviewEnabled);
+        const reviewAvailable = await this.spawnPty(sessionId, session.harness, session.cwd, {
+          mode: 'resume',
+          conversationId: session.conversationId,
+        });
+        this.setReviewState(session, reviewAvailable);
         this.startActivity(session);
       } catch (err) {
         // The old PTY is already dead and the replacement never came up —

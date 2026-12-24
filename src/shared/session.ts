@@ -133,8 +133,8 @@ export interface SessionSnapshot {
   changedFiles?: string[];
   /** Epoch ms of the last use per customization, keyed `skill:<name>` / `agent:<name>` / `mcp:<name>`. */
   usedAt?: Record<string, number>;
-  /** Whether edits are reviewed before they apply; absent = review is unavailable for this session. */
-  reviewEnabled?: boolean;
+  /** The session has the edit-review hook; the CLI's permission mode decides which edits reach it. Absent = unavailable. */
+  reviewAvailable?: true;
   /** Edits waiting for the user's decision, oldest first. */
   pendingReviews?: PendingReview[];
   /** Live cost / context / rate limit, read from the transcript on growth. */

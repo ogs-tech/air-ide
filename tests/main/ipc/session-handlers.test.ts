@@ -224,14 +224,3 @@ describe('session-handlers', () => {
     expect(await h['session.availableHarnesses']!({})).toEqual(['claude']);
   });
 });
-
-describe('session.setReviewEnabled', () => {
-  it('validates its parameters and passes them through', async () => {
-    const service = { setReviewEnabled: vi.fn().mockResolvedValue({ sessionId: 's' }) };
-    const handlers = buildSessionHandlers(service as unknown as Parameters<typeof buildSessionHandlers>[0]);
-    await expect(handlers['session.setReviewEnabled']!({ sessionId: 's', enabled: false })).resolves.toEqual({ sessionId: 's' });
-    expect(service.setReviewEnabled).toHaveBeenCalledWith('s', false);
-    await expect(handlers['session.setReviewEnabled']!({ sessionId: 's', enabled: 'no' })).rejects.toMatchObject({ kind: 'validation' });
-    await expect(handlers['session.setReviewEnabled']!({ enabled: true })).rejects.toMatchObject({ kind: 'validation' });
-  });
-});

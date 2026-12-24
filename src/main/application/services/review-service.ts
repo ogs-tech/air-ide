@@ -16,8 +16,7 @@ export type PendingChangeListener = (sessionId: string, reviews: PendingReview[]
 
 /** What `SessionService` needs from the agent plugin's side of a session. */
 export interface AgentBridge {
-  prepare(sessionId: string, channel: BridgeChannel, reviewEnabled: boolean): Promise<{ pluginDir: string; bridgeDir: string }>;
-  setReviewEnabled(sessionId: string, enabled: boolean): Promise<void>;
+  prepare(sessionId: string, channel: BridgeChannel): Promise<{ pluginDir: string; bridgeDir: string }>;
   /** The process ended: denies and forgets what is pending. */
   end(sessionId: string): void;
   release(sessionId: string): Promise<void>;
@@ -56,14 +55,10 @@ export class ReviewService implements AgentBridge {
     this.listener = listener;
   }
 
-  async prepare(sessionId: string, channel: BridgeChannel, reviewEnabled: boolean): Promise<{ pluginDir: string; bridgeDir: string }> {
+  async prepare(sessionId: string, channel: BridgeChannel): Promise<{ pluginDir: string; bridgeDir: string }> {
     this.end(sessionId);
-    const bridgeDir = await this.deps.bridge.prepare(sessionId, { appPid: this.deps.appPid, reviewEnabled });
+    const bridgeDir = await this.deps.bridge.prepare(sessionId, { appPid: this.deps.appPid });
     return { pluginDir: this.deps.pluginDirFor(channel), bridgeDir };
-  }
-
-  async setReviewEnabled(sessionId: string, enabled: boolean): Promise<void> {
-    await this.deps.bridge.writeState(sessionId, { appPid: this.deps.appPid, reviewEnabled: enabled });
   }
 
   end(sessionId: string): void {

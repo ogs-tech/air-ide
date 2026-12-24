@@ -61,11 +61,6 @@ export class FsIdeBridgeAdapter implements IdeBridgePort {
     return dir;
   }
 
-  async writeState(sessionId: string, state: BridgeState): Promise<void> {
-    const channel = this.channels.get(sessionId);
-    if (channel) await writeAtomic(join(channel.dir, 'state.json'), state);
-  }
-
   async answer(sessionId: string, requestId: string, answer: ReviewAnswer | ToolAnswer): Promise<void> {
     const channel = this.channels.get(sessionId);
     if (!channel) return;

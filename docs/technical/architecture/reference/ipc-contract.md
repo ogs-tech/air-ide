@@ -458,7 +458,6 @@ its `ipc` prop. Terminals end with the app (`killAll` on quit). An unknown metho
 | `session.resume` | `{ sessionId: string }` | `SessionSnapshotWithOutput` |
 | `session.status` | `{ sessionId: string }` | `SessionSnapshotWithOutput \| null` |
 | `session.answerPermission` | `{ sessionId: string; decision: 'allow' \| 'deny' }` | `null` — hands the decision to the `PermissionRequest` hook waiting on that session. Only a request that hook raised can be answered (`snapshot.permissionRequest` set); anything else is `validation`. The session leaves Pergunta at once. |
-| `session.setReviewEnabled` | `{ sessionId: string; enabled: boolean }` | `null` — switches edit review for a running session that has it (`snapshot.reviewEnabled` present). |
 | `session.setFocused` | `{ sessionId: string \| null }` | `null` — which session tab is in front, so a notification for it can be silenced. |
 | `session.dismissCommitDraft` | `{ sessionId: string }` | `null` — drops the snapshot's `commitDraft` (used or replaced) and ends the session when the ✦ started it without a tab. A no-op without a draft. |
 | `session.list` | — | `SessionSnapshot[]` — every session in memory, **across scopes**: workspace/Início sessions survive `workspace.switchTo`/`open`/`goHome`, and each snapshot carries `scopeId` (its workspace's id, `null` = Início). Entity sessions end on a switch. |
@@ -481,7 +480,7 @@ The app side of the `air` agent plugin (see [Agent plugin bounded context](archi
 | `review.get` | `{ reviewId: string }` | `ReviewDetail` (`src/shared/review.ts`): the pending edit, its diff and `stale` (the file changed since it was proposed). `not_found` once answered or withdrawn. |
 | `review.answer` | `{ reviewId: string; decision: 'accept' \| 'reject' }` | `null`. Accepting a stale review is `validation`. |
 
-Pending reviews travel on the session: `SessionSnapshot.pendingReviews` (oldest first), `reviewEnabled` (absent = no review) and `attention.kind === 'review'`, refreshed by the `session:activity` push. One more push channel, `ide:open-file` (`{ sessionId, path, line? }`, preload `window.api.ide.onOpenFile`), is an agent's `open_file`.
+Pending reviews travel on the session: `SessionSnapshot.pendingReviews` (oldest first), `reviewAvailable` (absent = no review) and `attention.kind === 'review'`, refreshed by the `session:activity` push. One more push channel, `ide:open-file` (`{ sessionId, path, line? }`, preload `window.api.ide.onOpenFile`), is an agent's `open_file`.
 
 ### `externalSession`
 

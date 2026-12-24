@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FsIdeBridgeAdapter } from '../../../../src/main/infrastructure/ide-bridge/fs-ide-bridge-adapter.js';
 import type { BridgeRequest } from '../../../../src/shared/ide-bridge.js';
 
-const STATE = { appPid: 1, reviewEnabled: true };
+const STATE = { appPid: 1 };
 const settle = () => new Promise((r) => setTimeout(r, 120));
 
 describe('FsIdeBridgeAdapter', () => {
@@ -48,8 +48,6 @@ describe('FsIdeBridgeAdapter', () => {
     const dir = await adapter.prepare('s', STATE);
     expect(JSON.parse(await readFile(join(dir, 'state.json'), 'utf8'))).toEqual(STATE);
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
-    await adapter.writeState('s', { ...STATE, reviewEnabled: false });
-    expect(JSON.parse(await readFile(join(dir, 'state.json'), 'utf8'))).toEqual({ ...STATE, reviewEnabled: false });
   });
 
   it('clears what a dead app left behind, never a live one’s', async () => {

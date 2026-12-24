@@ -104,10 +104,6 @@ export function buildSessionHandlers(service: SessionService): IpcHandlers {
       await service.answerPermission(asString(raw['sessionId'], 'sessionId'), decision);
       return null;
     },
-    'session.setReviewEnabled': async (params) => {
-      const raw = asObject(params, 'session.setReviewEnabled');
-      return service.setReviewEnabled(asString(raw['sessionId'], 'sessionId'), asBoolean(raw['enabled'], 'enabled'));
-    },
     'session.dismissCommitDraft': async (params) => {
       const raw = asObject(params, 'session.dismissCommitDraft');
       service.dismissCommitDraft(asString(raw['sessionId'], 'sessionId'));

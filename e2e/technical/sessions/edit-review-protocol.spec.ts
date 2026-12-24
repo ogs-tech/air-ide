@@ -13,7 +13,6 @@ const { call, idle, output, type } = app;
 interface Pending {
   sessionId: string;
   activity?: string;
-  reviewEnabled?: boolean;
   pendingReviews?: { id: string }[];
 }
 const find = async (id: string): Promise<Pending | undefined> => (await call<Pending[]>('session.list')).find((s) => s.sessionId === id);
@@ -81,16 +80,17 @@ for (const channel of ['claude', 'cursor']) {
       expect(target.read()).toBe('one, edited by hand\n');
     });
 
-    test('With review off the edit applies without asking', async () => {
-      const target = file(`${channel}-off.txt`);
-      target.write('one\n');
-      const s = await idle('acme', channel);
-      await call('session.setReviewEnabled', { sessionId: s.sessionId, enabled: false });
+    if (channel === 'claude') {
+      test('In auto mode the edit applies without asking', async () => {
+        const target = file(`${channel}-auto.txt`);
+        target.write('one\n');
+        const s = await idle('acme', channel);
 
-      await type(s.sessionId, `edit ${channel}-off.txt one two\r`);
-      await expect.poll(() => output(s.sessionId)).toContain('edit applied');
-      expect(target.read()).toBe('two\n');
-      expect((await find(s.sessionId))?.pendingReviews ?? []).toHaveLength(0);
-    });
+        await type(s.sessionId, `auto-edit ${channel}-auto.txt one two\r`);
+        await expect.poll(() => output(s.sessionId)).toContain('edit applied');
+        expect(target.read()).toBe('two\n');
+        expect((await find(s.sessionId))?.pendingReviews ?? []).toHaveLength(0);
+      });
+    }
   });
 }

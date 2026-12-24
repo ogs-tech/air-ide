@@ -10,13 +10,11 @@ let dir: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'review-hook-'));
-  await setState(true);
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ appPid: 42 }));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-const setState = (reviewEnabled: boolean) => writeFile(join(dir, 'state.json'), JSON.stringify({ appPid: 42, reviewEnabled }));
 
 /** A fake app that answers on the first poll; with no answer it just lets the clock run. */
 function app(answer?: ReviewAnswer, opts: { alive?: boolean } = {}): BridgeDeps {
@@ -64,12 +62,6 @@ describe.each(['claude', 'cursor'] as const)('runReviewHook (%s)', (channel) => 
     expectDeny(channel, await run(channel, app({ decision: 'deny', reason: 'nope' })), 'nope');
   });
 
-  it('gives no decision when review is off, without asking the app', async () => {
-    await setState(false);
-    await expect(run(channel, app())).resolves.toBe(channel === 'claude' ? '' : '{}');
-    expect(await readdir(dir)).toEqual(['state.json']);
-  });
-
   it('denies when nobody answers within the wait limit', async () => {
     expectDeny(channel, await run(channel, app()), 'timed out');
   });
@@ -104,9 +96,20 @@ describe('runReviewHook output format', () => {
     expect(JSON.parse(await run('cursor', app({ decision: 'allow' })))).toEqual({ permission: 'allow' });
   });
 
-  it('gives no decision in Claude plan mode, so accepting can never bypass it', async () => {
-    const stdin = JSON.stringify({ tool_name: 'Write', permission_mode: 'plan' });
+  it.each(['acceptEdits', 'auto', 'bypassPermissions', 'dontAsk', 'plan'])('leaves a Claude edit to the CLI in %s mode', async (mode) => {
+    const stdin = JSON.stringify({ tool_name: 'Write', permission_mode: mode });
     await expect(run('claude', app({ decision: 'allow' }), stdin)).resolves.toBe('');
+    expect(await readdir(dir)).toEqual(['state.json']);
+  });
+
+  it.each(['default', 'some-future-mode'])('reviews a Claude edit in %s mode', async (mode) => {
+    const stdin = JSON.stringify({ tool_name: 'Write', permission_mode: mode });
+    expectDeny('claude', await run('claude', app({ decision: 'deny', reason: 'nope' }), stdin), 'nope');
+  });
+
+  it('reviews every Cursor edit, whatever mode the payload claims', async () => {
+    const stdin = JSON.stringify({ tool_name: 'Write', permission_mode: 'auto' });
+    expectDeny('cursor', await run('cursor', app({ decision: 'deny', reason: 'nope' }), stdin), 'nope');
   });
 
   it('sends the payload and the channel to the app', async () => {

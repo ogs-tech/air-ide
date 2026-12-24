@@ -4,7 +4,6 @@ import type { BridgeRequest, BridgeState, ReviewAnswer, ToolAnswer } from '../..
 export interface IdeBridgePort {
   /** Creates the directory, or empties it, and returns its absolute path. */
   prepare(sessionId: string, state: BridgeState): Promise<string>;
-  writeState(sessionId: string, state: BridgeState): Promise<void>;
   answer(sessionId: string, requestId: string, answer: ReviewAnswer | ToolAnswer): Promise<void>;
   release(sessionId: string): Promise<void>;
   /** Single listener, replaced on every call. */

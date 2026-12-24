@@ -20,7 +20,7 @@ export interface CliStub {
    * the app's `<signal file>.decision` like the real hook and echoes `decision: allow|deny`), `/clear` announces a
    * new conversation (`session-start`, `source: clear`).
    *
-   * With a `--plugin-dir`, `edit <file> <old> <new>`, `interrupt-edit <file> <old> <new>` and `tool <name> [json]` run
+   * With a `--plugin-dir`, `edit <file> <old> <new>`, `auto-edit` (the same, in Claude's auto mode), `interrupt-edit <file> <old> <new>` and `tool <name> [json]` run
    * the app's real review hook and MCP server through `stub-agent.cjs`, printing `edit applied`, `edit denied: <why>`
    * or `tool result|error: <text>`; `write <file> <text>` does the same for a file that may not exist.
    *
@@ -160,7 +160,7 @@ while IFS= read -r line; do
       D=$(cat "$F.decision" 2>/dev/null); rm -f "$F.decision"
       emit '{"event":"working"}'; echo "decision: \${D:-none}"; emit '{"event":"idle"}' ;;
     /clear) emit '{"event":"session-start","payload":{"source":"clear","session_id":"'"$(uuidgen)"'"}}' ;;
-    "edit "*|"interrupt-edit "*|"write "*)
+    "edit "*|"auto-edit "*|"interrupt-edit "*|"write "*)
       emit '{"event":"working"}'; transcript "$line"
       set -f; set -- $line; set +f; action=$1; shift
       # In the background, so \`/clear\` can still arrive while the review is pending.

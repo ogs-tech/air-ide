@@ -32,8 +32,8 @@ const REAL_DEPS: BridgeDeps = {
 
 export async function readState(dir: string): Promise<BridgeState> {
   const state = JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as Partial<BridgeState>;
-  if (typeof state.appPid !== 'number' || typeof state.reviewEnabled !== 'boolean') throw new Error('invalid bridge state');
-  return { appPid: state.appPid, reviewEnabled: state.reviewEnabled };
+  if (typeof state.appPid !== 'number') throw new Error('invalid bridge state');
+  return { appPid: state.appPid };
 }
 
 export type BridgeRequestBody =

@@ -23,8 +23,8 @@ test.describe('Sessions › edit review protocol › a CLI without --plugin-dir'
 
   test('still starts, and says it has no review', async () => {
     const s = await old.call<{ sessionId: string }>('session.spawn', { anchor: { kind: 'workspace', workspaceId: 'acme' }, harness: 'claude' });
-    const snapshot = async () => (await old.call<{ sessionId: string; activity?: string; reviewEnabled?: boolean }[]>('session.list')).find((x) => x.sessionId === s.sessionId);
+    const snapshot = async () => (await old.call<{ sessionId: string; activity?: string; reviewAvailable?: boolean }[]>('session.list')).find((x) => x.sessionId === s.sessionId);
     await expect.poll(async () => (await snapshot())?.activity).toBe('idle');
-    expect((await snapshot())?.reviewEnabled).toBeUndefined();
+    expect((await snapshot())?.reviewAvailable).toBeUndefined();
   });
 });

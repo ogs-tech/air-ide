@@ -4,7 +4,7 @@
  * The agent half of the channel stubs: what `claude` / `cursor-agent` do with a `--plugin-dir`. Reads the hook command
  * and the MCP entry from that folder, sends the channel's real payload shape, and writes the file only on allow.
  *
- * Run as `"$AIR_IDE_NODE" stub-agent.cjs <edit|interrupt-edit|write|tool> <pluginDir> ...` with ELECTRON_RUN_AS_NODE=1.
+ * Run as `"$AIR_IDE_NODE" stub-agent.cjs <edit|auto-edit|interrupt-edit|write|tool> <pluginDir> ...` with ELECTRON_RUN_AS_NODE=1.
  */
 const { spawn } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
@@ -20,14 +20,14 @@ function hookCommand() {
   return isClaude ? hooks.PreToolUse[0].hooks[0].command : hooks.preToolUse[0].command;
 }
 
-function payload(path, before, after, oldString, newString) {
+function payload(path, before, after, oldString, newString, mode = 'default') {
   const cwd = process.cwd();
   return isClaude
     ? {
         session_id: 'stub',
         cwd,
         hook_event_name: 'PreToolUse',
-        permission_mode: 'default',
+        permission_mode: mode,
         tool_name: 'Edit',
         tool_input: { file_path: path, old_string: oldString, new_string: newString },
       }
@@ -66,12 +66,12 @@ function review(call, apply, interrupt) {
   });
 }
 
-function edit([file, oldString, newString], interrupt) {
+function edit([file, oldString, newString], interrupt, mode) {
   const path = resolve(process.cwd(), file);
   const before = readFileSync(path, 'utf8');
   const after = before.replace(oldString, () => newString);
   review(
-    payload(path, before, after, oldString, newString),
+    payload(path, before, after, oldString, newString, mode),
     () => {
       writeFileSync(path, after);
       console.log('edit applied');
@@ -118,4 +118,4 @@ function tool([name, json]) {
 
 if (action === 'tool') tool(rest);
 else if (action === 'write') write(rest);
-else edit(rest, action === 'interrupt-edit');
+else edit(rest, action === 'interrupt-edit', action === 'auto-edit' ? 'auto' : 'default');

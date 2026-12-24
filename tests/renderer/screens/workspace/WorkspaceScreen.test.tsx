@@ -2186,7 +2186,7 @@ describe('WorkspaceScreen edit reviews', () => {
     label: `Sessão ${sessionId}`,
     status: 'running',
     browserEnabled: false,
-    reviewEnabled: true,
+    reviewAvailable: true,
     ...over,
   });
 

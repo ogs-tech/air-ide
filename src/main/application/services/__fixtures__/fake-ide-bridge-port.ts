@@ -13,10 +13,6 @@ export class FakeIdeBridgePort implements IdeBridgePort {
     return `/bridge/${sessionId}`;
   }
 
-  async writeState(sessionId: string, state: BridgeState): Promise<void> {
-    this.states.set(sessionId, state);
-  }
-
   async answer(sessionId: string, requestId: string, answer: ReviewAnswer | ToolAnswer): Promise<void> {
     this.answers.push({ sessionId, requestId, answer });
   }

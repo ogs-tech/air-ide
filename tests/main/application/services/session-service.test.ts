@@ -1478,20 +1478,16 @@ describe('SessionService titles and /clear without hooks', () => {
 });
 
 class FakeAgentBridge implements AgentBridge {
-  prepared: Array<[string, string, boolean]> = [];
-  switched: Array<[string, boolean]> = [];
+  prepared: Array<[string, string]> = [];
   ended: string[] = [];
   released: string[] = [];
   failPrepare = false;
   private listener: PendingChangeListener = () => {};
 
-  async prepare(sessionId: string, channel: 'claude' | 'cursor', enabled: boolean) {
+  async prepare(sessionId: string, channel: 'claude' | 'cursor') {
     if (this.failPrepare) throw new Error('disk full');
-    this.prepared.push([sessionId, channel, enabled]);
+    this.prepared.push([sessionId, channel]);
     return { pluginDir: '/plugin', bridgeDir: `/bridge/${sessionId}` };
-  }
-  async setReviewEnabled(sessionId: string, enabled: boolean) {
-    this.switched.push([sessionId, enabled]);
   }
   end(sessionId: string) {
     this.ended.push(sessionId);
@@ -1521,21 +1517,20 @@ describe('SessionService agent plugin and review', () => {
     return { ...context, bridge, signals, session, id, now, tool };
   };
 
-  it('starts a session with review on and the plugin attached', async () => {
+  it('starts a session with review available and the plugin attached', async () => {
     const { bridge, claudeSession, session, id } = await start();
-    expect(session.reviewEnabled).toBe(true);
-    expect(bridge.prepared).toEqual([[id, 'claude', true]]);
+    expect(session.reviewAvailable).toBe(true);
+    expect(bridge.prepared).toEqual([[id, 'claude']]);
     expect(claudeSession.spawnCalls[0]?.opts.plugin).toEqual({ pluginDir: '/plugin', bridgeDir: `/bridge/${id}` });
   });
 
-  it('starts without the plugin when the CLI does not support it, leaving reviewEnabled absent', async () => {
+  it('starts without the plugin when the CLI does not support it, leaving reviewAvailable absent', async () => {
     const bridge = new FakeAgentBridge();
     const { service, claudeSession } = setup({ bridge });
     claudeSession.plugin = false;
     const session = await service.spawn(workspaceAnchor);
-    expect(session.reviewEnabled).toBeUndefined();
+    expect(session.reviewAvailable).toBeUndefined();
     expect(claudeSession.spawnCalls[0]?.opts.plugin).toBeUndefined();
-    await expect(service.setReviewEnabled(session.sessionId, true)).rejects.toMatchObject({ kind: 'validation' });
   });
 
   it('fails the spawn when the bridge cannot be prepared, instead of running unreviewed', async () => {
@@ -1745,16 +1740,14 @@ describe('SessionService agent plugin and review', () => {
     expect(restarted.bridge.ended).toEqual([restarted.id]);
   });
 
-  it('keeps the review setting across resume and the /clear replacement', async () => {
+  it('prepares review again on resume and on the /clear replacement', async () => {
     const { service, bridge, signals, id } = await start();
-    await service.setReviewEnabled(id, false);
-    expect(bridge.switched).toEqual([[id, false]]);
     service.kill(id);
-    await expect(service.resume(id)).resolves.toMatchObject({ reviewEnabled: false });
-    expect(bridge.prepared.at(-1)).toEqual([id, 'claude', false]);
-    const replaced = new Promise<boolean | undefined>((resolve) => service.onReplaced((_old, next) => resolve(next.reviewEnabled)));
+    await expect(service.resume(id)).resolves.toMatchObject({ reviewAvailable: true });
+    expect(bridge.prepared.at(-1)).toEqual([id, 'claude']);
+    const replaced = new Promise<boolean | undefined>((resolve) => service.onReplaced((_old, next) => resolve(next.reviewAvailable)));
     signals.emit(id, { event: 'session-start', payload: { source: 'clear' } });
-    await expect(replaced).resolves.toBe(false);
+    await expect(replaced).resolves.toBe(true);
   });
 });
 

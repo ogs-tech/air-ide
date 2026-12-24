@@ -64,10 +64,8 @@ describe('ReviewService', () => {
   const latest = () => announced.at(-1)?.[1].map((r) => r.id);
 
   it('prepares the bridge with the app pid and hands out the channel’s plugin', async () => {
-    await expect(service.prepare('s', 'cursor', false)).resolves.toEqual({ pluginDir: '/plugins/cursor/air', bridgeDir: '/bridge/s' });
-    expect(bridge.states.get('s')).toEqual({ appPid: 7, reviewEnabled: false });
-    await service.setReviewEnabled('s', true);
-    expect(bridge.states.get('s')).toEqual({ appPid: 7, reviewEnabled: true });
+    await expect(service.prepare('s', 'cursor')).resolves.toEqual({ pluginDir: '/plugins/cursor/air', bridgeDir: '/bridge/s' });
+    expect(bridge.states.get('s')).toEqual({ appPid: 7 });
   });
 
   it('tells why a review left the list: accepted path, rejected, or neither', async () => {
@@ -194,12 +192,5 @@ describe('ReviewService', () => {
     const both = await Promise.allSettled([service.answer('r1', 'accept'), service.answer('r1', 'accept')]);
     expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
     expect(bridge.answers).toHaveLength(1);
-  });
-
-  it('leaves pending reviews pending when review is turned off', async () => {
-    await service.prepare('s', 'claude', true);
-    await service.handleRequest('s', write('r1'));
-    await service.setReviewEnabled('s', false);
-    await expect(service.get('r1')).resolves.toMatchObject({ id: 'r1' });
   });
 });

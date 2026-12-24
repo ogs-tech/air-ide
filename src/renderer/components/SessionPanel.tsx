@@ -9,7 +9,7 @@ import { attachEmbeddedBrowserLinks, embeddedBrowserLinkHandler } from '../lib/t
 import { callIpc, IpcCallError } from '../lib/ipc.js';
 import { createTerminalWriteBatcher } from '../lib/terminal-write-batcher.js';
 import { sessionsQueryKey, useSessionSnapshot } from '../hooks/use-sessions.js';
-import { ReviewSwitch } from './workspace/review/ReviewSwitch.js';
+import { ReviewUnavailable } from './workspace/review/ReviewUnavailable.js';
 import {
   MAX_SESSION_ATTACHMENT_BYTES,
   sessionAnchorKey,
@@ -157,7 +157,7 @@ interface SessionStatusLineProps {
   /** The channel running the session: its mark and name sit on the right, before the model. */
   channel?: ChannelId | undefined;
   action?: React.ReactNode;
-  /** The edit-review switch, before the channel. */
+  /** The edit-review warning, before the channel. */
   review?: React.ReactNode;
 }
 
@@ -622,7 +622,7 @@ export function SessionPanel({ anchor, sessionId: sessionIdProp, visible = true 
       />
       {/* Always rendered at a fixed height: the terminal never jumps when the
           sessionId resolves or the state changes. */}
-      <SessionStatusLine status={headerStatusFor(stored ? stored.status : status, stored ? stored.activity : activity)} metrics={stored?.metrics} {...(stored ? { channel: stored.harness } : {})} {...(stored?.activity === 'working' && stored.activityDetail ? { detail: stored.activityDetail } : {})} {...(stored ? { review: <ReviewSwitch sessionId={stored.sessionId} harness={stored.harness} reviewEnabled={stored.reviewEnabled} /> } : {})} action={action} />
+      <SessionStatusLine status={headerStatusFor(stored ? stored.status : status, stored ? stored.activity : activity)} metrics={stored?.metrics} {...(stored ? { channel: stored.harness } : {})} {...(stored?.activity === 'working' && stored.activityDetail ? { detail: stored.activityDetail } : {})} {...(stored ? { review: <ReviewUnavailable harness={stored.harness} reviewAvailable={stored.reviewAvailable ?? false} /> } : {})} action={action} />
       <Toast toast={attachmentToast} onDismiss={() => setAttachmentToast(null)} />
     </Box>
   );

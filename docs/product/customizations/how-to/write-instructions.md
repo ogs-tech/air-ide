@@ -25,7 +25,7 @@ with their parts and an **Desfazer** window.
 
 **✦** on any instruction row — and **Editar com IA** at the foot of an instruction's page or of one of its parts — starts a
 session with the app's `instructions` skill for that file: it reads the file, proposes the change and edits it, and each
-edit opens as a diff for you to **Aceitar** or **Recusar** (with edit review off, edits are written directly). With
+edit opens as a diff for you to **Aceitar** or **Recusar** (in a permission mode that accepts edits, such as Claude's auto mode, they are written directly). With
 unsaved text the page button reads **Salvar e editar com IA** and saves first, because the AI reads the file on disk;
 if the save fails nothing starts. Asking again for a file that already has a running session focuses it instead of
 opening another. The **Global** row edits your home file even from inside a workspace. To run it by hand, type

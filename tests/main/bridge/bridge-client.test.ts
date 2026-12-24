@@ -8,7 +8,7 @@ let dir: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-client-'));
-  await writeFile(join(dir, 'state.json'), JSON.stringify({ appPid: 42, reviewEnabled: true }));
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ appPid: 42 }));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

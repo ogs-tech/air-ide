@@ -17,9 +17,17 @@ A Claude or Cursor session started in the app asks before it changes a file. The
 
 Ending the session, `/clear` or interrupting the turn cancels the proposal; nothing is written. An unanswered proposal is denied after an hour.
 
-## Turn it off
+## When it asks
 
-**Revisar edições**, in the session's status line, switches review per session. It is on by default. With it off, the CLI applies its own permission rules as usual. In Claude's plan mode the app never answers, so plan mode behaves as it always does.
+The session's permission mode decides; there is no switch in the app. In Claude, change it with Shift+Tab and it applies from the next edit.
+
+| Claude mode | Edits |
+|---|---|
+| Manual (`default`) | Open as a diff for you to answer. |
+| `acceptEdits`, `auto`, `bypassPermissions` | Applied by the CLI, no diff. |
+| `plan`, `dontAsk` | The CLI's own rules apply, no diff. |
+
+Cursor sessions always ask: the app is not told their mode. A diff already open keeps waiting for your answer if you change mode.
 
 **Revisão indisponível** means the installed CLI does not accept `--plugin-dir`. Update it.
 

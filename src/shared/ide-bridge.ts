@@ -23,7 +23,6 @@ export type BridgeChannel = 'claude' | 'cursor';
 
 export interface BridgeState {
   appPid: number;
-  reviewEnabled: boolean;
 }
 
 export type BridgeRequest =
